@@ -8,7 +8,12 @@ export default defineConfig({
   outputDir: './test-results',
   fullyParallel: false,
   workers: 1,
-  use: { baseURL: `http://127.0.0.1:${TEST_PORT}`, headless: true },
+  use: {
+    baseURL: `http://127.0.0.1:${TEST_PORT}`,
+    headless: true,
+    // Without it a Chrome launch on macOS leaves a copy of Chrome behind.
+    launchOptions: { args: ['--disable-features=MacAppCodeSignClone'] },
+  },
   webServer: {
     command: `npm run dev -- --host 127.0.0.1 --port ${TEST_PORT} --strictPort`,
     url: `http://127.0.0.1:${TEST_PORT}/tests/renderer.html`,
