@@ -5,13 +5,14 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from mastisk.agents.reminder_engine import (
     create_task_due_reminder,
     reconcile_task_due_reminders,
 )
+from mastisk.idempotency import run_idempotent
 from mastisk.paths import vault_dir
 from mastisk.projects.sync import get_project
 from mastisk.settings import get_settings
@@ -57,6 +58,7 @@ class TaskCreate(BaseModel):
 
 
 class TaskPatch(BaseModel):
+    checked: bool | None = None
     due: str | None = None
     scheduled: str | None = None
     recurrence: str | None = None
@@ -87,7 +89,16 @@ async def list_tasks_endpoint(
 
 
 @router.post("", status_code=201)
-async def create_task_endpoint(req: TaskCreate) -> dict:
+async def create_task_endpoint(
+    req: TaskCreate,
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    return await run_idempotent(
+        idempotency_key, "POST /api/tasks", req, lambda: _create_task(req)
+    )
+
+
+async def _create_task(req: TaskCreate) -> dict:
     host = _host_for_task(req.project, req.host_path)
     row = append_task_to_host(
         host,
@@ -132,13 +143,17 @@ async def toggle_task_endpoint(uid: str) -> dict:
 
 @router.patch("/{uid}")
 async def patch_task_endpoint(uid: str, req: TaskPatch) -> dict:
-    if get_task(uid) is None:
+    task = get_task(uid)
+    if task is None:
         raise HTTPException(status_code=404, detail="task not found")
     updates = {
         key: value
         for key, value in req.model_dump().items()
         if key in req.model_fields_set
     }
+    # Absolute state, so a replayed request is a no-op instead of a second flip.
+    if updates.get("checked") is None or updates["checked"] == task["checked"]:
+        updates.pop("checked", None)
     staleness_days = updates.pop("staleness_days", None)
     staleness_days_set = "staleness_days" in req.model_fields_set
     if updates:

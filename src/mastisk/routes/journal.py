@@ -5,9 +5,10 @@ import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from mastisk.idempotency import run_idempotent
 from mastisk.journal import (
     JournalFrontmatterError,
     append_log,
@@ -60,17 +61,27 @@ async def get_journal_day_endpoint(day: str) -> dict:
 
 
 @router.post("/{day}/log", status_code=201)
-async def append_journal_log_endpoint(day: str, req: JournalLogCreate) -> dict:
+async def append_journal_log_endpoint(
+    day: str,
+    req: JournalLogCreate,
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
     valid_day = _validate_day(day)
-    try:
-        result = append_log(valid_day, req.text, _now_in_capture_timezone())
-    except JournalFrontmatterError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {
-        **result,
-        "type": "journal",
-        "destination": result["path"],
-    }
+
+    async def append() -> dict:
+        try:
+            result = append_log(valid_day, req.text, _now_in_capture_timezone())
+        except JournalFrontmatterError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            **result,
+            "type": "journal",
+            "destination": result["path"],
+        }
+
+    return await run_idempotent(
+        idempotency_key, f"POST /api/journal/{valid_day}/log", req, append
+    )
 
 
 @router.patch("/{day}")
