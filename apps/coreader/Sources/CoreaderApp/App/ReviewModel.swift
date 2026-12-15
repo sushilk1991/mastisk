@@ -20,7 +20,9 @@ final class ReviewModel {
 
     @ObservationIgnored private var state = ReviewState(items: [:])
     @ObservationIgnored private var log = ReadingLog()
-    @ObservationIgnored private var unsavedSeconds: Double = 0
+    /// Reading not yet written. It is added to the file's own log when written, so another
+    /// device's minutes are not overwritten by this app's older copy.
+    @ObservationIgnored private var unsavedReadings: [(seconds: Double, bookID: String, date: Date)] = []
 
     init(libraryRoot: URL) { self.libraryRoot = libraryRoot }
 
@@ -63,18 +65,34 @@ final class ReviewModel {
     func grade(_ card: Card, _ grade: ReviewGrade) {
         ReviewScheduler().record(grade, for: card.id, in: &state, now: Date())
         due.removeAll { $0.id == card.id }
-        let state = state, root = libraryRoot
-        Task { try? await offMain { try ReviewStore(libraryRoot: root).save(state) } }
+        let root = libraryRoot, id = card.id
+        // Applied to the file's copy, not written from memory: another device may have graded other cards.
+        Task {
+            try? await offMain {
+                let store = ReviewStore(libraryRoot: root)
+                var onDisk = store.load()
+                ReviewScheduler().record(grade, for: id, in: &onDisk, now: Date())
+                try store.save(onDisk)
+            }
+        }
     }
 
     func recordReading(seconds: Double, bookID: String) {
-        log.record(seconds: seconds, bookID: bookID, date: Date())
+        let now = Date()
+        log.record(seconds: seconds, bookID: bookID, date: now)
         refreshStats()
-        unsavedSeconds += seconds
+        unsavedReadings.append((seconds, bookID, now))
         // One write a minute is plenty; the file syncs through iCloud.
-        guard unsavedSeconds >= 60 else { return }
-        unsavedSeconds = 0
-        let log = log, root = libraryRoot
-        Task { try? await offMain { try ReadingLogStore(libraryRoot: root).save(log) } }
+        guard unsavedReadings.reduce(0, { $0 + $1.seconds }) >= 60 else { return }
+        let readings = unsavedReadings, root = libraryRoot
+        unsavedReadings = []
+        Task {
+            try? await offMain {
+                let store = ReadingLogStore(libraryRoot: root)
+                var onDisk = store.load()
+                for r in readings { onDisk.record(seconds: r.seconds, bookID: r.bookID, date: r.date) }
+                try store.save(onDisk)
+            }
+        }
     }
 }

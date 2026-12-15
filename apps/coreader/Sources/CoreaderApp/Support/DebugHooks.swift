@@ -208,6 +208,12 @@ enum DebugHooks {
             log(String(format: "bench steps=%d total=%.0fms p50=%.1f p95=%.1f max=%.1f over16=%d over33=%d", times.count, total,
                        sorted[sorted.count / 2], sorted[sorted.count * 95 / 100], sorted.last ?? 0,
                        times.filter { $0 > 16.7 }.count, times.filter { $0 > 33.3 }.count))
+        case "ax":
+            dumpAccessibility()
+        case "menu":
+            if parts.count > 1, parts[1].hasPrefix("press ") { pressMenu(String(parts[1].dropFirst(6))) }
+            else if parts.count > 1, parts[1].hasPrefix("key ") { pressMenuKey(String(parts[1].dropFirst(4))) }
+            else { dumpMenu() }
         case "type" where parts.count > 1:
             let window = NSApp.windows.first { $0.isVisible && $0.firstResponder is NSTextView } ?? mainWindow
             (window?.firstResponder as? NSTextView)?.insertText(parts[1], replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -225,6 +231,119 @@ enum DebugHooks {
             return false
         }
         return true
+    }
+
+    // MARK: Accessibility and menu dumps
+
+    /// `ax`: logs the accessibility tree of the front window (and any sheet over it) the way
+    /// VoiceOver would meet it: role, label, value, help, enabled. Interactive elements with
+    /// no label, title or description are marked `UNLABELED`, and counted at the end.
+    private static func dumpAccessibility() {
+        let interactive: Set<NSAccessibility.Role> = [.button, .checkBox, .radioButton, .textField, .textArea, .popUpButton,
+                                                       .menuButton, .slider, .link, .comboBox, .incrementor, .disclosureTriangle, .tabGroup]
+        var unlabeled = 0
+        func text(_ any: Any?) -> String {
+            switch any {
+            case let s as String: return s
+            case let a as NSAttributedString: return a.string
+            case let n as NSNumber: return n.stringValue
+            case nil: return ""
+            default: return String(describing: type(of: any!))
+            }
+        }
+        // Plain getter calls, by name: SwiftUI's nodes answer these without declaring the protocol.
+        func attribute(_ element: AnyObject, _ name: String) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard let object = element as? NSObject, object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        func walk(_ element: Any, depth: Int) {
+            let node = element as AnyObject
+            let role = (attribute(node, "accessibilityRole") as? String).flatMap { NSAccessibility.Role(rawValue: $0) }
+            // The window's own close/minimise/zoom buttons are named by the system.
+            if let sub = attribute(node, "accessibilitySubrole") as? String, ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(sub) { return }
+            let label = text(attribute(node, "accessibilityLabel"))
+            let title = text(attribute(node, "accessibilityTitle"))
+            let value = text(attribute(node, "accessibilityValue"))
+            let help = text(attribute(node, "accessibilityHelp"))
+            let name = label.isEmpty ? title : label
+            // Scroll bars are the system's own, named and driven by AppKit.
+            let children = role == .scrollBar ? [] : attribute(node, "accessibilityChildren") as? [Any] ?? []
+            // Containers with nothing to say are skipped, their children are not.
+            let speaks = environment["COREADER_AX_ALL"] == "1" || !name.isEmpty || !value.isEmpty || !help.isEmpty || role.map { $0 != .group && $0 != .unknown && $0 != .scrollArea && $0 != .splitGroup } ?? false
+            if speaks {
+                let enabled = (node as? NSObject).map { $0.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? $0.value(forKey: "accessibilityEnabled") as? Bool ?? true : true } ?? true
+                var mark = ""
+                if let role, interactive.contains(role), name.isEmpty, text(attribute(node, "accessibilityPlaceholderValue")).isEmpty { mark = "  UNLABELED"; unlabeled += 1 }
+                let roleName = role?.rawValue.replacingOccurrences(of: "AX", with: "") ?? "?"
+                var line = String(repeating: "  ", count: depth) + roleName + (environment["COREADER_AX_ALL"] == "1" ? "<\(type(of: node))>" : "")
+                if !name.isEmpty { line += " label=\"\(name)\"" }
+                if !value.isEmpty { line += " value=\"\(value.prefix(240))\"" }
+                if !help.isEmpty { line += " help=\"\(help)\"" }
+                if !enabled { line += " disabled" }
+                if let object = node as? NSObject, object.responds(to: NSSelectorFromString("isAccessibilitySelected")),
+                   object.value(forKey: "accessibilitySelected") as? Bool == true { line += " selected" }
+                if let object = node as? NSObject, object.responds(to: NSSelectorFromString("isAccessibilityFocused")),
+                   object.value(forKey: "accessibilityFocused") as? Bool == true { line += " FOCUSED" }
+                log(line + mark)
+            }
+            for child in children { walk(child, depth: speaks ? depth + 1 : depth) }
+        }
+        let front = NSApp.windows.filter { $0.isVisible && $0.frame.width > 40 }
+        for window in front.filter({ $0.sheetParent != nil }) + [mainWindow].compactMap({ $0 }) {
+            log("ax window: \(window.title.isEmpty ? "(untitled)" : window.title)\(window.sheetParent == nil ? "" : " [sheet]")")
+            let top = window.accessibilityChildren() ?? []
+            for child in top { walk(child, depth: 1) }
+        }
+        log("ax: \(unlabeled) unlabeled interactive elements; full keyboard access \(NSApp.isFullKeyboardAccessEnabled ? "on" : "off")")
+    }
+
+    /// `menu press <title>`: chooses the first enabled item with that title, as its shortcut would.
+    private static func pressMenu(_ title: String) {
+        func find(_ menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.title == title, !item.isSeparatorItem { return item }
+                if let sub = item.submenu, let hit = find(sub) { return hit }
+            }
+            return nil
+        }
+        guard let main = NSApp.mainMenu, let item = find(main) else { return log("menu press: no item “\(title)”") }
+        main.update()
+        guard let parent = item.menu else { return }
+        // An unattended app is never frontmost, so SwiftUI has not refreshed the enabled state; only the wiring is tested.
+        parent.performActionForItem(at: parent.index(of: item))
+        log("menu press: “\(title)”\(item.isEnabled ? "" : " (shown disabled; menu not refreshed while in the background)")")
+    }
+
+    /// `menu key cmd+shift+h`: sends that key combination to the main menu, as typing it would,
+    /// and logs whether a menu item took it. Modifiers: cmd, shift, opt, ctrl; then one character.
+    private static func pressMenuKey(_ spec: String) {
+        let pieces = spec.lowercased().split(separator: "+").map(String.init)
+        guard let key = pieces.last, key.count == 1 else { return log("menu key: expected e.g. cmd+shift+h") }
+        var flags: NSEvent.ModifierFlags = []
+        for m in pieces.dropLast() {
+            switch m { case "cmd": flags.insert(.command); case "shift": flags.insert(.shift); case "opt": flags.insert(.option); case "ctrl": flags.insert(.control); default: break }
+        }
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: mainWindow?.windowNumber ?? 0, context: nil, characters: key,
+                                           charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0) else { return }
+        log("menu key \(spec): \(NSApp.mainMenu?.performKeyEquivalent(with: event) == true ? "handled by a menu item" : "not handled")")
+    }
+
+    /// `menu`: logs the main menu: title, shortcut, enabled.
+    private static func dumpMenu() {
+        func flags(_ m: NSEvent.ModifierFlags) -> String {
+            (m.contains(.control) ? "^" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "") + (m.contains(.command) ? "⌘" : "")
+        }
+        func walk(_ menu: NSMenu, depth: Int) {
+            for item in menu.items where !item.isSeparatorItem {
+                let key = item.keyEquivalent.isEmpty ? "" : "  " + flags(item.keyEquivalentModifierMask) + item.keyEquivalent.uppercased()
+                log(String(repeating: "  ", count: depth) + item.title + key + (item.isEnabled ? "" : "  (disabled)"))
+                if let sub = item.submenu { walk(sub, depth: depth + 1) }
+            }
+        }
+        log("menu:")
+        if let main = NSApp.mainMenu { walk(main, depth: 1) }
     }
 
     /// Logs every stretch where the main thread could not run for more than 20 ms:
@@ -264,6 +383,11 @@ enum DebugHooks {
             }
         }
         guard let path = environment["COREADER_COMMANDS"] else { return }
+        // SwiftUI builds its accessibility tree only for a client that asked for it (VoiceOver,
+        // an automation tool). The `ax` command is such a client, so it says so up front.
+        for attribute in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: attribute)
+        }
         let poll = Timer(timeInterval: 0.3, repeats: true) { _ in
             MainActor.assumeIsolated {
                 guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }

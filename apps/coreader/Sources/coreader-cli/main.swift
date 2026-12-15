@@ -7,7 +7,8 @@ let command = CoreaderCommand(
     library: LibraryStore(root: LibraryConfig.load().libraryRoot),
     textStore: BookTextStore(),
     isTTY: isatty(STDOUT_FILENO) == 1,
-    opener: openInBackground
+    opener: openInBackground,
+    readStandardInput: { String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) }
 )
 let output = command.run(Array(CommandLine.arguments.dropFirst()))
 FileHandle.standardOutput.write(Data(output.stdout.utf8))

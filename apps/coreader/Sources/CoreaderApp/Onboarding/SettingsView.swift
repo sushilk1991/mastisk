@@ -55,7 +55,7 @@ struct ConnectionsList: View {
                 }
             }
             divider
-            row(symbol: "brain", title: "Mastisk", detail: mastiskDetail) {
+            row(symbol: "brain", title: "Mastisk", detail: mastiskDetail + "\nHub: " + app.hub.summary) {
                 switch mastisk {
                 case .disconnected, .localOtherFolder:
                     Button("Connect") { toggleMastisk(true) }.disabled(working)
@@ -82,6 +82,8 @@ struct ConnectionsList: View {
             }
             // The answer may arrive after the library changed or the screen was left.
             if !Task.isCancelled, root == app.library.root { mastisk = state }
+            // The hub line below needs a first look at Mastisk; the hub screen keeps it fresh after that.
+            if !Task.isCancelled, app.hub.status == nil { await app.hub.refresh(libraryRoot: root) }
         }
     }
 
@@ -113,7 +115,7 @@ struct ConnectionsList: View {
 
     private func row<Trailing: View>(symbol: String, title: String, detail: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(palette.accent).frame(width: 24).padding(.top, 2)
+            Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(palette.accent).frame(width: 24).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Typo.ui(13.5, weight: .semibold)).foregroundStyle(palette.ink)
                 Text(detail).font(Typo.ui(12)).foregroundStyle(palette.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
@@ -132,7 +134,7 @@ struct LibraryLocationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: isCloud ? "icloud" : "folder").font(.system(size: 15)).foregroundStyle(palette.accent).frame(width: 24).padding(.top, 2)
+            Image(systemName: isCloud ? "icloud" : "folder").font(.system(size: 15)).foregroundStyle(palette.accent).frame(width: 24).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(isCloud ? "Library in iCloud Drive" : "Library folder").font(Typo.ui(13.5, weight: .semibold)).foregroundStyle(palette.ink)
                 Text(displayPath).font(Typo.ui(12)).foregroundStyle(palette.secondary).lineLimit(2).truncationMode(.middle)
@@ -184,7 +186,7 @@ struct SettingsView: View {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.tertiary)
                         .frame(width: 26, height: 26).background(palette.ink.opacity(0.06), in: Circle())
                 }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close")
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("Close (Esc)").accessibilityLabel("Close")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -201,6 +203,7 @@ struct SettingsView: View {
                         }
                     }
                     .toggleStyle(.switch)
+                    .accessibilityLabel("Design covers for papers and plain PDFs")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                     .background(palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -230,6 +233,7 @@ struct SettingsView: View {
                             }
                         }
                         .toggleStyle(.switch)
+                        .accessibilityLabel("Check for updates automatically")
                         Button("Check Now") {
                             dismiss()
                             // After this sheet has gone: only one sheet can be up at a time.

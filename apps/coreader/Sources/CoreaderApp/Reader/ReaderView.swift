@@ -362,6 +362,7 @@ private struct EdgeArrows: View {
         .buttonStyle(.plain)
         .onHover { hover = $0 ? edge : (hover == edge ? nil : hover) }
         .animation(.easeOut(duration: 0.15), value: hover)
+        .help(label)
         .accessibilityLabel(label)
     }
 }

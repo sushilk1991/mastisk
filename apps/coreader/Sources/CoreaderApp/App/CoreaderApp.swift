@@ -54,12 +54,36 @@ struct CoreaderApp: App {
                 Button("Bigger Text") { app.settings.fontSize = min(30, app.settings.fontSize + 1) }.keyboardShortcut("+", modifiers: .command)
                 Button("Smaller Text") { app.settings.fontSize = max(13, app.settings.fontSize - 1) }.keyboardShortcut("-", modifiers: .command)
             }
+            // Everything the hub screen does is here too, so every action has a key and none needs the mouse.
+            CommandMenu("Hub") {
+                Button(app.route == .hub ? "Back to Library" : "Open Mastisk Hub") { app.route == .hub ? app.closeHub() : app.openHub() }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                Divider()
+                ForEach(HubModel.Section.allCases) { section in
+                    Button(section.title) { app.openHub(section) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(section.shortcutNumber)")), modifiers: .command)
+                        .disabled(app.route != .hub)
+                }
+                Divider()
+                Button("Focus Input") { app.hub.focusInput() }.keyboardShortcut("l", modifiers: .command).disabled(app.route != .hub)
+                Button("Open First Article") { app.hub.openFirstArticle() }.keyboardShortcut("o", modifiers: [.command, .option]).disabled(app.route != .hub)
+                Button("Check Off First Open Task") { Task { await app.hub.checkFirstOpenTask() } }
+                    .keyboardShortcut(.return, modifiers: [.command, .option]).disabled(app.route != .hub)
+                Button("Sync Now") { Task { await app.hub.refresh(libraryRoot: app.library.root) } }
+                    .keyboardShortcut("r", modifiers: .command).disabled(app.route != .hub || app.hub.isSyncing)
+                Button("Back to Library") { app.closeHub() }.keyboardShortcut("[", modifiers: .command).disabled(app.route != .hub)
+            }
         }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor weak var app: AppModel?
+
+    @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second signal, in the Dock, that this is not the installed app.
+        if AppPaths.isIsolated { NSApp.dockTile.badgeLabel = "TEST" }
+    }
 
     /// Quitting waits for queued note and metadata writes: a note typed a second before
     /// ⌘Q must reach the file.
@@ -90,6 +114,9 @@ struct RootView: View {
             case .notebook:
                 NotebookView()
                     .transition(.opacity)
+            case .hub:
+                HubView()
+                    .transition(.opacity)
             case .reader:
                 if let reader = app.reader {
                     ReaderView(reader: reader)
@@ -105,11 +132,13 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
+        .overlay(alignment: .topLeading) { if AppPaths.isIsolated { TestDataMarker() } }
         .ignoresSafeArea()
         .environment(\.palette, palette)
         .preferredColorScheme(app.theme.isDark ? .dark : .light)
         .tint(palette.accent)
         .animation(.spring(duration: 0.35), value: app.notice)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in app.didBecomeActive() }
         .onAppear { app.systemIsDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in
             // The app pins its own appearance, so ask the system directly.
@@ -157,6 +186,21 @@ struct RootView: View {
         } message: {
             Text("The book, its notes and saved images move to the Trash together.")
         }
+    }
+}
+
+/// Shown on every screen while the app runs on test data (`COREADER_SUPPORT` set), so it
+/// cannot be taken for the installed app. Sits under the window buttons, clear of the toolbars.
+private struct TestDataMarker: View {
+    var body: some View {
+        Text("TEST DATA")
+            .font(.system(size: 9, weight: .heavy)).tracking(0.8)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7).frame(height: 16)
+            .background(Color(hex: 0x9A3412), in: Capsule())
+            .padding(.leading, 10).padding(.top, 34)
+            .help("This window uses a test library and test settings, not your own.")
+            .accessibilityLabel("Test data. This window uses a test library, not your own.")
     }
 }
 

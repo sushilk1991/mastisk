@@ -62,6 +62,9 @@ private func note(
         try notes.upsert(changed, in: entry)
         let loaded = try notes.load(entry)
         #expect(loaded.count == 3)
+        #expect(loaded[0].updatedAt != nil, "the store stamps the write")
+        changed.updatedAt = loaded[0].updatedAt
+        changed.lineage = loaded[0].lineage
         #expect(loaded[0] == changed)
 
         let markdown = try String(contentsOf: entry.notesURL, encoding: .utf8)
@@ -121,7 +124,9 @@ private func note(
         let third = try #require(after.range(of: "Third quote."))
         let summary = try #require(after.range(of: "## My summary"))
         #expect(third.lowerBound < summary.lowerBound)
-        #expect(after.hasSuffix("## My summary\n\nWorth rereading.\n"))
+        // Only the removal record of `b` comes after it.
+        #expect(after.contains("## My summary\n\nWorth rereading.\n\n<!-- coreader-removed "))
+        #expect(after.hasSuffix(" -->\n") && after.components(separatedBy: "coreader-removed").count == 2)
     }
 
     @Test func removingAnAnnotationKeepsTheTextWrittenUnderIt() throws {
@@ -179,7 +184,10 @@ private func note(
         image.asset = first
         try notes.upsert(image, in: entry)
         #expect(try String(contentsOf: entry.notesURL, encoding: .utf8).contains("![Figure 3](assets/\(first))"))
-        #expect(try notes.load(entry) == [image])
+        var loaded = try notes.load(entry)
+        #expect(loaded.first?.updatedAt != nil, "the store stamps the write")
+        loaded[0].updatedAt = nil
+        #expect(loaded == [image])
     }
 
     @Test func allAndSearchSpanTheLibrary() throws {

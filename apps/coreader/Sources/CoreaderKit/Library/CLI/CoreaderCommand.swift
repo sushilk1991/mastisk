@@ -25,6 +25,8 @@ public struct CoreaderCommand: Sendable {
     public var timeZone: TimeZone
     /// Opens a `coreader://` link without bringing the app to the front.
     public var opener: @Sendable (URL) throws -> Void
+    /// Everything on standard input, for `--note -`. Called only when asked for.
+    public var readStandardInput: @Sendable () -> String
 
     let notes = NotesStore()
 
@@ -33,13 +35,15 @@ public struct CoreaderCommand: Sendable {
         textStore: BookTextStore = BookTextStore(),
         isTTY: Bool = false,
         timeZone: TimeZone = .current,
-        opener: @escaping @Sendable (URL) throws -> Void = { _ in throw Failure("Opening links is not available here.") }
+        opener: @escaping @Sendable (URL) throws -> Void = { _ in throw Failure("Opening links is not available here.") },
+        readStandardInput: @escaping @Sendable () -> String = { "" }
     ) {
         self.library = library
         self.textStore = textStore
         self.isTTY = isTTY
         self.timeZone = timeZone
         self.opener = opener
+        self.readStandardInput = readStandardInput
     }
 
     /// A failure with the message to print. Exit code 2 means the command was used wrongly.
@@ -88,6 +92,8 @@ public struct CoreaderCommand: Sendable {
             case "text": try text(rest, &output)
             case "add": try add(rest, &output)
             case "open": try open(rest, &output)
+            case "note": try note(rest, &output)
+            case "book": try book(rest, &output)
             default: throw Failure.usage("Unknown command '\(name)'.")
             }
         } catch let failure as Failure {
@@ -408,7 +414,7 @@ public struct CoreaderCommand: Sendable {
         isTTY ? "\u{1B}[1m\(text)\u{1B}[0m" : text
     }
 
-    private func json<T: Encodable>(_ value: T) throws -> String {
+    func json<T: Encodable>(_ value: T) throws -> String {
         String(decoding: try LibraryJSON.encoder().encode(value), as: UTF8.self) + "\n"
     }
 
@@ -507,6 +513,8 @@ struct AnnotationRecord: Encodable {
     var chapter: String?
     var tags: [String]
     var createdAt: Date
+    /// Absent for notes no Coreader version has changed since they were written.
+    var updatedAt: Date?
     var position: String
     var locator: Locator
     /// Absolute path of the saved image, when there is one.
@@ -522,6 +530,7 @@ struct AnnotationRecord: Encodable {
         chapter = annotation.chapter
         tags = annotation.tags
         createdAt = annotation.createdAt
+        updatedAt = annotation.updatedAt
         position = NotesDocument.positionLabel(for: annotation.locator)
         locator = annotation.locator
         asset = annotation.asset.map { entry.assetsURL.appendingPathComponent($0).path }

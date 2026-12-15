@@ -1,5 +1,8 @@
 import Foundation
 
+// Runs local command-line tools, which only a Mac can do; the iOS build leaves this out.
+#if os(macOS)
+
 /// CLIs that can render a cover. Both end up in Codex's built-in image tool, which runs
 /// on the user's ChatGPT sign-in: `yoyo imagegen` wraps it and verifies the file, plain
 /// `codex exec` is the fallback for machines without yoyo.
@@ -163,3 +166,4 @@ public struct CoverGenerator: Sendable {
         return false
     }
 }
+#endif

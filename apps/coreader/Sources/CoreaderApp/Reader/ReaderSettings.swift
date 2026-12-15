@@ -64,13 +64,13 @@ struct ReaderSettings: Codable, Equatable {
     static let key = "reader.settings.v1"
 
     static func load() -> ReaderSettings {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = AppPaths.defaults.data(forKey: key),
               let s = try? JSONDecoder().decode(ReaderSettings.self, from: data) else { return ReaderSettings() }
         return s
     }
 
     func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+        if let data = try? JSONEncoder().encode(self) { AppPaths.defaults.set(data, forKey: Self.key) }
     }
 
     /// The object `bridge.js` `applySettings` expects.

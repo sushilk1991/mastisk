@@ -160,11 +160,16 @@ public struct ReviewStore: Sendable {
 
 /// Shared reading and writing for the small JSON files in the library root.
 enum LibraryJSONFile {
-    static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+    /// Nil when the bytes are not this type. No side effects, unlike `load`.
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let value = try? decoder.decode(type, from: data) { return value }
+        return try? decoder.decode(type, from: data)
+    }
+
+    static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let value = decode(type, from: data) { return value }
         // Unreadable: starting empty is right, but the next save would erase whatever is
         // there (a sync conflict, a half-written file). Keep a copy beside it first.
         let backup = url.deletingPathExtension().appendingPathExtension("corrupt.json")

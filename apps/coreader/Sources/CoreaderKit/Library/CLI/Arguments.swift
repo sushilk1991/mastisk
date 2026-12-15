@@ -72,6 +72,8 @@ extension CoreaderCommand {
               text      Print the text of a book
               add       Import book files into the library
               open      Open a book in the Coreader app
+              note      Add, edit or remove a highlight or note
+              book      Change a book's status, rating or tags
               path      Print the library folder
 
             A <book> is an id, a folder slug, or part of a title.
@@ -158,6 +160,55 @@ extension CoreaderCommand {
                   --title T     title to use (single file only; default is the file name)
                   --author A    author; repeat for several
                   --kind K      book (default), paper or article
+
+                """,
+            "note": """
+                Usage: coreader note add <book> [--quote TEXT] [--note TEXT|-] [--page N] [--chapter C] [--tag T]... [--color C] [--json]
+                       coreader note edit <book> <id> [--note TEXT|-] [--quote TEXT] [--color C] [--tag T]... [--json]
+                       coreader note rm <book> <id> [--json]
+                       coreader note removed <book> [--json]
+                       coreader note forget <book> <id> | --before <date> [--dry-run] [--json]
+
+                Writes to the book's notes.md the way the app does. <id> is the note's id
+                from `coreader notes <book> --json`. Prints "added", "updated" or "removed",
+                the id and a coreader:// link; --json prints the book and the note as stored.
+
+                  --quote TEXT    the passage; with it the entry is a highlight, without it a note
+                  --note TEXT     your words; `-` reads them from standard input
+                  --page N        PDF page, counted from 1 (without it the note belongs to the
+                                  whole book and is listed first)
+                  --chapter C     chapter or section title
+                  --tag T         repeat for several; on `edit` the tags replace the old ones
+                                  (`--tag ""` clears them)
+                  --color C       yellow (default), green, blue, pink or purple
+
+                `removed` lists the notes removed from the book (id and when), which Coreader
+                remembers so that a removal survives a sync conflict, and how many there
+                are. It is a record, not an undo: the text is not kept there. Records are
+                kept until you run `forget`, so a book with very many (5,000 or more) gets a
+                warning on stderr from `rm` and `removed`; --json carries `removalCount` and
+                `growthWarning`.
+
+                `forget` is the only way records are deleted: one id, or all removed before a
+                date (such as 2026-01-31). --dry-run only says how many. A device that still
+                holds those notes and has not synced since can bring them back, so prune
+                only what every device has certainly seen.
+
+                `add` needs --quote or --note. `edit` changes only what you give and needs at
+                least one option. `rm` removes the entry; saved images stay in assets/.
+
+                """,
+            "book": """
+                Usage: coreader book set <book> [--status to-read|reading|read] [--rating 1-5|none] [--tag T]... [--json]
+
+                Changes a book's metadata in book.json the way the app does.
+
+                  --status S    to-read, reading or read (read also records the finish date)
+                  --rating R    1 to 5 stars, or none to clear it
+                  --tag T       repeat for several; the tags replace the old ones (`--tag ""` clears them)
+
+                Needs at least one option. Prints the slug, status, rating and tags; --json
+                prints the book as `coreader books --json` does.
 
                 """,
             "open": """

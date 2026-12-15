@@ -30,6 +30,18 @@ public struct Annotation: Codable, Sendable, Identifiable, Hashable {
     public var asset: String?
     public var tags: [String]
     public var createdAt: Date
+    /// When the annotation was last changed by Coreader (`NotesStore` stamps it). Nil in
+    /// files written before this field existed and by older apps; read it as `createdAt`
+    /// through `modifiedAt`. Sync uses it to decide whose edit wins.
+    public var updatedAt: Date?
+    /// `contentHash` of this annotation's earlier versions, oldest first, at most
+    /// `lineageLimit`. `NotesStore` appends the hash of what was in the file before each
+    /// change. Sync reads it to tell "this one descends from that one" (take the newer,
+    /// no conflict) from "both changed" (keep both), without trusting clocks. Empty in
+    /// files written before this field existed and by older apps.
+    public var lineage: [String]
+
+    public static let lineageLimit = 12
 
     public init(
         id: String = Annotation.newID(),
@@ -41,7 +53,9 @@ public struct Annotation: Codable, Sendable, Identifiable, Hashable {
         chapter: String? = nil,
         asset: String? = nil,
         tags: [String] = [],
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        updatedAt: Date? = nil,
+        lineage: [String] = []
     ) {
         self.id = id
         self.kind = kind
@@ -53,7 +67,58 @@ public struct Annotation: Codable, Sendable, Identifiable, Hashable {
         self.asset = asset
         self.tags = tags
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lineage = lineage
     }
+
+    /// `lineage` is absent from older files and from other tools' JSON.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(AnnotationKind.self, forKey: .kind)
+        quote = try c.decode(String.self, forKey: .quote)
+        note = try c.decode(String.self, forKey: .note)
+        color = try c.decode(HighlightColor.self, forKey: .color)
+        locator = try c.decode(Locator.self, forKey: .locator)
+        chapter = try c.decodeIfPresent(String.self, forKey: .chapter)
+        asset = try c.decodeIfPresent(String.self, forKey: .asset)
+        tags = try c.decode([String].self, forKey: .tags)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+        lineage = try c.decodeIfPresent([String].self, forKey: .lineage) ?? []
+    }
+
+    /// First 10 hex digits of SHA-256 over everything a person can change: kind, quote,
+    /// note, color, tags, chapter, asset and locator. Not the id, the times or `lineage`.
+    /// Computed from an annotation as parsed from the file, so hashes made on different
+    /// devices agree.
+    public var contentHash: String {
+        struct Content: Encodable {
+            var kind: AnnotationKind, quote: String, note: String, color: HighlightColor
+            var tags: [String], chapter: String?, asset: String?, locator: Locator
+        }
+        let content = Content(kind: kind, quote: quote, note: note, color: color, tags: tags, chapter: chapter, asset: asset, locator: locator)
+        // Sorted keys: the same content always encodes to the same bytes.
+        let data = (try? LibraryJSON.encoder(pretty: false).encode(content)) ?? Data()
+        return String(SHA256.hex(of: data).prefix(10))
+    }
+
+    /// Records `earlier` as an ancestor of this annotation, unless it has the same
+    /// content (nothing was changed) or is already the newest entry.
+    public mutating func recordAncestor(_ earlier: Annotation) {
+        let hash = earlier.contentHash
+        lineage = earlier.lineage
+        guard hash != contentHash, lineage.last != hash else { return }
+        lineage.append(hash)
+        trimLineage()
+    }
+
+    mutating func trimLineage() {
+        if lineage.count > Self.lineageLimit { lineage.removeFirst(lineage.count - Self.lineageLimit) }
+    }
+
+    /// The last time this annotation is known to have changed.
+    public var modifiedAt: Date { updatedAt ?? createdAt }
 
     /// Short, URL-safe id: annotations are referenced in deep links and Markdown.
     public static func newID() -> String {

@@ -1,5 +1,8 @@
 import Foundation
 
+// Runs local command-line tools, which only a Mac can do; the iOS build leaves this out.
+#if os(macOS)
+
 /// A single quick answer ("what does this passage mean"): no tools, no session
 /// kept, the CLI's lowest reasoning effort.
 public struct AgentOneShot: Sendable {
@@ -41,3 +44,4 @@ public struct AgentOneShot: Sendable {
         #endif
     }
 }
+#endif

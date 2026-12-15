@@ -27,8 +27,8 @@ final class Updater {
     /// launch finds something.
     var isPresented = false
 
-    var checksAutomatically: Bool = UserDefaults.standard.object(forKey: Keys.automatic) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(checksAutomatically, forKey: Keys.automatic) }
+    var checksAutomatically: Bool = AppPaths.defaults.object(forKey: Keys.automatic) as? Bool ?? true {
+        didSet { AppPaths.defaults.set(checksAutomatically, forKey: Keys.automatic) }
     }
 
     static let repository = "sushilk1991/co-reader"
@@ -53,13 +53,18 @@ final class Updater {
     /// At launch: at most once a day, silent unless there is something new that the person
     /// has not already declined.
     func checkAtLaunch() {
-        guard checksAutomatically, !DebugHooks.isOffscreen else { return }
-        let last = UserDefaults.standard.double(forKey: Keys.lastCheck)
+        guard checksAutomatically, !DebugHooks.isOffscreen, !AppPaths.isIsolated else { return }
+        let last = AppPaths.defaults.double(forKey: Keys.lastCheck)
         guard Date().timeIntervalSince1970 - last > 20 * 3600 else { return }
         check(byRequest: false)
     }
 
     func check(byRequest: Bool) {
+        // Test data means no reaching out and no replacing the app that is running.
+        guard !AppPaths.isIsolated else {
+            if byRequest { phase = .failed("Updates are switched off while the app is using test data.", page: nil); isPresented = true }
+            return
+        }
         // A download or install in progress is shown again rather than started over. The
         // sheet always has a way out, so this never traps anyone.
         switch phase {
@@ -73,7 +78,7 @@ final class Updater {
         work = Task {
             let result = await Self.fetchLatest()
             guard !Task.isCancelled else { return }
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.lastCheck)
+            AppPaths.defaults.set(Date().timeIntervalSince1970, forKey: Keys.lastCheck)
             switch result {
             case .success(let release):
                 // Replaced by hand while running: nothing to download, only a relaunch.
@@ -86,7 +91,7 @@ final class Updater {
                     phase = byRequest ? .upToDate : .idle
                     return
                 }
-                if !byRequest, UserDefaults.standard.string(forKey: Keys.skipped) == release.version.description { return }
+                if !byRequest, AppPaths.defaults.string(forKey: Keys.skipped) == release.version.description { return }
                 phase = .available(release)
                 isPresented = true
             case .failure(let problem):
@@ -97,7 +102,7 @@ final class Updater {
     }
 
     func skip(_ release: AppRelease) {
-        UserDefaults.standard.set(release.version.description, forKey: Keys.skipped)
+        AppPaths.defaults.set(release.version.description, forKey: Keys.skipped)
         dismiss()
     }
 
@@ -162,7 +167,7 @@ final class Updater {
             await prepareToQuit?()
             // Not NSApp.terminate: a sheet or a held-up quit must not leave the old copy
             // running with the new one waiting behind it.
-            UserDefaults.standard.synchronize()
+            AppPaths.defaults.synchronize()
             exit(0)
         }
     }

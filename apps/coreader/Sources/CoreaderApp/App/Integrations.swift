@@ -44,7 +44,11 @@ enum Integrations {
         }
     }
 
-    static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
+    /// Where the command link and agent skills go. An isolated run gets a scratch home, so
+    /// "Install" cannot touch the real `~/.local/bin` or `~/.claude`.
+    static var home: URL {
+        AppPaths.isIsolated ? AppPaths.support.appendingPathComponent("home", isDirectory: true) : FileManager.default.homeDirectoryForCurrentUser
+    }
 
     // MARK: Command line tool
 
@@ -147,12 +151,16 @@ enum Integrations {
         case unknown(String)
     }
 
+    /// Isolated runs never run the machine's real `mastisk` or Tailscale: "Connect" would
+    /// repoint the real Mastisk at the scratch library.
     static var mastiskCLI: URL? {
+        guard !AppPaths.isIsolated else { return nil }
         let candidates = [home.appendingPathComponent(".local/bin/mastisk"), URL(fileURLWithPath: "/opt/homebrew/bin/mastisk"), URL(fileURLWithPath: "/usr/local/bin/mastisk")]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
     static var tailscaleCLI: URL? {
+        guard !AppPaths.isIsolated else { return nil }
         let candidates = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"]
         return candidates.map { URL(fileURLWithPath: $0) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
@@ -178,23 +186,35 @@ enum Integrations {
     }
 
     /// `COREADER_MASTISK_LOCAL` points the "this Mac" check elsewhere, for off-screen runs.
-    private static let mastiskLocator = MastiskLocator(local: ProcessInfo.processInfo.environment["COREADER_MASTISK_LOCAL"].flatMap(URL.init(string:)) ?? MastiskLocator.localURL) { url in
-        guard let (data, response) = try? await mastiskSession.data(from: url), let http = response as? HTTPURLResponse else { return nil }
-        return (status: http.statusCode, body: data.prefix(100_000))
-    }
+    /// An isolated run with nothing set looks nowhere: the default is the real daemon.
+    private static let mastiskLocator: MastiskLocator? = {
+        let told = ProcessInfo.processInfo.environment["COREADER_MASTISK_LOCAL"].flatMap(URL.init(string:))
+        guard let local = told ?? (AppPaths.isIsolated ? nil : MastiskLocator.localURL) else { return nil }
+        return MastiskLocator(local: local) { url in
+            guard let (data, response) = try? await mastiskSession.data(from: url), let http = response as? HTTPURLResponse else { return nil }
+            return (status: http.statusCode, body: data.prefix(100_000))
+        }
+    }()
 
     /// Looks on this Mac first, then on the tailnet. Read-only: nothing is switched on.
-    static func mastiskState(libraryRoot: URL) async -> MastiskState {
-        let defaults = UserDefaults.standard
-        let remembered = defaults.string(forKey: rememberedMastiskKey).flatMap(URL.init(string:))
-        var found = await mastiskLocator.locate(remembered: remembered, tailscaleStatus: nil)
+    /// The hub reads its address from here too, so there is one way to find Mastisk.
+    static func locateMastisk() async -> MastiskLocator.Found? {
+        guard let locator = mastiskLocator else { return nil }
+        let defaults = AppPaths.defaults
+        let remembered = AppPaths.isIsolated ? nil : defaults.string(forKey: rememberedMastiskKey).flatMap(URL.init(string:))
+        var found = await locator.locate(remembered: remembered, tailscaleStatus: nil)
         if found == nil, let tailscale = tailscaleCLI {
             // The app's own binary is both GUI and CLI; without this it can open the GUI.
             let status = await run(tailscale, ["status", "--json"], timeout: 6, environment: ["TAILSCALE_BE_CLI": "1"])
-            if status.status == 0 { found = await mastiskLocator.locate(remembered: nil, tailscaleStatus: status.output.data(using: .utf8)) }
+            if status.status == 0 { found = await locator.locate(remembered: nil, tailscaleStatus: status.output.data(using: .utf8)) }
         }
-        guard let found else {
-            defaults.removeObject(forKey: rememberedMastiskKey)
+        if let found, !found.isLocal, !AppPaths.isIsolated { defaults.set(found.baseURL.absoluteString, forKey: rememberedMastiskKey) }
+        if found == nil, !AppPaths.isIsolated { defaults.removeObject(forKey: rememberedMastiskKey) }
+        return found
+    }
+
+    static func mastiskState(libraryRoot: URL) async -> MastiskState {
+        guard let found = await locateMastisk() else {
             // Installed here but not running: the command still knows the connector's state.
             return mastiskCLI == nil ? .notFound : await mastiskStateFromCLI()
         }
@@ -203,7 +223,6 @@ enum Integrations {
             guard connector.enabled else { return .disconnected }
             return MastiskLocator.sameFolder(connector.libraryRoot, libraryRoot.path) ? .connected(books: connector.books, host: nil) : .localOtherFolder
         }
-        defaults.set(found.baseURL.absoluteString, forKey: rememberedMastiskKey)
         let host = found.baseURL.host?.components(separatedBy: ".").first ?? "another machine"
         guard let connector = found.connector else { return .needsConnector(host: host) }
         guard connector.enabled else { return .remoteOff(host: host) }

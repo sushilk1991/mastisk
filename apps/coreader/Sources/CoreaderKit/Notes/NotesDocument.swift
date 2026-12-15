@@ -50,6 +50,8 @@ public struct NotesDocument: Sendable, Equatable {
     public var interleaved: [String: String]
     /// Front matter lines Coreader does not own (Obsidian `tags:`, `aliases:` …), verbatim.
     public var extraFrontMatter: [String]
+    /// Notes removed from the file, each as a hidden line at its end (`RemovalRecord`).
+    public var removals: [RemovalRecord]
 
     public init(
         bookID: String,
@@ -60,7 +62,8 @@ public struct NotesDocument: Sendable, Equatable {
         preamble: String = "",
         trailer: String = "",
         interleaved: [String: String] = [:],
-        extraFrontMatter: [String] = []
+        extraFrontMatter: [String] = [],
+        removals: [RemovalRecord] = []
     ) {
         self.bookID = bookID
         self.title = title
@@ -71,6 +74,7 @@ public struct NotesDocument: Sendable, Equatable {
         self.trailer = trailer
         self.interleaved = interleaved
         self.extraFrontMatter = extraFrontMatter
+        self.removals = removals
     }
 
     /// Reading order: position in the book, then creation time. The sort is stable, so
@@ -131,6 +135,7 @@ public struct NotesDocument: Sendable, Equatable {
         // Text that followed an annotation which no longer exists must not vanish.
         for id in interleaved.keys.sorted() where !written.contains(id) { appendText(interleaved[id]) }
         appendText(trailer)
+        if !removals.isEmpty { out += [""] + removals.map(\.line) }
         return out.joined(separator: "\n") + "\n"
     }
 
@@ -182,7 +187,10 @@ public struct NotesDocument: Sendable, Equatable {
         var head: [String] = []
         var blocks: [(machine: NotesMachineLine, lines: [String])] = []
         for line in body {
-            if let machine = NotesMachineLine(line: line) {
+            // Wherever they were found, removal records leave the text and are written at the end.
+            if let record = RemovalRecord(line: line) {
+                document.removals.append(record)
+            } else if let machine = NotesMachineLine(line: line) {
                 blocks.append((machine, []))
             } else if blocks.isEmpty {
                 head.append(line)
@@ -274,7 +282,9 @@ public struct NotesDocument: Sendable, Equatable {
                 chapter: chapter,
                 asset: machine.asset,
                 tags: machine.tags,
-                createdAt: machine.createdAt
+                createdAt: machine.createdAt,
+                updatedAt: machine.updatedAt,
+                lineage: machine.lineage
             ))
             gap = after
             previousID = machine.id
@@ -304,6 +314,8 @@ struct NotesMachineLine {
     var locator: Locator
     var chapter: String?
     var createdAt: Date
+    var updatedAt: Date?
+    var lineage: [String]
     var tags: [String]
     var asset: String?
 
@@ -322,6 +334,8 @@ struct NotesMachineLine {
         ]
         if let chapter = NotesText.chapter(annotation.chapter) { fields.append("\"chapter\":\(json(chapter))") }
         fields.append("\"createdAt\":\(json(annotation.createdAt))")
+        if let updatedAt = annotation.updatedAt { fields.append("\"updatedAt\":\(json(updatedAt))") }
+        if !annotation.lineage.isEmpty { fields.append("\"lineage\":\(json(annotation.lineage))") }
         if !annotation.tags.isEmpty { fields.append("\"tags\":\(json(annotation.tags))") }
         if let asset = annotation.asset { fields.append("\"asset\":\(json(asset))") }
         // `-->` inside a string would end the HTML comment early. `>` is the same
@@ -347,6 +361,8 @@ struct NotesMachineLine {
             fraction: raw.locator?.fraction ?? 0, label: raw.locator?.label)
         chapter = raw.chapter
         createdAt = raw.createdAt.flatMap(ISODate.parse) ?? Date(timeIntervalSince1970: 0)
+        updatedAt = raw.updatedAt.flatMap(ISODate.parse)
+        lineage = Array((raw.lineage ?? []).suffix(Annotation.lineageLimit))
         tags = raw.tags ?? []
         asset = raw.asset
     }
@@ -365,6 +381,8 @@ struct NotesMachineLine {
         var locator: RawLocator?
         var chapter: String?
         var createdAt: String?
+        var updatedAt: String?
+        var lineage: [String]?
         var tags: [String]?
         var asset: String?
     }

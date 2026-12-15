@@ -6,7 +6,7 @@ enum LibraryReadme {
     /// Bump when the text changes; `prepare()` rewrites older copies. A newer copy
     /// (written by a newer app on another device) is left alone, so two app versions
     /// sharing one iCloud folder do not fight over the file.
-    static let version = 1
+    static let version = 4
 
     static var marker: String { "<!-- coreader-readme v\(version) -->" }
 
@@ -42,6 +42,7 @@ enum LibraryReadme {
           assets/                 images saved or snipped from the book
           chats/                  saved AI conversations, Markdown
         review.json               spaced-repetition state for the daily review
+        reading-log.json          minutes read per day
         ```
 
         `<slug>` is a lowercase, hyphenated form of the title, for example
@@ -52,11 +53,12 @@ enum LibraryReadme {
 
         - Read anything. `notes.md` is the reader's own voice: quote it exactly.
         - Do not edit `book.json` by hand. The app owns it, and a half-written file hides
-          the book from the shelf. Change status, rating and metadata in the app.
+          the book from the shelf. Change status, rating and tags with `coreader book set`.
         - Do not rename or move book folders or the files inside them.
-        - You may edit `notes.md` (see the format below). Write the whole file to a
-          temporary file and rename it over the original, because iCloud and the app read
-          it at any moment.
+        - Add, change and remove highlights and notes with `coreader note add|edit|rm`: it
+          writes `notes.md` the way the app does. You may also edit `notes.md` yourself
+          (see the format below); write the whole file to a temporary file and rename it
+          over the original, because iCloud and the app read it at any moment.
         - Extracted book text and search indexes live in `~/Library/Caches/Coreader/`.
           They are derived and may be missing; `coreader text <book>` gets the text.
 
@@ -71,7 +73,16 @@ enum LibraryReadme {
         coreader open <book> [--page N]       open the book in the app
         coreader add <file>...                import files
         coreader path                         print this folder
+        coreader note add <book> [--quote TEXT] [--note TEXT|-] [--page N] [--chapter C] [--tag T]... [--color C]
+        coreader note edit <book> <id> [--note TEXT|-] [--quote TEXT] [--color C] [--tag T]...
+        coreader note rm <book> <id>
+        coreader note removed <book>          the ids of removed notes, and when
+        coreader note forget <book> <id> | --before YYYY-MM-DD [--dry-run]   stop remembering removals
+        coreader book set <book> [--status to-read|reading|read] [--rating 1-5|none] [--tag T]...
         ```
+
+        `note` and `book set` change the library; the rest only read. `--note -` reads the
+        note from standard input. A note's `<id>` is in `coreader notes <book> --json`.
 
         `<book>` is an id, a folder slug, or part of a title.
 
@@ -103,7 +114,8 @@ enum LibraryReadme {
 
         1. A single `<!-- coreader {...} -->` line starts the block. It holds what the app
            needs and people do not: id, kind (`highlight`, `note`, `image`), color, position
-           in the book, chapter, creation time, tags, image file. Leave it as it is.
+           in the book, chapter, creation time, last change (`updatedAt`, optional), tags,
+           image file. Leave it as it is.
         2. The quoted passage as a `>` blockquote, directly under that line.
         3. For images, `![caption](assets/<file>)`.
         4. The reader's note: ordinary Markdown paragraphs.
@@ -121,6 +133,17 @@ enum LibraryReadme {
           keeps it.
         - Rename a `## <chapter>` heading directly above a block to rename that chapter.
         - Delete a whole block (from its comment line to its link line) to delete the note.
+          Prefer `coreader note rm`: it also leaves a `<!-- coreader-removed {...} -->` line
+          at the end of the file (one short line per removed note), which is
+          how a removal survives a sync conflict, however long another device was offline.
+          Leave those lines as they are. Where this does not help:
+          - A note deleted in Coreader 1.0.5 or earlier leaves no line and can come back
+            after a conflict. Those apps keep existing lines but never add any.
+          - A block deleted by hand in an editor leaves no line.
+          - Deleting or editing a `coreader-removed` line by hand removes its protection.
+          - Removal records are kept until you run `coreader note forget`; nothing prunes
+            them for you. Forgetting one lets a device that still holds that note, and has
+            not synced since, bring it back.
         - Add a note by appending a block with a new id of 12 lowercase hex characters;
           only `"id"` is required in the comment.
 

@@ -5,6 +5,8 @@ import SwiftUI
 struct MarkdownText: View {
     let text: String
     var baseSize: CGFloat = 13.5
+    /// Long-form reading (articles): body text in the serif face, with more air.
+    var prose = false
     @Environment(\.palette) private var palette
 
     enum Block: Equatable {
@@ -20,7 +22,7 @@ struct MarkdownText: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: prose ? 14 : 9) {
             ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
                 view(for: block)
                 jumps(for: block)
@@ -75,7 +77,7 @@ struct MarkdownText: View {
     private func view(for block: Block) -> some View {
         switch block {
         case .paragraph(let s):
-            inline(s).font(Typo.ui(baseSize)).lineSpacing(3.5).foregroundStyle(palette.ink)
+            inline(s).font(bodyFont).lineSpacing(prose ? 6 : 3.5).foregroundStyle(palette.ink)
         case .heading(let level, let s):
             inline(s)
                 .font(Typo.display(level <= 1 ? baseSize + 5 : (level == 2 ? baseSize + 3 : baseSize + 1), weight: .semibold))
@@ -87,7 +89,7 @@ struct MarkdownText: View {
                     .font(Typo.ui(baseSize).monospacedDigit())
                     .foregroundStyle(palette.tertiary)
                     .frame(minWidth: 12, alignment: .trailing)
-                inline(s).font(Typo.ui(baseSize)).lineSpacing(3.5).foregroundStyle(palette.ink)
+                inline(s).font(bodyFont).lineSpacing(prose ? 6 : 3.5).foregroundStyle(palette.ink)
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .quote(let s):
@@ -123,6 +125,8 @@ struct MarkdownText: View {
             }
         }
     }
+
+    private var bodyFont: Font { prose ? Typo.serif(baseSize) : Typo.ui(baseSize) }
 
     private func inline(_ s: String) -> Text {
         var options = AttributedString.MarkdownParsingOptions()

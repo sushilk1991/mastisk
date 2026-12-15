@@ -125,7 +125,9 @@ struct ShelfView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.tertiary)
+                        .accessibilityHidden(true)
                     TextField("Search", text: $shelf.query)
+                        .accessibilityLabel("Search library")
                         .textFieldStyle(.plain)
                         .font(Typo.ui(13))
                         .foregroundStyle(palette.ink)
@@ -136,6 +138,7 @@ struct ShelfView: View {
                         Button { shelf.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.tertiary) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Clear search")
+                            .help("Clear search")
                     }
                 }
                 .padding(.horizontal, 10)
@@ -144,10 +147,11 @@ struct ShelfView: View {
                 .overlay(Capsule().strokeBorder(palette.rule, lineWidth: 0.5))
                 .padding(.trailing, 6)
 
-                ChromeButton(symbol: "text.quote", help: "Notebook: all your notes") { app.openNotebook() }
-                ChromeButton(symbol: "rectangle.stack", help: "Daily review", badge: app.review.due.count) { app.overlay = .review }
-                ChromeButton(symbol: "point.3.connected.trianglepath.dotted", help: "Notes graph") { app.overlay = .graph }
-                ChromeButton(symbol: "gearshape", help: "Settings") { app.overlay = .settings }
+                ChromeButton(symbol: "text.quote", help: "Notebook: all your notes (⇧⌘N)") { app.openNotebook() }
+                ChromeButton(symbol: "brain", help: "Mastisk hub: digest, articles, notes and tasks (⇧⌘H)", badge: app.hub.waitingCount, badgeNoun: "waiting to send") { app.openHub() }
+                ChromeButton(symbol: "rectangle.stack", help: "Daily review (⇧⌘R)", badge: app.review.due.count, badgeNoun: "due") { app.overlay = .review }
+                ChromeButton(symbol: "point.3.connected.trianglepath.dotted", help: "Notes graph (⇧⌘G)") { app.overlay = .graph }
+                ChromeButton(symbol: "gearshape", help: "Settings (⌘,)") { app.overlay = .settings }
 
                 Menu {
                     Button("Add Files…") { app.importer.chooseFiles() }
@@ -221,7 +225,7 @@ struct ShelfView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Show \(n)-star books")
-                    .accessibilityLabel("\(n) stars")
+                    .accessibilityLabel(n == 1 ? "1 star" : "\(n) stars")
                     .accessibilityAddTraits(shelf.stars == n ? .isSelected : [])
                 }
             }
@@ -254,10 +258,16 @@ struct ChromeButton: View {
     let symbol: String
     let help: String
     var badge = 0
+    var badgeNoun = ""
     var isOn = false
     let action: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovering = false
+
+    /// The help text without its shortcut: VoiceOver reads the shortcut from the menu.
+    private var name: String {
+        help.range(of: " (", options: .backwards).map { String(help[..<$0.lowerBound]) } ?? help
+    }
 
     var body: some View {
         Button(action: action) {
@@ -283,7 +293,9 @@ struct ChromeButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(help)
-        .accessibilityLabel(badge > 0 ? "\(help), \(badge)" : help)
+        .accessibilityLabel(name)
+        .accessibilityValue(badge > 0 ? "\(badge) \(badgeNoun)" : "")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

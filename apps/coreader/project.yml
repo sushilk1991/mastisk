@@ -104,8 +104,90 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.cli
         SKIP_INSTALL: YES
 
+  # The iPhone companion: the same library folder (picked once in iCloud Drive) and the
+  # same Mastisk, reached over the tailnet. Shares CoreaderKit and the web reader.
+  CoreaderMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/CoreaderMobile
+      - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Coreader
+        product: CoreaderKit
+      - sdk: PDFKit.framework
+      - sdk: WebKit.framework
+    # Debug builds only: let the app talk plain http to the simulator's own loopback (for the
+    # debug-only COREADER_MASTISK_URL). Added to the built Info.plist so Release never has it;
+    # there is no arbitrary-loads exception in any configuration.
+    postBuildScripts:
+      - name: Debug-only ATS exception for local networking
+        basedOnDependencyAnalysis: false
+        # Declared as an input so it runs after the plist is written, not before it.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          if [ "${CONFIGURATION}" = "Debug" ]; then
+            plist="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+          fi
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile
+        PRODUCT_NAME: Coreader
+        PRODUCT_MODULE_NAME: CoreaderMobile
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        # The Mac target signs ad hoc; a phone needs a real team (Signing & Capabilities).
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+    info:
+      path: Sources/CoreaderMobile/Info.plist
+      properties:
+        CFBundleDisplayName: Coreader
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.sushil.coreader.mobile
+            CFBundleURLSchemes: [coreader]
+
+  # XCUITest bundle for the phone app. Run it against a Debug build with a synthetic library
+  # (docs/iphone.md, "UI tests"): it reads COREADER_LIBRARY and friends from the test
+  # runner's environment (xcodebuild passes TEST_RUNNER_<NAME> as <NAME>).
+  CoreaderMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Tests/CoreaderMobileUITests
+    dependencies:
+      - target: CoreaderMobile
+    settings:
+      base:
+        # XCTest's UI API is main-actor in recent SDKs; Swift 5 mode keeps the test file plain.
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+
 schemes:
   Coreader:
     build:
       targets:
         Coreader: all
+  CoreaderMobile:
+    build:
+      targets:
+        CoreaderMobile: all
+    test:
+      config: Debug
+      targets:
+        - CoreaderMobileUITests

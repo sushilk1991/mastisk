@@ -98,6 +98,8 @@ final class WebReaderController: NSObject {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(resources, forURLScheme: Self.scheme)
         config.suppressesIncrementalRendering = true
+        // Test data keeps nothing in the shared web storage either.
+        if AppPaths.isIsolated { config.websiteDataStore = .nonPersistent() }
         let proxy = MessageProxy()
         config.userContentController.add(proxy, name: "coreader")
         webView = ReaderWKWebView(frame: .zero, configuration: config)

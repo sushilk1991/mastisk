@@ -1,5 +1,8 @@
 import Foundation
 
+// Runs local command-line tools, which only a Mac can do; the iOS build leaves this out.
+#if os(macOS)
+
 /// One child-process invocation for cover generation.
 struct CoverCommand: Sendable, Equatable {
     var executable: URL
@@ -173,3 +176,4 @@ struct CoverExecutableLocator: CoverExecutableLocating {
         return result.output[start.upperBound..<end.lowerBound].split(separator: ":").map(String.init)
     }
 }
+#endif

@@ -75,7 +75,7 @@ private struct Fixture {
         #expect(overview.stdout.contains("Usage: coreader <command>"))
         #expect(fixture.run("--help").stdout == overview.stdout)
         #expect(fixture.run("help", "notes").stdout.hasPrefix("Usage: coreader notes <book>"))
-        for command in ["path", "books", "notes", "search", "export", "text", "add", "open"] {
+        for command in ["path", "books", "notes", "search", "export", "text", "add", "open", "note", "book"] {
             let help = fixture.run(command, "--help")
             #expect(help.exitCode == 0)
             #expect(help.stdout.hasPrefix("Usage: coreader \(command)"))

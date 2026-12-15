@@ -10,6 +10,7 @@ func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async thro
 enum Route: Equatable {
     case shelf
     case notebook
+    case hub
     case reader(bookID: String)
 }
 
@@ -42,14 +43,14 @@ final class AppModel {
     var agents: [DetectedAgent] = []
     var agentsChecked = false
     var preferredAgent: AgentKind? {
-        didSet { UserDefaults.standard.set(preferredAgent?.rawValue, forKey: "agent.preferred") }
+        didSet { AppPaths.defaults.set(preferredAgent?.rawValue, forKey: "agent.preferred") }
     }
 
-    var hasOnboarded: Bool = UserDefaults.standard.bool(forKey: "onboarding.done") {
-        didSet { UserDefaults.standard.set(hasOnboarded, forKey: "onboarding.done") }
+    var hasOnboarded: Bool = AppPaths.defaults.bool(forKey: "onboarding.done") {
+        didSet { AppPaths.defaults.set(hasOnboarded, forKey: "onboarding.done") }
     }
-    var generatesCovers: Bool = UserDefaults.standard.object(forKey: "covers.generate") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(generatesCovers, forKey: "covers.generate") }
+    var generatesCovers: Bool = AppPaths.defaults.object(forKey: "covers.generate") as? Bool ?? true {
+        didSet { AppPaths.defaults.set(generatesCovers, forKey: "covers.generate") }
     }
 
     /// Book ids with an import step still running (metadata lookup, cover generation).
@@ -59,6 +60,11 @@ final class AppModel {
 
     let review: ReviewModel
     let notebook = NotebookModel()
+    let hub = HubModel()
+    private var announcedSkips: Set<URL> = []
+    /// Notes the last merge dropped as removed on another device; the open reader drops them too, without a second notice.
+    private var mergeRemovedIDs: Set<String> = []
+    private var isResolvingConflicts = false
     /// Closing the reader goes back to where it was opened from.
     private(set) var readerOpenedFromNotebook = false
     private(set) var importer: ImportService!
@@ -79,8 +85,9 @@ final class AppModel {
         let config = LibraryConfig.load()
         library = LibraryStore(root: config.libraryRoot)
         review = ReviewModel(libraryRoot: config.libraryRoot)
-        preferredAgent = UserDefaults.standard.string(forKey: "agent.preferred").flatMap(AgentKind.init(rawValue:))
+        preferredAgent = AppPaths.defaults.string(forKey: "agent.preferred").flatMap(AgentKind.init(rawValue:))
         importer = ImportService(app: self)
+        hub.notify = { [weak self] text, isError in self?.show(text, isError: isError) }
         updater.prepareToQuit = { [weak self] in await self?.prepareToQuit() }
     }
 
@@ -127,6 +134,7 @@ final class AppModel {
             }
         }
         review.reload(app: self)
+        Task { await resolveConflicts() }
         updater.checkAtLaunch()
         Task.detached(priority: .utility) { Updater.removeLeftovers() }
         let links = pendingLinks
@@ -145,9 +153,80 @@ final class AppModel {
         agents.first { $0.kind == preferredAgent } ?? agents.first
     }
 
+    /// Re-reads the shelf from disk, where `coreader`, iCloud or another device may have
+    /// changed a book. Waits for this app's own queued writes first and drops the result
+    /// if new ones were queued meanwhile, so it never shows an older state than the app has.
     func reloadBooks() async {
+        await WriteQueue.shared.drain()
         let library = library
-        if let all = try? await offMain({ try library.allBooks() }) { books = all }
+        guard let all = try? await offMain({ try library.allBooks() }), !WriteQueue.shared.hasPendingWrites else { return }
+        if all != books { books = all }
+    }
+
+    /// The window came to the front: take in what other tools changed, merge iCloud
+    /// conflicts, and bring the hub up to date if it is showing.
+    func didBecomeActive() {
+        guard isLoaded else { return }
+        Task {
+            await resolveConflicts()
+            await reloadBooks()
+            await reader?.reloadAnnotations(alreadyAnnounced: mergeRemovedIDs)
+            review.reload(app: self)
+        }
+        if route == .hub { Task { await hub.refresh(libraryRoot: library.root) } }
+    }
+
+    /// Merges the versions iCloud keeps when two devices edit the same file, never running
+    /// twice at once. Each file is merged in its own write queue slot, so a merge cannot
+    /// interleave with a save of that book that is already in flight.
+    func resolveConflicts() async {
+        guard !isResolvingConflicts else { return }
+        isResolvingConflicts = true
+        defer { isResolvingConflicts = false }
+        let library = library
+        let backups = AppPaths.support.appendingPathComponent("ConflictBackups", isDirectory: true)
+        let resolver = ConflictResolver()
+        var results: [ConflictResolver.Resolution] = []
+        let entries = (try? await offMain { try library.allBooks() }) ?? []
+        for entry in entries {
+            if let merged = try? await WriteQueue.shared.perform(WriteQueue.notes(entry.id), { resolver.resolveNotes(of: entry, backupRoot: backups) }) { results.append(merged) }
+            if let merged = try? await WriteQueue.shared.perform(WriteQueue.book(entry.id), { resolver.resolveMetadata(of: entry, in: library, backupRoot: backups) }) { results.append(merged) }
+        }
+        // The two library-level files are written by the review and reading-log code, not through the queue.
+        if let merged = try? await offMain({ resolver.resolveReview(in: library, backupRoot: backups) }) { results.append(merged) }
+        if let merged = try? await offMain({ resolver.resolveReadingLog(in: library, backupRoot: backups) }) { results.append(merged) }
+        let mergedResults = results.filter { $0.outcome == .merged }
+        let skipped = results.filter { !$0.skipped.isEmpty }
+        DebugHooks.log("conflicts: checked \(entries.count) books, \(results.count) with versions, \(mergedResults.count) merged, \(skipped.count) with skipped versions")
+        // Said once per file per run: the same unreadable version would otherwise be announced at every activation.
+        let newlySkipped = skipped.filter { announcedSkips.insert($0.file).inserted }
+        if !mergedResults.isEmpty {
+            await reloadBooks()
+            review.reload(app: self)
+        }
+        let removedHere = mergedResults.reduce(0) { $0 + $1.report.deletionsApplied }
+        let keptEdited = mergedResults.reduce(0) { $0 + $1.report.deletionsKeptEdited }
+        mergeRemovedIDs = Set(mergedResults.flatMap(\.removedNoteIDs))
+        var lines: [String] = []
+        if removedHere > 0 { lines.append("\(removedHere) \(removedHere == 1 ? "note" : "notes") removed on another device \(removedHere == 1 ? "was" : "were") removed here.") }
+        if keptEdited > 0 { lines.append("\(keptEdited) \(keptEdited == 1 ? "note" : "notes") removed on another device \(keptEdited == 1 ? "was" : "were") kept because \(keptEdited == 1 ? "it was" : "they were") edited here.") }
+        // Shown as the core words it, at most once per activation.
+        if let warning = results.lazy.compactMap(\.growthWarning).first { lines.append(warning) }
+        if !mergedResults.isEmpty { lines.insert("Merged changes from another device: \(Self.describeMerged(mergedResults)).", at: 0) }
+        if !newlySkipped.isEmpty { lines.append("Some changes from another device are not ready to merge (still downloading, or unreadable); they are kept and tried again later.") }
+        if !lines.isEmpty { show(lines.joined(separator: " ")) }
+    }
+
+    /// "notes in 2 books, review progress": what was merged, by kind of file.
+    private static func describeMerged(_ results: [ConflictResolver.Resolution]) -> String {
+        func count(_ name: String) -> Int { results.filter { $0.file.lastPathComponent == name }.count }
+        let notes = count("notes.md"), details = count("book.json")
+        var parts: [String] = []
+        if notes > 0 { parts.append("notes in \(notes) \(notes == 1 ? "book" : "books")") }
+        if details > 0 { parts.append("details of \(details) \(details == 1 ? "book" : "books")") }
+        if count("review.json") > 0 { parts.append("review progress") }
+        if count("reading-log.json") > 0 { parts.append("reading log") }
+        return parts.isEmpty ? "\(results.count) \(results.count == 1 ? "file" : "files")" : parts.joined(separator: ", ")
     }
 
     /// Moves the library to another folder (onboarding and Settings). Existing books are
@@ -158,9 +237,13 @@ final class AppModel {
         let candidate = LibraryStore(root: root)
         do {
             try await offMain { try candidate.prepare() }
-            var config = LibraryConfig.load()
-            config.libraryRoot = root
-            try config.save()
+            // With COREADER_LIBRARY set the variable decides on every launch; saving would only
+            // rewrite the installed app's config.
+            if ProcessInfo.processInfo.environment[LibraryConfig.libraryEnvironmentKey] == nil {
+                var config = LibraryConfig.load()
+                config.libraryRoot = root
+                try config.save()
+            }
         } catch {
             show("That folder cannot be used as the library: \(error.localizedDescription)", isError: true)
             return
@@ -185,14 +268,21 @@ final class AppModel {
     // MARK: Books
 
     /// Applies a change to a book and writes `book.json`. Writes for one book run in
-    /// order, each with the state at the time it was asked for, so the last change wins
-    /// on disk as it does in memory.
-    func update(_ id: String, _ change: (inout Book) -> Void) {
+    /// order, and each is a read-modify-write of the file, so the last change wins per
+    /// field and nothing else in the file is disturbed.
+    func update(_ id: String, _ change: @escaping @Sendable (inout Book) -> Void) {
         guard let index = books.firstIndex(where: { $0.id == id }) else { return }
         change(&books[index].book)
         let entry = books[index]
         let library = library
-        WriteQueue.shared.enqueue(WriteQueue.book(id), { try library.save(entry.book, in: entry.folder) }) { [weak self] _ in
+        // The change is applied again to the file's own copy: `coreader book set` or another
+        // device may have changed other fields since this app read it, and saving the
+        // in-memory struct would put them back.
+        WriteQueue.shared.enqueue(WriteQueue.book(id), {
+            var onDisk = try LibraryJSON.decoder().decode(Book.self, from: Data(contentsOf: entry.metadataURL))
+            change(&onDisk)
+            try library.save(onDisk, in: entry.folder)
+        }) { [weak self] _ in
             self?.show("Could not save changes to “\(entry.book.title)”.", isError: true)
         }
     }
@@ -279,6 +369,19 @@ final class AppModel {
         withAnimation(.easeInOut(duration: 0.22)) { route = .shelf }
         // The shelf's note count and the daily review read the same files.
         review.reload(app: self)
+    }
+
+    // MARK: Hub
+
+    func openHub(_ section: HubModel.Section? = nil) {
+        if case .reader = route { closeReader() }
+        overlay = nil
+        if let section { hub.section = section }
+        withAnimation(.easeInOut(duration: 0.22)) { route = .hub }
+    }
+
+    func closeHub() {
+        withAnimation(.easeInOut(duration: 0.22)) { route = .shelf }
     }
 
     // MARK: Links
@@ -382,6 +485,8 @@ extension AppModel {
         case "status":
             let bits = arg.split(separator: "=", maxSplits: 1).map(String.init)
             if bits.count == 2, let e = books.first(where: { $0.book.title.localizedCaseInsensitiveContains(bits[0]) }), let s = ReadingStatus(rawValue: bits[1]) { setStatus(s, for: e.id) }
+        case "hub": Task { await hub.debug(arg, app: self) }
+        case "active": didBecomeActive()
         case "onboard": hasOnboarded = arg != "reset"
         case "skill":
             if let e = books.first(where: { $0.book.title.localizedCaseInsensitiveContains(arg) }) {

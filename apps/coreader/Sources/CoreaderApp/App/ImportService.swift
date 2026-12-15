@@ -179,14 +179,15 @@ final class ImportService {
 
         let hints = PaperDetector.detect(firstPagesText: facts.firstText, fileName: file.lastPathComponent,
                                          pdfTitle: facts.title, pageCount: facts.pages)
-        var paper: PaperMetadata?
+        var lookedUp: PaperMetadata?
         if hints.isLikelyPaper, entry.book.kind != .paper || entry.book.summary == nil {
             let client = PaperMetadataClient()
-            if let id = hints.arxivID { paper = try? await client.lookup(arxivID: id) }
-            if paper == nil, let doi = hints.doi { paper = try? await client.lookup(doi: doi) }
-            if paper == nil, let title = hints.guessedTitle ?? facts.title, title.count > 12 { paper = try? await client.search(title: title) }
+            if let id = hints.arxivID { lookedUp = try? await client.lookup(arxivID: id) }
+            if lookedUp == nil, let doi = hints.doi { lookedUp = try? await client.lookup(doi: doi) }
+            if lookedUp == nil, let title = hints.guessedTitle ?? facts.title, title.count > 12 { lookedUp = try? await client.search(title: title) }
         }
 
+        let paper = lookedUp
         app.update(entry.id) { book in
             book.pageCount = facts.pages
             let untitled = Self.isPlaceholder(book.title, sourceName: sourceName, entry: entry)
@@ -214,12 +215,12 @@ final class ImportService {
         return app.entry(entry.id) ?? entry
     }
 
-    private static func isPlaceholder(_ title: String, sourceName: String, entry: BookEntry) -> Bool {
+    nonisolated private static func isPlaceholder(_ title: String, sourceName: String, entry: BookEntry) -> Bool {
         title.isEmpty || title.caseInsensitiveCompare(sourceName) == .orderedSame
             || title == entry.folder.lastPathComponent || looksLikeFileName(title)
     }
 
-    private static func looksLikeFileName(_ title: String) -> Bool {
+    nonisolated private static func looksLikeFileName(_ title: String) -> Bool {
         title.range(of: #"^[\w\-. ]+\.(pdf|docx?|tex|dvi|indd)$"#, options: [.regularExpression, .caseInsensitive]) != nil
             || title.range(of: #"^(untitled|microsoft word|\d{4}\.\d{4,5}(v\d+)?)"#, options: [.regularExpression, .caseInsensitive]) != nil
     }

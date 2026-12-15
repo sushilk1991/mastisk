@@ -18,20 +18,22 @@ enum ReaderTheme: String, CaseIterable, Identifiable, Codable {
 
     var isDark: Bool { self == .dusk || self == .night }
 
+    /// Text colours are checked against the page, the window and the raised cards: secondary
+    /// is at least 6:1 and tertiary at least 4.6:1 on all three, `danger` 4.6:1 (WCAG AA is 4.5).
     var palette: Palette {
         switch self {
         case .paper:
-            Palette(page: 0xFBF8F1, surface: 0xF3EEE3, raised: 0xFFFDF8, ink: 0x1F1B16, secondary: 0x6B6257,
-                    tertiary: 0xA39A8C, rule: 0xE2DACB, accent: 0xB3402A, selection: 0xF2D9A6)
+            Palette(page: 0xFBF8F1, surface: 0xF3EEE3, raised: 0xFFFDF8, ink: 0x1F1B16, secondary: 0x60584E,
+                    tertiary: 0x716A5F, rule: 0xE2DACB, accent: 0xB3402A, danger: 0xB03A24, selection: 0xF2D9A6)
         case .sepia:
-            Palette(page: 0xF4E9D3, surface: 0xEADDC2, raised: 0xFAF1DE, ink: 0x3A2D1E, secondary: 0x7A6850,
-                    tertiary: 0xA8967B, rule: 0xD9C8A6, accent: 0x9A4A1F, selection: 0xE6C98C)
+            Palette(page: 0xF4E9D3, surface: 0xEADDC2, raised: 0xFAF1DE, ink: 0x3A2D1E, secondary: 0x5D4D3A,
+                    tertiary: 0x6E5E4A, rule: 0xD9C8A6, accent: 0x9A4A1F, danger: 0xAC3A24, selection: 0xE6C98C)
         case .dusk:
-            Palette(page: 0x26231F, surface: 0x1E1C19, raised: 0x302C27, ink: 0xE4DCCD, secondary: 0xA39A8B,
-                    tertiary: 0x938B7D, rule: 0x3A352F, accent: 0xE08A5B, selection: 0x5A4A2E)
+            Palette(page: 0x26231F, surface: 0x1E1C19, raised: 0x302C27, ink: 0xE4DCCD, secondary: 0xB3AA9B,
+                    tertiary: 0x9C9486, rule: 0x3A352F, accent: 0xE08A5B, danger: 0xE3755E, selection: 0x5A4A2E)
         case .night:
-            Palette(page: 0x121110, surface: 0x0B0A09, raised: 0x1B1917, ink: 0xC9C2B4, secondary: 0x8B8377,
-                    tertiary: 0x7F786C, rule: 0x26231F, accent: 0xD9805A, selection: 0x4A3D26)
+            Palette(page: 0x121110, surface: 0x0B0A09, raised: 0x1B1917, ink: 0xC9C2B4, secondary: 0x9E978A,
+                    tertiary: 0x898275, rule: 0x26231F, accent: 0xD9805A, danger: 0xE2725B, selection: 0x4A3D26)
         }
     }
 }
@@ -45,11 +47,13 @@ struct Palette {
     let tertiary: Color
     let rule: Color
     let accent: Color
+    /// Errors and destructive actions, as text.
+    let danger: Color
     let selection: Color
     let hex: [String: String]
 
     init(page: UInt32, surface: UInt32, raised: UInt32, ink: UInt32, secondary: UInt32,
-         tertiary: UInt32, rule: UInt32, accent: UInt32, selection: UInt32) {
+         tertiary: UInt32, rule: UInt32, accent: UInt32, danger: UInt32, selection: UInt32) {
         self.page = Color(hex: page)
         self.surface = Color(hex: surface)
         self.raised = Color(hex: raised)
@@ -58,6 +62,7 @@ struct Palette {
         self.tertiary = Color(hex: tertiary)
         self.rule = Color(hex: rule)
         self.accent = Color(hex: accent)
+        self.danger = Color(hex: danger)
         self.selection = Color(hex: selection)
         func css(_ v: UInt32) -> String { String(format: "#%06X", v) }
         hex = ["page": css(page), "ink": css(ink), "accent": css(accent), "selection": css(selection), "rule": css(rule)]

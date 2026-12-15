@@ -100,7 +100,7 @@ final class ReaderModel {
 
     var panel: ReaderPanel? {
         didSet {
-            UserDefaults.standard.set(panel?.rawValue, forKey: "reader.panel")
+            AppPaths.defaults.set(panel?.rawValue, forKey: "reader.panel")
             if panel == .notes { refreshEchoes() }
         }
     }
@@ -142,7 +142,7 @@ final class ReaderModel {
         let progress = entry.book.progress.isFinite ? min(max(entry.book.progress, 0), 1) : 0
         fraction = progress
         currentLocator = entry.book.location ?? Locator(fraction: progress)
-        panel = UserDefaults.standard.string(forKey: "reader.panel").flatMap(ReaderPanel.init(rawValue:))
+        panel = AppPaths.defaults.string(forKey: "reader.panel").flatMap(ReaderPanel.init(rawValue:))
         chat = ChatModel()
         if entry.book.format == .pdf {
             pdf = PDFReaderController()
@@ -601,7 +601,7 @@ final class ReaderModel {
     @discardableResult
     func highlight(_ color: HighlightColor, note: String = "") -> Annotation? {
         guard let s = selection else { return nil }
-        UserDefaults.standard.set(color.rawValue, forKey: "highlight.lastColor")
+        AppPaths.defaults.set(color.rawValue, forKey: "highlight.lastColor")
         // The same passage highlighted again changes its colour; two marks on one range
         // could not be told apart on the page.
         if let cfi = s.locator.cfi, let existing = annotations.first(where: { $0.kind == .highlight && $0.locator.cfi == cfi }) {
@@ -624,7 +624,7 @@ final class ReaderModel {
     }
 
     var lastColor: HighlightColor {
-        UserDefaults.standard.string(forKey: "highlight.lastColor").flatMap(HighlightColor.init(rawValue:)) ?? .yellow
+        AppPaths.defaults.string(forKey: "highlight.lastColor").flatMap(HighlightColor.init(rawValue:)) ?? .yellow
     }
 
     /// Highlights the selection and opens its note for typing.
@@ -643,10 +643,61 @@ final class ReaderModel {
         if let mark = mark(for: a) { web?.update(mark) }
         pdf?.update(a)
         let notes = app.notes, entry = entry
-        WriteQueue.shared.enqueue(WriteQueue.notes(entry.id), {
-            // Missing from the file (not yet written, or removed by hand): write it whole.
-            if try notes.update(id: id, in: entry, { edit.apply(to: &$0) }) == nil { try notes.upsert(a, in: entry) }
-        }, onError: writeFailed)
+        // Every annotation here was queued for saving before it could be edited, so by the
+        // time this runs it is in the file. If it is not, it was removed elsewhere (the
+        // `coreader` command, another device): writing it back would undo that.
+        Task {
+            do {
+                let found = try await WriteQueue.shared.perform(WriteQueue.notes(entry.id)) {
+                    try notes.update(id: id, in: entry, { edit.apply(to: &$0) }) != nil
+                }
+                if !found { dropRemovedElsewhere([id]) }
+            } catch {
+                writeFailed(error)
+            }
+        }
+    }
+
+    /// Takes annotations that no longer exist in the notes file out of the open book.
+    private func dropRemovedElsewhere(_ ids: [String]) {
+        let gone = ids.filter { id in annotations.contains { $0.id == id } }
+        guard !gone.isEmpty else { return }
+        for id in gone {
+            annotations.removeAll { $0.id == id }
+            if activeAnnotation?.id == id { activeAnnotation = nil }
+            web?.removeAnnotation(id: id)
+            pdf?.remove(id: id)
+        }
+        app.show(gone.count == 1 ? "That note was removed elsewhere, so it is gone here too." : "\(gone.count) notes were removed elsewhere, so they are gone here too.")
+    }
+
+    /// The window came to the front: take in notes changed in the file by other tools or
+    /// devices. Waits for this reader's own queued writes first, and leaves alone the note
+    /// being typed and anything queued while the file was read.
+    func reloadAnnotations(alreadyAnnounced: Set<String> = []) async {
+        guard !isLoading, loadError == nil else { return }
+        let notes = app.notes, entry = entry
+        guard let onDisk = try? await WriteQueue.shared.perform(WriteQueue.notes(entry.id), { try notes.load(entry) }),
+              !WriteQueue.shared.hasPendingWrites else { return }
+        let editing = activeAnnotation?.id
+        let current = Dictionary(annotations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var merged = onDisk
+        var removed: [String] = []
+        for (id, mine) in current where !onDisk.contains(where: { $0.id == id }) {
+            // Not in the file: removed elsewhere, unless it is the one being edited.
+            if id == editing { merged.append(mine) } else { removed.append(id) }
+        }
+        if let editing, let mine = current[editing], let index = merged.firstIndex(where: { $0.id == editing }) { merged[index] = mine }
+        for id in removed { web?.removeAnnotation(id: id); pdf?.remove(id: id) }
+        for a in merged where current[a.id] != a {
+            if let mark = mark(for: a) { current[a.id] == nil ? web?.add(mark) : web?.update(mark) }
+            if current[a.id] == nil { pdf?.add(a) } else { pdf?.update(a) }
+        }
+        guard merged.count != annotations.count || removed.count > 0 || merged.contains(where: { current[$0.id] != $0 }) else { return }
+        annotations = merged
+        sortAnnotations()
+        let unannounced = removed.filter { !alreadyAnnounced.contains($0) }
+        if !unannounced.isEmpty { app.show(unannounced.count == 1 ? "A note was removed elsewhere, so it is gone here too." : "\(unannounced.count) notes were removed elsewhere, so they are gone here too.") }
     }
 
     func remove(_ id: String) {

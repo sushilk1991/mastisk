@@ -1,6 +1,9 @@
 import Foundation
 import Synchronization
 
+// Runs local command-line tools, which only a Mac can do; the iOS build leaves this out.
+#if os(macOS)
+
 /// Finds the agent CLIs installed on this Mac.
 ///
 /// An app launched from Finder gets launchd's PATH, not the shell's, so the
@@ -163,3 +166,4 @@ enum AgentEnvironment {
         return environment
     }
 }
+#endif
