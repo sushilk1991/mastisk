@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from mastisk.agents.reminder_engine import create_task_due_reminder
 from mastisk.capture.router import Capture, route_capture
 from mastisk.content.sync import create_content_file
+from mastisk.idempotency import run_idempotent
 from mastisk.inventory.sync import create_inventory_file
 from mastisk.journal import JournalFrontmatterError, append_log
 from mastisk.library.sync import create_quote_file, find_book, match_book_in_text
@@ -89,14 +90,22 @@ async def capture(
 
 
 @quick_router.post("/quick-capture", status_code=201)
-async def quick_capture(req: QuickCaptureRequest) -> dict:
+async def quick_capture(
+    req: QuickCaptureRequest,
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
     """Same-origin PWA capture entrypoint.
 
     This intentionally lives outside the bearer-gated `/api/capture*` prefix.
     The PWA is served by the local daemon, and the watch/phone tunnel ingress
     remains protected by CaptureBearerAuthMiddleware.
     """
-    return await route_and_persist_capture(req.text, source="pwa", ts=req.ts)
+    return await run_idempotent(
+        idempotency_key,
+        "POST /api/quick-capture",
+        req,
+        lambda: route_and_persist_capture(req.text, source="pwa", ts=req.ts),
+    )
 
 
 async def route_and_persist_capture(

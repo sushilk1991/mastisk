@@ -1323,3 +1323,20 @@ CREATE TABLE IF NOT EXISTS coreader_books (
 
 CREATE INDEX IF NOT EXISTS idx_coreader_books_active
   ON coreader_books(id) WHERE deleted_at IS NULL;
+
+-- Replay guard for offline-queued client writes (`Idempotency-Key` header, see
+-- mastisk/idempotency.py). Purely additive: dropping this table restores the
+-- previous behaviour, where every POST executes. `response_json` is NULL while
+-- the first request is still running (the claim); rows older than 30 days are
+-- pruned on insert.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key           TEXT PRIMARY KEY,
+  route         TEXT NOT NULL,
+  body_hash     TEXT NOT NULL,
+  status_code   INTEGER,
+  response_json TEXT,
+  created_at    INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created
+  ON idempotency_keys(created_at);

@@ -11,13 +11,14 @@ from html import unescape
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from slugify import slugify
 
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
+from mastisk.idempotency import run_idempotent
 from mastisk.paths import notes_inbox_dir, vault_dir
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])
@@ -140,7 +141,16 @@ def persist_note_capture(
 
 
 @router.post("", status_code=201)
-async def capture_note(req: CaptureRequest) -> dict:
+async def capture_note(
+    req: CaptureRequest,
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    return await run_idempotent(
+        idempotency_key, "POST /api/notes", req, lambda: _capture_note(req)
+    )
+
+
+async def _capture_note(req: CaptureRequest) -> dict:
     # If context was provided, validate the article exists *before* writing
     # anything to disk — a 404 here means nothing to clean up.
     article_title: str | None = None
