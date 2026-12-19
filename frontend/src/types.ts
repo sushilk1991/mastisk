@@ -1435,3 +1435,84 @@ export interface TopicSuggestion {
   source_refs: TopicSourceRef[];
   created_at: string;
 }
+
+export type YoutubeBookmarkStatus = 'discovered' | 'queued' | 'indexed' | 'skipped' | 'failed';
+export type YoutubeBookmarkSource = 'auto' | 'ardia' | 'ytdlp';
+
+export interface YoutubeBookmarkConfig {
+  enabled: boolean;
+  playlist_url: string;
+  source: YoutubeBookmarkSource;
+  ardia_cmd: string;
+  cookies_file: string;
+  cookies_from_browser: string;
+  sync_interval_minutes: number;
+  max_new_per_sync: number;
+  max_scroll_items: number;
+}
+
+export interface YoutubeBookmarkCounts {
+  total: number;
+  discovered: number;
+  queued: number;
+  indexed: number;
+  skipped: number;
+  failed: number;
+}
+
+export interface YoutubeBookmarksStatus {
+  config: YoutubeBookmarkConfig;
+  ardia_available: boolean;
+  ardia_path: string | null;
+  ytdlp_available: boolean;
+  last_synced_at: string | null;
+  last_backend: string | null;
+  last_playlist_url: string | null;
+  total_seen: number;
+  newly_discovered: number;
+  queued_count: number;
+  last_error: string | null;
+  last_error_at: string | null;
+  counts: YoutubeBookmarkCounts;
+}
+
+export interface YoutubeBookmarkRow {
+  video_id: string;
+  url: string;
+  playlist_id: string;
+  title: string;
+  channel: string | null;
+  duration_sec: number | null;
+  thumbnail_url: string | null;
+  position: number | null;
+  status: YoutubeBookmarkStatus;
+  job_id: number | null;
+  source_id: string | null;
+  article_id: string | null;
+  error: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  queued_at: string | null;
+  updated_at: string | null;
+}
+
+export interface YoutubeSyncResult {
+  ok: boolean;
+  dry_run: boolean;
+  backend: string;
+  playlist_url: string;
+  playlist_id: string;
+  total_seen: number;
+  newly_discovered: number;
+  queued: number;
+  already_indexed: number;
+  already_queued: number;
+  queued_items: Array<{
+    video_id: string;
+    url: string;
+    title: string;
+    channel?: string | null;
+    job_id?: number | null;
+  }>;
+  synced_at: string | null;
+}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -42,6 +43,7 @@ from mastisk.routes import (
     people,
     podcasts_route,
     projects,
+    reading_library,
     reminders,
     repos_route,
     roundtable_route,
@@ -58,6 +60,7 @@ from mastisk.routes import (
     topic_suggester_route,
     tweet_route,
     vault_route,
+    youtube_bookmarks_route,
 )
 from mastisk.runtime import _DrainMiddleware, _RunGate
 from mastisk.settings import get_settings
@@ -69,12 +72,17 @@ log = logging.getLogger("mastisk.app")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("mastisk starting")
-    try:
-        from mastisk.scheduler import start_scheduler, stop_scheduler
-        scheduler_handle = await start_scheduler(gate=app.state._run_gate)
-    except Exception as e:
-        log.warning("scheduler failed to start: %s", e)
-        scheduler_handle = None
+    scheduler_handle = None
+    # A second instance (a copy of the data on another port, for development) serves
+    # the API only: no agents, no scheduled jobs, nothing that reaches outside the copy.
+    if os.environ.get("MASTISK_SCHEDULER", "on").lower() == "off":
+        log.warning("scheduler off (MASTISK_SCHEDULER=off)")
+    else:
+        try:
+            from mastisk.scheduler import start_scheduler, stop_scheduler
+            scheduler_handle = await start_scheduler(gate=app.state._run_gate)
+        except Exception as e:
+            log.warning("scheduler failed to start: %s", e)
     try:
         # Local control stays alive while a restart client waits for whole runs to finish.
         async with _control_server(app.state._run_gate, scheduler_handle):
@@ -152,6 +160,7 @@ def create_app() -> FastAPI:
     app.include_router(people.router)
     app.include_router(library.router)
     app.include_router(coreader.router)
+    app.include_router(reading_library.router)
     app.include_router(inventory.router)
     app.include_router(content.router)
     app.include_router(reminders.router)
@@ -161,6 +170,7 @@ def create_app() -> FastAPI:
     app.include_router(blog_route.router)
     app.include_router(topic_suggester_route.router)
     app.include_router(tweet_route.router)
+    app.include_router(youtube_bookmarks_route.router)
 
     @app.get("/api/health")
     def health():

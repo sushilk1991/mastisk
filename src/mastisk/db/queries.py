@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from mastisk.paths import db_path
 from mastisk.synthesis_policy import _CRITIC_MAX_SCORE, _PUBLISH_MIN_SCORE
@@ -1324,14 +1323,25 @@ def _truncate(value: object, limit: int = 180) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def _excerpt_around(value: object, terms: list[str], *, width: int = 240) -> str:
-    """A window of text around the first matching term, on one line."""
-    text = str(value or "")
+def _first_match(text: str, terms: list[str]) -> int:
     lowered = text.casefold()
-    first = min(
+    return min(
         (index for term in terms if (index := lowered.find(term.casefold())) >= 0),
         default=0,
     )
+
+
+def _coreader_link(row: dict, terms: list[str]) -> str:
+    from mastisk.coreader.sync import deep_link, passage_link
+
+    text = str(row.get("search_text") or "")
+    return passage_link(text, terms) or deep_link(row["id"])
+
+
+def _excerpt_around(value: object, terms: list[str], *, width: int = 240) -> str:
+    """A window of text around the first matching term, on one line."""
+    text = str(value or "")
+    first = _first_match(text, terms)
     start = max(0, first - width // 3)
     window = " ".join(text[start : start + width].split())
     return ("…" if start > 0 else "") + window + ("…" if start + width < len(text) else "")
@@ -1488,8 +1498,9 @@ def _search_personal_os_mirrors(
             title=row["title"],
             subtitle=_compact_parts("Reading notes", row.get("author")),
             excerpt=_excerpt_around(row.get("search_text"), terms),
-            # Opens the book in the Coreader app; there is no Mastisk page for it.
-            link_target=f"coreader://open?book={quote(str(row['id']), safe='')}",
+            # Opens the book in the Coreader app at the highlight that matched; there
+            # is no Mastisk page for it.
+            link_target=_coreader_link(row, terms),
             score=score,
         ),
     )

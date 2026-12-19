@@ -1,6 +1,7 @@
 """APScheduler wiring. Thin for now — concrete agents wire in during their step."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -26,6 +27,12 @@ def _scheduled_calendar_sync() -> None:
         return
     _calendar_sync_missing_token_logged = False
     sync_calendar()
+
+
+async def _scheduled_youtube_bookmarks_sync() -> None:
+    from mastisk.youtube_bookmarks.sync import scheduled_sync_if_due
+
+    await asyncio.to_thread(scheduled_sync_if_due)
 
 
 class _TrackedScheduler(AsyncIOScheduler):
@@ -540,6 +547,18 @@ async def start_scheduler(gate: _RunGate | None = None):
         log.info("scheduler: opinion_gap_miner registered (1h tick, 7d cadence)")
     except Exception as e:
         log.warning("scheduler: opinion_gap_miner registration failed: %s", e)
+
+    try:
+        sched.add_job(
+            _scheduled_youtube_bookmarks_sync, "interval",
+            minutes=15, id="youtube_bookmarks_sync",
+            max_instances=1,
+            next_run_time=datetime.now(UTC) + timedelta(minutes=2),
+            coalesce=True,
+        )
+        log.info("scheduler: youtube_bookmarks_sync registered (15min check, self-gating)")
+    except Exception as e:
+        log.warning("scheduler: youtube_bookmarks_sync registration failed: %s", e)
 
     sched.start()
     log.info("scheduler started")

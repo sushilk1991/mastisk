@@ -12,6 +12,7 @@ import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -1809,3 +1810,314 @@ def coreader_scan_cmd(
     _coreader_local_only()
     _ensure_db()
     _coreader_report(as_json, scan_coreader())
+
+
+# ─────────────────────────── YouTube Watch Later sync ───────────────────────────
+
+youtube_app = typer.Typer(
+    help="Sync YouTube Watch Later / playlists and index learnings via Listener → Compiler.",
+    no_args_is_help=True,
+)
+app.add_typer(youtube_app, name="youtube")
+
+
+def _print_youtube_status(payload: dict, as_json: bool) -> None:
+    if as_json:
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    cfg = payload.get("config") or {}
+    counts = payload.get("counts") or {}
+    state = "[green]on[/green]" if cfg.get("enabled") else "[dim]off[/dim]"
+    console.print(f"YouTube Watch Later auto-sync: {state}")
+    console.print(f"  playlist: {cfg.get('playlist_url')}")
+    console.print(
+        f"  source: {cfg.get('source')}  "
+        f"(ardia: {'ready' if payload.get('ardia_available') else 'missing'}, "
+        f"yt-dlp: {'ready' if payload.get('ytdlp_available') else 'missing'})"
+    )
+    console.print(
+        f"  cadence: every {cfg.get('sync_interval_minutes')}m  ·  "
+        f"cap: {cfg.get('max_new_per_sync')} new/sync"
+    )
+    console.print(
+        f"  tracked: {counts.get('total', 0)} total "
+        f"({counts.get('indexed', 0)} indexed, {counts.get('queued', 0)} queued, "
+        f"{counts.get('discovered', 0)} pending, {counts.get('skipped', 0)} skipped, "
+        f"{counts.get('failed', 0)} failed)"
+    )
+    if payload.get("last_synced_at"):
+        console.print(
+            f"  last sync: {payload['last_synced_at']} via {payload.get('last_backend') or '-'}"
+        )
+    if payload.get("last_error"):
+        console.print(f"  [yellow]last error: {payload['last_error']}[/yellow]")
+
+
+@youtube_app.command("status")
+def youtube_status_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Show Watch Later sync configuration, backend availability, and tracked counts."""
+    try:
+        with _api_client() as client:
+            resp = client.get("/api/youtube/status")
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+    _print_youtube_status(payload, as_json)
+
+
+@youtube_app.command("sync")
+def youtube_sync_cmd(
+    playlist: str | None = typer.Option(
+        None, "--playlist", "-u", help="Playlist URL (defaults to Watch Later list=WL)."
+    ),
+    source: str | None = typer.Option(
+        None, "--source", help="Fetch backend: auto, ardia, or ytdlp."
+    ),
+    limit: int | None = typer.Option(
+        None, "--limit", "-n", min=0, max=100,
+        help="Max new videos to queue for transcription & compilation (0 = discover only).",
+    ),
+    max_items: int | None = typer.Option(
+        None, "--max-items", min=1, max=1000,
+        help="Max playlist items to scan.",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Preview what would be discovered and queued without saving.",
+    ),
+    local_fetch: bool = typer.Option(
+        False, "--local-fetch",
+        help="Fetch the playlist using this machine's Ardia/yt-dlp, then push items to the daemon.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Fetch Watch Later (or a playlist) and queue new videos into Listener → Compiler."""
+    use_local_fetch = local_fetch or bool(os.environ.get("MASTISK_URL"))
+    try:
+        if use_local_fetch:
+            from mastisk.youtube_bookmarks.config import load_config
+            from mastisk.youtube_bookmarks.fetcher import (
+                YoutubeBookmarksError,
+                fetch_playlist_videos,
+            )
+
+            cfg = load_config()
+            try:
+                fetched = fetch_playlist_videos(
+                    playlist,
+                    cfg=cfg,
+                    source=source,
+                    max_items=max_items,
+                )
+            except YoutubeBookmarksError as exc:
+                typer.secho(f"YouTube fetch failed: {exc}", fg="red", err=True)
+                raise typer.Exit(code=1) from exc
+
+            import_body: dict = {
+                "playlist_url": fetched.playlist_url,
+                "playlist_id": fetched.playlist_id,
+                "backend": fetched.backend,
+                "dry_run": dry_run,
+                "videos": [v.to_dict() for v in fetched.videos],
+            }
+            if limit is not None:
+                import_body["limit"] = limit
+            with _api_client() as client:
+                resp = client.post("/api/youtube/import", json=import_body)
+                resp.raise_for_status()
+                payload = resp.json()
+        else:
+            body: dict = {"dry_run": dry_run}
+            if playlist is not None:
+                body["playlist_url"] = playlist
+            if source is not None:
+                body["source"] = source
+            if limit is not None:
+                body["limit"] = limit
+            if max_items is not None:
+                body["max_items"] = max_items
+            with _api_client() as client:
+                resp = client.post("/api/youtube/sync", json=body)
+                resp.raise_for_status()
+                payload = resp.json()
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        _api_failure(exc)
+
+    if as_json:
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    prefix = "[cyan][dry-run][/cyan] " if payload.get("dry_run") else ""
+    console.print(
+        f"{prefix}[green]synced[/green] via [bold]{payload.get('backend')}[/bold]: "
+        f"{payload.get('total_seen', 0)} seen, "
+        f"{payload.get('newly_discovered', 0)} new, "
+        f"{payload.get('queued', 0)} queued, "
+        f"{payload.get('already_indexed', 0)} already indexed"
+    )
+    for item in payload.get("queued_items") or []:
+        job_suffix = f" [dim](job {item['job_id']})[/dim]" if item.get("job_id") else ""
+        channel = f" · {item['channel']}" if item.get("channel") else ""
+        console.print(f"  + {item.get('title') or item.get('video_id')}{channel}{job_suffix}")
+
+
+@youtube_app.command("list")
+def youtube_list_cmd(
+    status: str | None = typer.Option(
+        None, "--status", help="Filter: discovered, queued, indexed, skipped, failed."
+    ),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, max=500),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """List tracked YouTube Watch Later / playlist videos and their indexing state."""
+    params: dict = {"limit": limit}
+    if status:
+        params["status"] = status
+    try:
+        with _api_client() as client:
+            resp = client.get("/api/youtube/bookmarks", params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+
+    if as_json:
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    rows = payload.get("bookmarks") or []
+    if not rows:
+        console.print("[dim]No tracked YouTube bookmarks yet. Run `mastisk youtube sync`.[/dim]")
+        return
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("ID", style="dim", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Title")
+    table.add_column("Channel", style="dim")
+    table.add_column("Article", style="cyan")
+    for row in rows:
+        table.add_row(
+            str(row.get("video_id") or ""),
+            str(row.get("status") or ""),
+            str(row.get("title") or "")[:72],
+            str(row.get("channel") or "")[:28],
+            str(row.get("article_id") or ""),
+        )
+    console.print(table)
+
+
+@youtube_app.command("queue")
+def youtube_queue_cmd(
+    video_ids: Annotated[
+        list[str] | None,
+        typer.Argument(help="Optional video IDs to queue (omit to queue the next pending batch)."),
+    ] = None,
+    limit: int | None = typer.Option(
+        None, "--limit", "-n", min=1, max=100, help="Max pending videos to queue."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Queue pending (or failed) Watch Later videos into Listener without re-fetching YouTube."""
+    body: dict = {}
+    if video_ids:
+        body["video_ids"] = list(video_ids)
+    if limit is not None:
+        body["limit"] = limit
+    try:
+        with _api_client() as client:
+            resp = client.post("/api/youtube/queue", json=body)
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+
+    if as_json:
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    console.print(
+        f"[green]queued[/green] {payload.get('queued', 0)} video(s) "
+        f"({payload.get('already_indexed', 0)} already indexed, "
+        f"{payload.get('already_queued', 0)} already queued)"
+    )
+    for item in payload.get("queued_items") or []:
+        console.print(f"  + {item.get('title') or item.get('video_id')} [dim](job {item.get('job_id')})[/dim]")
+
+
+@youtube_app.command("skip")
+def youtube_skip_cmd(
+    video_id: str = typer.Argument(..., help="YouTube video ID to skip (or restore with --undo)."),
+    undo: bool = typer.Option(False, "--undo", help="Restore a skipped video back to pending."),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Skip a Watch Later video so syncs do not queue it."""
+    try:
+        with _api_client() as client:
+            resp = client.post(
+                f"/api/youtube/bookmarks/{video_id}/skip",
+                json={"skipped": not undo},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+
+    if as_json:
+        typer.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    action = "restored" if undo else "skipped"
+    console.print(f"[green]{action}[/green] {video_id}")
+
+
+@youtube_app.command("enable")
+def youtube_enable_cmd(
+    playlist: str | None = typer.Option(None, "--playlist", "-u", help="Playlist URL (default: Watch Later)."),
+    source: str | None = typer.Option(None, "--source", help="Fetch backend: auto, ardia, or ytdlp."),
+    interval: int | None = typer.Option(None, "--interval", min=5, max=10080, help="Sync interval in minutes."),
+    limit: int | None = typer.Option(None, "--limit", "-n", min=0, max=100, help="Max new videos queued per sync."),
+    cookies: str | None = typer.Option(None, "--cookies", help="Optional Netscape cookies.txt path for yt-dlp."),
+    cookies_from_browser: str | None = typer.Option(
+        None, "--cookies-from-browser", help="Optional browser name for yt-dlp (e.g. firefox)."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Turn on scheduled Watch Later syncing. No daemon restart needed."""
+    body: dict = {"enabled": True}
+    if playlist is not None:
+        body["playlist_url"] = playlist
+    if source is not None:
+        body["source"] = source
+    if interval is not None:
+        body["sync_interval_minutes"] = interval
+    if limit is not None:
+        body["max_new_per_sync"] = limit
+    if cookies is not None:
+        body["cookies_file"] = cookies
+    if cookies_from_browser is not None:
+        body["cookies_from_browser"] = cookies_from_browser
+    try:
+        with _api_client() as client:
+            resp = client.put("/api/youtube/config", json=body)
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+    _print_youtube_status(payload.get("status") or payload, as_json)
+
+
+@youtube_app.command("disable")
+def youtube_disable_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON."),
+) -> None:
+    """Turn off scheduled Watch Later syncing (manual syncs still work)."""
+    try:
+        with _api_client() as client:
+            resp = client.put("/api/youtube/config", json={"enabled": False})
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        _api_failure(exc)
+    _print_youtube_status(payload.get("status") or payload, as_json)

@@ -1,0 +1,205 @@
+import Foundation
+
+/// A typed client over `HubTransport` for the Mastisk routes the Hub uses. It holds no state,
+/// so it is a cheap value to pass around. Every mutating call takes the caller's idempotency
+/// key and sends it as `Idempotency-Key`.
+///
+/// The key is for the day Mastisk honours it: today's server ignores the header, so
+/// resending a create after an unclear failure can create it twice. Calls that set an absolute
+/// state (check, pin) are safe to resend either way.
+public struct MastiskAPI: Sendable {
+    public let transport: any HubTransport
+
+    public init(transport: any HubTransport) { self.transport = transport }
+
+    // MARK: Reads
+
+    public func health() async throws -> HubHealth {
+        try await get(HubHealth.self, "/api/health", timeout: 5)
+    }
+
+    public func digest() async throws -> HubDigest {
+        try await get(HubDigest.self, "/api/digest")
+    }
+
+    public func articles(kind: String? = nil, limit: Int = 200) async throws -> [HubArticleSummary] {
+        struct Page: Decodable { var articles: [HubArticleSummary] }
+        var query = ["limit": String(limit)]
+        if let kind { query["kind"] = kind }
+        return try await get(Page.self, "/api/articles", query: query).articles
+    }
+
+    public func article(id: String) async throws -> HubArticle {
+        try await get(HubArticle.self, "/api/articles/\(HubRequest.segment(id))")
+    }
+
+    public func search(_ text: String, limit: Int = 20) async throws -> [HubSearchResult] {
+        struct Page: Decodable { var results: [HubSearchResult] }
+        return try await get(Page.self, "/api/search", query: ["q_param": text, "limit": String(limit)]).results
+    }
+
+    public func notes(limit: Int = 50, before: Int? = nil, classification: String? = nil) async throws -> [HubNote] {
+        var query = ["limit": String(limit)]
+        if let before { query["before"] = String(before) }
+        if let classification { query["classification"] = classification }
+        return try await get([HubNote].self, "/api/notes", query: query)
+    }
+
+    public func note(id: Int) async throws -> HubNote {
+        try await get(HubNote.self, "/api/notes/\(id)")
+    }
+
+    public func tasks(status: String? = nil, project: String? = nil, dueBefore: String? = nil) async throws -> [HubTask] {
+        var query: [String: String] = [:]
+        if let status { query["status"] = status }
+        if let project { query["project"] = project }
+        if let dueBefore { query["due_before"] = dueBefore }
+        return try await get([HubTask].self, "/api/tasks", query: query)
+    }
+
+    public func journalDay(_ day: String) async throws -> HubJournalDay {
+        try await get(HubJournalDay.self, "/api/journal/\(HubRequest.segment(day))")
+    }
+
+    public func feed(limit: Int = 50) async throws -> [HubFeedEntry] {
+        struct Page: Decodable { var feed: [HubFeedEntry] }
+        return try await get(Page.self, "/api/feed", query: ["limit": String(limit)]).feed
+    }
+
+    public func coreaderStatus() async throws -> HubCoreaderStatus {
+        try await get(HubCoreaderStatus.self, "/api/coreader")
+    }
+
+    /// Asks the wiki. Answers can take a minute, so this waits longer than other calls.
+    /// Pass the previous answer's `conversationID` to continue its conversation.
+    public func ask(_ question: String, conversationID: String? = nil, articleID: String? = nil) async throws -> HubAnswer {
+        struct Body: Encodable { var question: String; var conversation_id: String?; var article_id: String? }
+        let body = Body(question: question, conversation_id: conversationID, article_id: articleID)
+        return try await decode(HubAnswer.self, from: send(.post, "/api/ask", body: json(body), timeout: 120))
+    }
+
+    public func askConversations(limit: Int = 30) async throws -> [HubConversationSummary] {
+        struct Page: Decodable { var conversations: [HubConversationSummary] }
+        return try await get(Page.self, "/api/ask/conversations", query: ["limit": String(limit)]).conversations
+    }
+
+    public func askConversation(id: String) async throws -> HubConversation {
+        try await get(HubConversation.self, "/api/ask/conversations/\(HubRequest.segment(id))")
+    }
+
+    // MARK: Writes
+
+    @discardableResult
+    public func createNote(text: String, source: HubNoteSource = .pwa, idempotencyKey: String) async throws -> HubCreatedNote {
+        struct Body: Encodable { var text: String; var source: HubNoteSource }
+        return try await acceptedObject(HubCreatedNote.self, .post, "/api/notes", body: Body(text: text, source: source), key: idempotencyKey)
+    }
+
+    /// Mastisk soft-deletes the note.
+    public func deleteNote(id: Int, idempotencyKey: String) async throws {
+        _ = try await send(.delete, "/api/notes/\(id)", key: idempotencyKey)
+    }
+
+    /// `ts` is the moment the person captured it (ISO 8601 with offset); Mastisk uses it to
+    /// resolve "tomorrow" and files the capture on that day, which matters for a queued one.
+    @discardableResult
+    public func quickCapture(text: String, ts: String?, idempotencyKey: String) async throws -> HubCaptureResult {
+        struct Body: Encodable { var text: String; var ts: String? }
+        // Mastisk asks a model where the capture belongs before it answers.
+        return try await acceptedObject(HubCaptureResult.self, .post, "/api/quick-capture", body: Body(text: text, ts: ts), key: idempotencyKey, timeout: 60)
+    }
+
+    @discardableResult
+    public func createTask(_ draft: HubTaskDraft, idempotencyKey: String) async throws -> HubTask {
+        try await decode(HubTask.self, from: send(.post, "/api/tasks", body: json(draft), key: idempotencyKey))
+    }
+
+    @discardableResult
+    public func patchTask(uid: String, _ patch: HubTaskPatch, idempotencyKey: String) async throws -> HubTask {
+        try await decode(HubTask.self, from: send(.patch, "/api/tasks/\(HubRequest.segment(uid))", body: json(patch), key: idempotencyKey))
+    }
+
+    /// Leaves the task checked or unchecked as asked, and is safe to run again.
+    ///
+    /// Old servers only have `PATCH /toggle`, which flips. Newer ones also take
+    /// `checked` on `PATCH /{uid}`; older ones ignore that field and return the task as it
+    /// was. So: ask for the state, read what came back, and flip only if it still differs.
+    /// Running twice therefore ends in the same state against either server.
+    @discardableResult
+    public func setChecked(uid: String, _ checked: Bool, idempotencyKey: String) async throws -> HubTask {
+        struct Body: Encodable { var checked: Bool }
+        let path = "/api/tasks/\(HubRequest.segment(uid))"
+        let patched = try await decode(HubTask.self, from: send(.patch, path, body: json(Body(checked: checked)), key: idempotencyKey))
+        if patched.checked == checked { return patched }
+        // A separate key: a server that dedupes by key must not answer this flip with the
+        // cached answer of the patch above.
+        return try await decode(HubTask.self, from: send(.patch, path + "/toggle", key: idempotencyKey + ":toggle"))
+    }
+
+    /// Pinning is absolute state on the server, so repeating it is harmless.
+    public func setPinned(articleID: String, _ pinned: Bool, idempotencyKey: String) async throws {
+        _ = try await send(pinned ? .post : .delete, "/api/articles/\(HubRequest.segment(articleID))/pin", key: idempotencyKey)
+    }
+
+    // MARK: Plumbing
+
+    private func get<T: Decodable>(_ type: T.Type, _ path: String, query: [String: String] = [:], timeout: TimeInterval = 15) async throws -> T {
+        try await decode(type, from: send(.get, path, query: query, timeout: timeout))
+    }
+
+    /// A write that succeeded needs no particular answer back, so the answer is read
+    /// loosely. But 2xx that is not even a JSON object is not Mastisk (a captive portal's
+    /// page, say), and must not count as delivered.
+    private func acceptedObject<T: Decodable>(_ type: T.Type, _ method: HubRequest.Method, _ path: String,
+                                              body: some Encodable, key: String, timeout: TimeInterval = 15) async throws -> T {
+        let response = try await send(method, path, body: json(body), key: key, timeout: timeout)
+        guard (try? JSONSerialization.jsonObject(with: response.body)) is [String: Any] else {
+            throw HubError.badResponse("\(path) did not answer with a JSON object")
+        }
+        return try decode(type, from: response)
+    }
+
+    private func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
+
+    private func send(_ method: HubRequest.Method, _ path: String, query: [String: String] = [:], body: Data? = nil,
+                      key: String? = nil, timeout: TimeInterval = 15) async throws -> HubResponse {
+        var headers: [String: String] = [:]
+        if let key { headers[HubRequest.idempotencyHeader] = key }
+        let request = HubRequest(method, path, query: query, body: body, headers: headers, timeout: timeout)
+        let response = try await transport.send(request)
+        guard response.isSuccess else {
+            throw HubError.http(status: response.status, message: Self.message(in: response.body, status: response.status))
+        }
+        return response
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from response: HubResponse) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: response.body)
+        } catch {
+            throw HubError.badResponse("could not read \(T.self): \(Self.reason(error))")
+        }
+    }
+
+    /// FastAPI errors are `{"detail": "text"}`, or for a rejected body a list of `{"msg": ...}`.
+    static func message(in body: Data, status: Int) -> String {
+        if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            if let text = json["detail"] as? String, !text.isEmpty { return text }
+            if let items = json["detail"] as? [[String: Any]] {
+                let texts = items.compactMap { $0["msg"] as? String }
+                if !texts.isEmpty { return texts.joined(separator: "; ") }
+            }
+        }
+        return HTTPURLResponse.localizedString(forStatusCode: status)
+    }
+
+    private static func reason(_ error: Error) -> String {
+        guard let error = error as? DecodingError else { return "\(error)" }
+        switch error {
+        case .keyNotFound(let key, _): return "missing \(key.stringValue)"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            return (context.codingPath.map(\.stringValue) + [context.debugDescription]).joined(separator: ": ")
+        @unknown default: return "\(error)"
+        }
+    }
+}

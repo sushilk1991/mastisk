@@ -345,6 +345,74 @@ def test_ask_reads_the_notes_file_itself_and_cites_the_deep_link(
     assert "shallow work expands to fill the day" in prompts[0]
 
 
+def test_ask_source_lands_on_the_matching_highlight(db, data_tmp, library, monkeypatch) -> None:
+    from mastisk.app import create_app
+    from mastisk.coreader.sync import passage_link, scan_coreader
+
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        return "Deep work is rare. [S1]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    response = TestClient(create_app()).post(
+        "/api/ask", json={"question": "increasingly rare", "mode": "wiki"},
+    )
+
+    assert response.status_code == 200
+    assert "coreader://open?book=7F3A9C2E-1B44-4D0A-9E55-0A1B2C3D4E5F&a=a1" in response.text
+    # After the last linked block there is no passage to land on.
+    assert passage_link(DEEP_WORK_NOTES, ["clarity"]) is None
+
+
+def _block(i: int, text: str) -> str:
+    return (
+        f'<!-- coreader {{"id":"b{i}","kind":"highlight"}} -->\n> {text}\n\n'
+        f"[p. {i}](coreader://open?book=long&a=b{i})\n\n"
+    )
+
+
+def test_relevant_notes_keeps_the_head_and_the_matching_blocks() -> None:
+    from mastisk.coreader.sync import passage_link, relevant_notes
+
+    head = "---\ntitle: Long Book\n---\n# Long Book\n\n"
+    filler = "".join(_block(i, "filler sentence about nothing in particular " * 4) for i in range(200))
+    notes = head + filler + _block(999, "Recurrence is replaced by attention.")
+
+    cut = relevant_notes(notes, ["recurrence"], 2_000)
+
+    assert len(cut) <= 2_000
+    assert cut.startswith(head)
+    assert "Recurrence is replaced by attention." in cut
+    assert "a=b999" in cut
+    assert relevant_notes("short", ["x"], 2_000) == "short"
+    assert passage_link(notes, ["recurrence", "attention"]) == "coreader://open?book=long&a=b999"
+
+
+def test_ask_sees_a_highlight_deep_in_a_long_notes_file(db, data_tmp, library, monkeypatch) -> None:
+    from mastisk.app import create_app
+    from mastisk.coreader.sync import scan_coreader
+
+    filler = "".join(_block(i, "filler sentence about nothing in particular " * 4) for i in range(300))
+    notes = library / "Books" / "deep-work" / "notes.md"
+    notes.write_text(DEEP_WORK_NOTES + filler + _block(999, "Shallow work is zebra-striped."), encoding="utf-8")
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+    prompts: list[str] = []
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        prompts.append(prompt)
+        return "ok [S1]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    response = TestClient(create_app()).post("/api/ask", json={"question": "zebra-striped", "mode": "wiki"})
+
+    assert response.status_code == 200
+    assert "Shallow work is zebra-striped." in prompts[0]
+    assert "a=b999" in response.text
+
+
 def test_api_reports_state_and_rescans(db, data_tmp, library) -> None:
     from mastisk.app import create_app
 
@@ -405,3 +473,23 @@ def test_cli_refuses_when_the_daemon_is_on_another_machine(
 
     assert result.exit_code == 1
     assert not (data_tmp / "config.toml").exists()
+
+
+def test_ask_ranks_the_book_the_question_is_about_first(db, data_tmp, library) -> None:
+    """A book that only repeats common words ("use", "text") must not outrank the book
+    whose highlight and note the question is about."""
+    from mastisk.coreader.sync import scan_coreader
+    from mastisk.routes.ask import _search_personal_files
+
+    common = library / "Books" / "plain-article" / "notes.md"
+    common.write_text("> We use the text. " * 40 + "\n\nUse the book text, use the text.\n", encoding="utf-8")
+    deep = library / "Books" / "deep-work" / "notes.md"
+    deep.write_text(
+        DEEP_WORK_NOTES + _block(7, "I had lost my ability to smell.\n\nWhich object did the nurse use to test this?"),
+        encoding="utf-8",
+    )
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+
+    hits = _search_personal_files(db, "Which object did the nurse use to test my smell? Use the book text.")
+    assert [h["title"] for h in hits if h["kind"] == "coreader"][0] == "Deep Work"

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import sys
 import threading
@@ -38,6 +39,60 @@ _last_scan: dict[str, Any] | None = None
 
 def deep_link(book_id: object) -> str:
     return f"coreader://open?book={quote(str(book_id), safe='')}"
+
+
+# Every annotation block in notes.md ends with its own link, e.g.
+# `[p. 42](coreader://open?book=…&a=…)`, so the block holding a given offset ends
+# with the first such link after it.
+_PASSAGE_LINK = re.compile(r"\]\((coreader://open\?[^)\s]*[?&]a=[^)\s]+)\)")
+
+
+_BLOCK_START = re.compile(r"^<!-- coreader \{", re.M)
+
+
+def relevant_notes(notes: str, terms: list[str], limit: int) -> str:
+    """The notes cut to `limit` characters, keeping the head (title, front matter) and
+    then the annotation blocks that mention the most terms, in book order. A long book's
+    notes would otherwise reach the model only as their first few highlights."""
+    if len(notes) <= limit:
+        return notes
+    starts = [m.start() for m in _BLOCK_START.finditer(notes)]
+    if not starts:
+        return notes[:limit]
+    head = notes[: starts[0]][: limit // 4]
+    blocks = [notes[a:b] for a, b in zip(starts, starts[1:] + [len(notes)], strict=True)]
+    lowered = [block.casefold() for block in blocks]
+    score = [sum(text.count(t.casefold()) for t in terms) for text in lowered]
+    budget = limit - len(head)
+    chosen: set[int] = set()
+    for index in sorted(range(len(blocks)), key=lambda i: (-score[i], i)):
+        if len(blocks[index]) <= budget:
+            chosen.add(index)
+            budget -= len(blocks[index])
+    return head + "".join(blocks[i] for i in sorted(chosen))
+
+
+def passage_link(notes: str, terms: list[str]) -> str | None:
+    """The link to the annotation whose block mentions the most terms (the earliest on a
+    tie), so a source lands on the highlight that answered, not the book's first one."""
+    starts = [m.start() for m in _BLOCK_START.finditer(notes)]
+    if not starts:
+        # Hand-written notes without block markers: the first link after the first match.
+        lowered = notes.casefold()
+        hits = [i for t in terms if (i := lowered.find(t.casefold())) >= 0]
+        match = _PASSAGE_LINK.search(notes, min(hits)) if hits else None
+        return match.group(1) if match else None
+    best: tuple[int, str] | None = None
+    for a, b in zip(starts, starts[1:] + [len(notes)], strict=True):
+        block = notes[a:b]
+        link = _PASSAGE_LINK.search(block)
+        if not link:
+            continue
+        lowered = block.casefold()
+        score = sum(lowered.count(t.casefold()) for t in terms)
+        if score and (best is None or score > best[0]):
+            best = (score, link.group(1))
+    return best[1] if best else None
 
 
 def scan_coreader() -> dict[str, Any]:
@@ -222,6 +277,19 @@ def parse_notes(text: str, folder: Path) -> dict[str, Any]:
         "highlight_count": _count_blockquotes(body),
         "search_text": body[:_MAX_INDEX_CHARS],
     }
+
+
+def book_folder(rel_path: object) -> Path | None:
+    """The book folder of a mirror row's notes path, inside the library or None."""
+    if not rel_path:
+        return None
+    cfg = load_config()
+    try:
+        root = cfg.library_root.resolve()
+        folder = (root / str(rel_path)).resolve().parent
+    except OSError:
+        return None
+    return folder if folder.is_relative_to(root) and folder != root else None
 
 
 def read_notes(rel_path: object) -> str:

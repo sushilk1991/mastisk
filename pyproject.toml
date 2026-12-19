@@ -37,6 +37,8 @@ dependencies = [
   "tomli-w>=1.0",
   "python-multipart>=0.0.20",
   "fsrs>=6.0",
+  # Book text for Ask (Coreader PDFs); pure Python.
+  "pypdf>=5",
 ]
 
 [project.optional-dependencies]

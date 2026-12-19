@@ -1323,3 +1323,63 @@ CREATE TABLE IF NOT EXISTS coreader_books (
 
 CREATE INDEX IF NOT EXISTS idx_coreader_books_active
   ON coreader_books(id) WHERE deleted_at IS NULL;
+
+-- Replay guard for offline-queued client writes (`Idempotency-Key` header, see
+-- mastisk/idempotency.py). Purely additive: dropping this table restores the
+-- previous behaviour, where every POST executes. `response_json` is NULL while
+-- the first request is still running (the claim); rows older than 30 days are
+-- pruned on insert.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key           TEXT PRIMARY KEY,
+  route         TEXT NOT NULL,
+  body_hash     TEXT NOT NULL,
+  status_code   INTEGER,
+  response_json TEXT,
+  created_at    INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created
+  ON idempotency_keys(created_at);
+
+-- ───────────────────────── YouTube Watch Later / bookmarks ─────────────────────────
+-- Tracks videos discovered from Watch Later (list=WL) or saved YouTube playlists,
+-- linking each video to its Listener job, Source row, and compiled wiki article so
+-- repeated syncs stay idempotent, capped, and resilient to link rot.
+
+CREATE TABLE IF NOT EXISTS youtube_bookmarks (
+  video_id      TEXT PRIMARY KEY,
+  url           TEXT NOT NULL UNIQUE,
+  playlist_id   TEXT NOT NULL DEFAULT 'WL',
+  title         TEXT NOT NULL DEFAULT '',
+  channel       TEXT,
+  duration_sec  INTEGER,
+  thumbnail_url TEXT,
+  position      INTEGER,
+  status        TEXT NOT NULL DEFAULT 'discovered',  -- discovered | queued | indexed | skipped | failed
+  job_id        INTEGER,
+  source_id     TEXT,
+  article_id    TEXT,
+  error         TEXT,
+  first_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  last_seen_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  queued_at     DATETIME,
+  updated_at    DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_youtube_bookmarks_status
+  ON youtube_bookmarks(status, position, first_seen_at);
+CREATE INDEX IF NOT EXISTS idx_youtube_bookmarks_playlist
+  ON youtube_bookmarks(playlist_id, position);
+
+CREATE TABLE IF NOT EXISTS youtube_sync_state (
+  id               INTEGER PRIMARY KEY CHECK (id = 1),
+  last_synced_at   DATETIME,
+  last_backend     TEXT,
+  last_playlist_url TEXT,
+  total_seen       INTEGER NOT NULL DEFAULT 0,
+  newly_discovered INTEGER NOT NULL DEFAULT 0,
+  queued_count     INTEGER NOT NULL DEFAULT 0,
+  last_error       TEXT,
+  last_error_at    DATETIME,
+  updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
+);

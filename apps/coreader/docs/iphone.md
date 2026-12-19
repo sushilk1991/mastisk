@@ -1,0 +1,127 @@
+# Coreader on iPhone
+
+The phone is a companion to the Mac app: it reads the same books, keeps the same notes, and
+shows the same Mastisk. Everything here was compiled and its logic unit-tested, but the app has
+**never been run** on a device or simulator (see "Not exercised" at the end).
+
+## What it does
+
+| Tab | Does |
+| --- | --- |
+| Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
+| Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
+| Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
+| Mastisk | Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), Tasks (list, add, check), Ask. Plus Capture (+) and a Sync screen (pending and refused changes, Retry / Discard). |
+| Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
+
+## How it finds things
+
+**The library.** Mastisk is the one source. The phone keeps a mirror of the library (same on-disk
+format as `AGENTS.md`) in `Application Support/Coreader/Library` and `RemoteLibrarySync` keeps it
+in step through the library API (`docs/library-api.md`): on launch, on foreground, about 2 s after
+each local write (`SyncScheduler`, hooked in `LibraryWriter`'s `didWrite`) and every 30 s while
+the app is active. Until the first sync has worked, Library and Notebook show a connect prompt
+(address field, Connect); after that everything already downloaded works offline and local
+changes go out on the next sync. Book files download when opened (`ensureLocal`, with a loading
+screen and Cancel); books not on the phone show a cloud glyph. In Debug builds,
+`COREADER_LIBRARY=/abs/path` pins a fixture library (not synced) for the UI tests.
+
+**Mastisk.** The address is the one typed in onboarding or Settings, else the one built into the
+app (Info.plist `CoreaderMastiskURL`, from build setting `COREADER_MASTISK_URL`, empty by default),
+else none. Only `https://` works (no App Transport Security exceptions). Mastisk is reached over
+the private tailnet only, so Tailscale must be on for the phone. There are no credentials.
+
+## What syncs how
+
+- **Books, notes, metadata:** the mirror, synced as above. Every write is a read, change and
+  atomic write of the file as it is *now* (`LibraryWriter`, one at a time, off the main actor).
+  When both sides changed a file, `RemoteLibrarySync` merges (notes, book, reading log, review)
+  and keeps a backup of the local copy under Application Support/Coreader/Conflict backups.
+
+- **Mastisk:** over the tailnet. Reads come from a cache in Caches (per server) first, then
+  refresh. Writes (notes, quick captures, tasks, checking, deleting a note) go out at once when
+  Mastisk is reachable and otherwise wait in an outbox file in Application Support (user data:
+  it is never discarded unread), shown as pending, and are sent on the next sync, in order.
+  Mastisk refusing a write (4xx) keeps it in the Sync screen until retried or discarded; a
+  write still waiting can be discarded there too. There is one outbox for the phone, not one
+  per address (only the read cache is per server, port included): if Mastisk's address changes,
+  what was waiting goes to the new one. Deliberate for one person's one Mastisk; it also means
+  anything queued while pointed at a wrong or test address is delivered to the next address
+  used, so discard it in the Sync screen first (the UI tests do).
+  Search, Ask and opening an article that was never cached need the server.
+- **Lifecycle:** at launch and on every foreground the library syncs, then `CompanionSync` runs
+  `hub.syncNow()` and today's digest articles are fetched for offline reading.
+
+## Code map
+
+- `Sources/CoreaderKit/Companion/` (Foundation only, unit-tested in `Tests/CoreaderKitTests/Companion*`):
+  `SyncScheduler`, `LinkTarget`, `LibraryWriter` + `BookEdits` (every write),
+  `ShelfLogic`, `HubAddress`, `HubScreens` (state reducer, banners, rows, Sync rows, Ask
+  transcript), `MarkdownBlocks`, `CompanionSync` + `CompanionStorage`.
+- `Sources/CoreaderMobile/`: SwiftUI views over those. `Reader/WebReaderController.swift` repeats
+  the Mac reader's safety rules: book content is untrusted, only the bundled scripts run (CSP),
+  only the main frame may message the app, links open only as http(s)/mailto.
+- The web reader (`Sources/CoreaderApp/Web`) is shared with the Mac, not copied.
+
+## Debug launch hooks (Debug builds only)
+
+For driving the app in a simulator from a script (`simctl launch` passes `SIMCTL_CHILD_<NAME>`
+as `<NAME>`). Compiled out of Release builds; read from the launch environment only.
+
+| Variable | Value |
+| --- | --- |
+| `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
+| `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
+| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`. |
+| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `status:<title part>=reading\|read\|to-read`, `sync`. |
+| `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
+
+Plain-http loopback needs `NSAllowsLocalNetworking`. A build-phase script adds it to the built
+`Info.plist` in the Debug configuration only (see `project.yml`); Release has no ATS exception.
+
+## UI tests (XCUITest, Debug builds)
+
+`CoreaderMobileUITests` (`Tests/CoreaderMobileUITests/`, scheme `CoreaderMobile`) drives the real app
+through accessibility identifiers and labels. Build with `xcodebuild build-for-testing -scheme
+CoreaderMobile -sdk iphonesimulator -configuration Debug ...`, run with `test-without-building` on a
+simulator. Inputs come from the test runner's environment (`TEST_RUNNER_<NAME>` arrives as `<NAME>`);
+a test skips when its input is absent.
+
+| Variable | Used by |
+| --- | --- |
+| `COREADER_LIBRARY` (required) | every test: path of a synthetic library |
+| `COREADER_MASTISK_URL` | Mastisk tests: loopback server, `http://127.0.0.1:<port>` |
+| `UITEST_EPUB_TITLE`, `UITEST_PDF_TITLE` | reader tests: part of a fixture book's title |
+| `UITEST_NOTE_TEXT` (optional) | notebook test: text of a fixture note |
+| `UITEST_DEAD_MASTISK_URL` (optional) | sync test: an address nothing answers on (default `http://127.0.0.1:9`) |
+
+Colours live in `ThemeTokens` (core); `CompanionContrastTests` pins every text colour on every
+background at 4.5:1. All text uses system text styles, so it follows Dynamic Type.
+
+## To run on a real iPhone (what a person must do)
+
+1. `xcodegen generate --spec project.yml`, open `Coreader.xcodeproj`, scheme **CoreaderMobile**.
+2. Signing & Capabilities: choose your **Team** for the CoreaderMobile target (bundle id
+   `com.sushil.coreader.mobile`; change it if it is taken). Nothing else to enable.
+3. iPhone on iOS 18 or later, in Developer Mode, trusted by the Mac; select it and Run.
+4. **Tailscale** installed on the phone, signed in to the same tailnet, connected.
+5. In the app: Library tab, type the Mastisk address, **Connect**. Books should appear (or build
+   with `COREADER_MASTISK_URL=https://host:port` to skip typing).
+6. Settings, Library: server, last sync and "N changes waiting"; Sync now.
+7. Smoke test, in this order: open an EPUB, turn pages, close, reopen (position restored); open a
+   PDF, same; select text, highlight, add a note, check Mastisk has it in the book's notes.md;
+   Notebook delete then Undo; Mastisk Today, open a thread; switch on airplane mode, capture a
+   note and check a task (pending banners), switch off, background and return to the app (they
+   send); check the Sync screen is empty.
+
+## Not exercised
+
+Nothing on this list has been seen running: every screen, the web reader in WKWebView on iOS (page layout, swipes, taps, selection,
+highlight drawing, the bridge messages), PDFKit highlights on iOS, offline use and reconnect on a real phone, and the tailnet. Likely first problems to
+look for: the web page's text insets and tap zones on a real screen; whether selection-bar
+placement covers the text; PDF highlight appearance.
+
+Not built (the Mac has them): AI chat and quick Explain, search inside a book, saved figures and
+snips (images show in the Notebook as empty rows), reading-time log and daily review, graph,
+paper tools, PDF theme tint and outline, Dynamic Type scaling (type is the Mac's fixed scale),
+an app icon.

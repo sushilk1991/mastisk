@@ -1,6 +1,7 @@
 """Grounded chat over the whole Mastisk corpus, with optional live web research."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -14,7 +15,10 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from mastisk.coreader import booktext
+from mastisk.coreader.sync import book_folder as coreader_folder
 from mastisk.coreader.sync import deep_link as coreader_deep_link
+from mastisk.coreader.sync import passage_link, relevant_notes
 from mastisk.coreader.sync import read_notes as read_coreader_notes
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
@@ -92,6 +96,25 @@ class AskRequest(BaseModel):
     page_content: str | None = Field(default=None, max_length=20_000)
 
 
+def _retrieve(req: AskRequest, effective_req: AskRequest, extra_queries: list) -> list[dict]:
+    with connect() as conn:
+        sources = _wiki_sources(conn, effective_req, extra_queries=extra_queries)
+        # signals.article_id is an enforced FK; a stale or unknown id must not
+        # fail the question, so only record the signal for a real article.
+        if req.article_id and _article_exists(conn, req.article_id):
+            q.add_signal(
+                conn,
+                article_id=req.article_id,
+                kind="asked",
+                value={
+                    "q": req.question,
+                    "selection": req.selection,
+                    "mode": effective_req.mode,
+                },
+            )
+    return sources
+
+
 @router.post("/ask")
 async def ask(req: AskRequest) -> dict:
     """Answer one conversational turn from retrieved Mastisk and web sources.
@@ -114,25 +137,8 @@ async def ask(req: AskRequest) -> dict:
         update={"mode": "research" if research_requested else "wiki"},
     )
 
-    with connect() as conn:
-        sources = _wiki_sources(
-            conn,
-            effective_req,
-            extra_queries=plan["queries"],
-        )
-        # signals.article_id is an enforced FK; a stale or unknown id must not
-        # fail the question, so only record the signal for a real article.
-        if req.article_id and _article_exists(conn, req.article_id):
-            q.add_signal(
-                conn,
-                article_id=req.article_id,
-                kind="asked",
-                value={
-                    "q": req.question,
-                    "selection": req.selection,
-                    "mode": effective_req.mode,
-                },
-            )
+    # Retrieval reads files and parses books: keep it off the event loop.
+    sources = await asyncio.to_thread(_retrieve, req, effective_req, plan["queries"])
 
     web_available = False
     web_query = str(plan["web_query"] or "").strip()
@@ -549,13 +555,16 @@ def _wiki_sources(
         except sqlite3.OperationalError:
             hits = []
         if index == 0:
-            hits.extend(personal_file_hits)
+            # Scored file hits go first: for a kind both searches return (a Coreader book),
+            # the file search ranks by the question's terms and carries the full body, while
+            # any-term FTS order can put a book that only shares common words ahead.
+            hits = [*personal_file_hits, *hits]
         for hit in hits:
             kind = str(hit["kind"])
             key = (kind, str(hit["id"]))
             if key in seen or counts[kind] >= _KIND_CAPS.get(kind, 2):
                 continue
-            source = _hydrate_hit(conn, hit)
+            source = _hydrate_hit(conn, hit, query_text)
             if source is None:
                 continue
             seen.add(key)
@@ -636,7 +645,7 @@ def _overview_source(conn: sqlite3.Connection) -> dict:
     }
 
 
-def _hydrate_hit(conn: sqlite3.Connection, hit: dict) -> dict | None:
+def _hydrate_hit(conn: sqlite3.Connection, hit: dict, query_text: str = "") -> dict | None:
     kind = str(hit["kind"])
     if kind == "article":
         # Recheck after search so a newly rejected draft cannot be hydrated as evidence.
@@ -675,6 +684,8 @@ def _hydrate_hit(conn: sqlite3.Connection, hit: dict) -> dict | None:
         }
     if kind in _FILE_MIRRORS:
         body = str(hit.get("_content") or _personal_record_body(conn, kind, hit["id"]))
+        if kind == "coreader":
+            body = _coreader_content(conn, hit["id"], body, q._palette_terms(query_text))
         return {
             **_base_hit_source(hit),
             "content": body or "\n".join(
@@ -696,7 +707,7 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
         return []
     results: list[dict] = []
     for kind, (table, id_col, title_col, where, href) in _FILE_MIRRORS.items():
-        matched: list[tuple[int, dict]] = []
+        matched: list[tuple[tuple[int, int], dict]] = []
         rows = conn.execute(
             f"SELECT {id_col} AS id, {title_col} AS title, path, created_at, updated_at "
             f"FROM {table} WHERE {where}"
@@ -706,8 +717,11 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
             if not body:
                 continue
             lowered = body.casefold()
-            score = sum(lowered.count(term.casefold()) for term in terms)
-            if score <= 0:
+            # How many of the question's words a record mentions comes first, how often
+            # second: repeating "use" and "text" must not outrank the record about the question.
+            counts = [lowered.count(term.casefold()) for term in dict.fromkeys(terms)]
+            score = (sum(1 for n in counts if n), sum(counts))
+            if score[0] == 0:
                 continue
             first = min(
                 (index for term in terms if (index := lowered.find(term.casefold())) >= 0),
@@ -719,7 +733,8 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
             if kind == "journal":
                 title = f"Journal {title}"
             if kind == "coreader":
-                href = coreader_deep_link(row["id"])
+                # Land on the highlight that matched, not just the book.
+                href = passage_link(body, terms) or coreader_deep_link(row["id"])
             matched.append((score, {
                 "kind": kind,
                 "id": str(row["id"]),
@@ -733,8 +748,26 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
                 "source_dates": [str(row["id"])] if kind == "journal" else [],
             }))
         matched.sort(key=lambda item: item[0], reverse=True)
-        results.extend(row for _, row in matched[: _KIND_CAPS[kind]])
+        top = [row for _, row in matched[: _KIND_CAPS[kind]]]
+        if kind == "coreader":
+            # Only the books that made the cut get their text read: parsing every book
+            # that shares a word with the question would stall Ask on a big library.
+            for row in top:
+                row["_content"] = _coreader_content(conn, row["id"], row["_content"], terms)
+        results.extend(top)
     return results
+
+
+def _coreader_content(conn: sqlite3.Connection, book_id: object, notes: str, terms: list[str]) -> str:
+    """A book's notes cut to the highlights that match, then the book's own text around
+    them: the answer to a question about a book is usually next to the highlight."""
+    if "## Text of the book" in notes:  # already built for this source
+        return notes
+    cut = relevant_notes(notes, terms, 3_500)
+    row = conn.execute("SELECT path FROM coreader_books WHERE id = ?", (book_id,)).fetchone()
+    folder = coreader_folder(row["path"]) if row else None
+    passages = booktext.context_for_ask(folder, cut, terms, 4_500, coreader_deep_link(book_id)) if folder else ""
+    return f"{cut}\n\n## Text of the book around these notes\n\n{passages}" if passages else cut
 
 
 def _personal_record_body(conn: sqlite3.Connection, kind: str, record_id: object) -> str:
@@ -946,6 +979,8 @@ def _render_sources(sources: list[dict]) -> tuple[list[dict], str]:
             "profile": 5_000,
             "web": 4_000,
             "web_page": 6_000,
+            # Already cut to the highlights that match the question (relevant_notes).
+            "coreader": 8_000,
         }.get(str(source["kind"]), 1_500)
         content = content[: min(per_source_limit, remaining)]
         # The 40-char floor drops retrieval noise; text the user handed us
