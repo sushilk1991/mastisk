@@ -232,7 +232,7 @@ private struct SelectionBar: View {
                 }
                 Spacer()
                 Button {
-                    Task { await model.highlight(model.lastColor, thenNote: true) }
+                    model.beginNote()
                 } label: {
                     Label("Note", systemImage: "square.and.pencil")
                 }

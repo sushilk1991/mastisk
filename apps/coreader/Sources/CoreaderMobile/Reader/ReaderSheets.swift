@@ -10,9 +10,10 @@ struct ReaderSheetView: View {
         case .notes: ReaderNotesList(model: model)
         case .contents: ReaderContents(model: model)
         case .appearance: ReaderAppearance(model: model)
-        case .newNote: NoteComposer(title: "Note at this place") { text in
-            Task { await model.addNote(text) }
-        } onClose: { model.sheet = nil }
+        case .newNote:
+            NoteComposer(place: model.noteDraft?.place ?? "", excerpt: model.noteDraft?.selection?.text) { text in
+                Task { await model.saveNote(text) }
+            } onClose: { model.sheet = nil }
         case .annotation(let id): AnnotationEditor(model: model, id: id)
         }
     }
@@ -180,34 +181,66 @@ private struct AnnotationEditor: View {
     }
 }
 
-/// A box to type a note into. Used for a note at the reader's place and in the notebook.
+/// Write a note at the reader's place. Says where it will sit (chapter and page) and, when
+/// text is selected, quotes it. Cancel writes nothing.
 struct NoteComposer: View {
-    let title: String
+    let place: String
+    let excerpt: String?
     let onSave: (String) -> Void
     let onClose: () -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
+    @Environment(\.palette) private var palette
 
     var body: some View {
         NavigationStack {
-            TextEditor(text: $text)
-                .focused($focused)
-                .padding()
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { Button("Cancel", action: onClose) }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Save") {
-                            onSave(text)
-                            onClose()
+            VStack(alignment: .leading, spacing: 14) {
+                context
+                TextEditor(text: $text)
+                    .focused($focused)
+                    .scrollContentBackground(.hidden)
+                    .font(Typo.ui(17))
+                    .padding(.horizontal, -5)
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("Write a note").font(Typo.ui(17)).foregroundStyle(palette.tertiary)
+                                .allowsHitTesting(false).accessibilityHidden(true)
                         }
-                        .disabled(CaptureText.cleaned(text) == nil)
                     }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .navigationTitle("New Note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel", action: onClose) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save") {
+                        onSave(text)
+                        onClose()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(CaptureText.cleaned(text) == nil)
                 }
-                .onAppear { focused = true }
+            }
+            .onAppear { focused = true }
         }
         // A swipe down must not throw away what was typed; Cancel is the deliberate way out.
         .interactiveDismissDisabled(CaptureText.cleaned(text) != nil)
+    }
+
+    private var context: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let excerpt, !excerpt.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(palette.accent).frame(width: 3)
+                    Text(excerpt).font(Typo.serif(15, italic: true)).foregroundStyle(palette.secondary).lines(3)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if !place.isEmpty {
+                Label(place, systemImage: "bookmark").font(Typo.ui(13)).foregroundStyle(palette.tertiary).lines(1)
+            }
+        }
     }
 }

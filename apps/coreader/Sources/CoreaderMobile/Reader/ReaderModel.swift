@@ -385,7 +385,7 @@ final class ReaderModel: Identifiable {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "highlight.lastColor") }
     }
 
-    func highlight(_ color: HighlightColor, thenNote: Bool = false) async {
+    func highlight(_ color: HighlightColor) async {
         guard let selection else { return }
         lastColor = color
         do {
@@ -394,7 +394,6 @@ final class ReaderModel: Identifiable {
             web?.clearSelection()
             pdf?.clearSelection()
             self.selection = nil
-            if thenNote { sheet = .annotation(made.id) }
         } catch {
             message = error.localizedDescription
         }
@@ -422,12 +421,34 @@ final class ReaderModel: Identifiable {
         }
     }
 
-    func beginNote() { sheet = .newNote }
+    /// Where a note being written will sit: the selected text if there is some, else the page.
+    struct NoteDraft: Equatable {
+        var selection: SelectionDraft?
+        var place: String
+    }
 
-    func addNote(_ text: String) async {
-        guard let text = CaptureText.cleaned(text) else { return }
+    private(set) var noteDraft: NoteDraft?
+
+    /// Opens the note sheet. Nothing is written until Save: a note on a selection also
+    /// highlights it then, so Cancel leaves the book untouched.
+    func beginNote() {
+        noteDraft = NoteDraft(selection: selection, place: [chapter, pageLabel].filter { !$0.isEmpty }.joined(separator: " · "))
+        sheet = .newNote
+    }
+
+    func saveNote(_ text: String) async {
+        guard let text = CaptureText.cleaned(text), let draft = noteDraft else { return }
+        noteDraft = nil
         do {
-            upsert(try await writer.addNote(text, to: entry))
+            if let selection = draft.selection {
+                let made = try await writer.highlight(selection, color: lastColor, note: text, in: entry)
+                upsert(made)
+                web?.clearSelection()
+                pdf?.clearSelection()
+                self.selection = nil
+            } else {
+                upsert(try await writer.addNote(text, to: entry))
+            }
         } catch {
             message = error.localizedDescription
         }
