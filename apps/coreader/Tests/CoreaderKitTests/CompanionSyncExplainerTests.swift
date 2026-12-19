@@ -67,22 +67,4 @@ import Testing
         book.progress = 0
         #expect(ReadAction.title(for: book) == "Read again")
     }
-
-    @Test func removalNoticeOnlyForNonZeroCounts() {
-        #expect(RemovalNotice.text(removed: 0, kept: 0) == nil)
-        #expect(RemovalNotice.text(removed: 3, kept: 0) == "3 notes removed on another device were removed here.")
-        #expect(RemovalNotice.text(removed: 1, kept: 0) == "1 note removed on another device was removed here.")
-        #expect(RemovalNotice.text(removed: 0, kept: 2) == "2 notes removed on another device were kept because they were edited here.")
-        #expect(RemovalNotice.text(removed: 2, kept: 1)?.contains("kept because it was edited here.") == true)
-        #expect(CompanionSync.Report().notice == nil)
-        // The core's growth warning is shown as it is, after the removal sentence.
-        let warning = RemovalRecord.growthWarning(count: RemovalRecord.growthWarningCount, book: "Dune")
-        #expect(warning != nil)
-        var report = CompanionSync.Report()
-        report.growthWarning = warning
-        #expect(report.notice == warning)
-        report.notesRemoved = 2
-        #expect(report.notice == "2 notes removed on another device were removed here.\n" + (warning ?? ""))
-        #expect(RemovalRecord.growthWarning(count: RemovalRecord.growthWarningCount - 1) == nil)
-    }
 }

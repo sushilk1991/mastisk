@@ -5,7 +5,6 @@ struct BookDetailView: View {
     let bookID: String
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @State private var availability: FileAvailability = .local
     @State private var errorText: String?
 
     var body: some View {
@@ -80,7 +79,6 @@ struct BookDetailView: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: entry.fileURL) { await watchFile(entry.fileURL) }
     }
 
     private func statusBinding(_ entry: BookEntry) -> Binding<ReadingStatus> {
@@ -91,33 +89,9 @@ struct BookDetailView: View {
 
     @ViewBuilder
     private func fileRow(_ entry: BookEntry) -> some View {
-        switch availability {
-        case .local:
-            EmptyView()
-        case .downloading:
-            Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down").font(Typo.ui(13)).foregroundStyle(palette.secondary)
-        case .notDownloaded:
-            HStack {
-                Label("This book is in iCloud, not on your phone yet.", systemImage: "icloud").font(Typo.ui(13)).foregroundStyle(palette.secondary)
-                Spacer()
-                Button("Download") {
-                    CloudFiles.requestDownload(of: entry.fileURL)
-                    availability = .downloading
-                    Task { await watchFile(entry.fileURL) }
-                }
-                .buttonStyle(.bordered)
-            }
-        case .missing:
-            Label("The book file is not in the library folder.", systemImage: "exclamationmark.triangle").font(Typo.ui(13)).foregroundStyle(palette.danger)
-        }
-    }
-
-    /// Follows the file's state until it is on the phone.
-    private func watchFile(_ url: URL) async {
-        availability = CloudFiles.availability(of: url)
-        while availability == .downloading, !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(2))
-            availability = CloudFiles.availability(of: url)
+        if app.notDownloaded.contains(entry.id) {
+            Label("Not on this phone yet. It downloads when you open it.", systemImage: "icloud.and.arrow.down")
+                .font(Typo.ui(13)).foregroundStyle(palette.secondary)
         }
     }
 }

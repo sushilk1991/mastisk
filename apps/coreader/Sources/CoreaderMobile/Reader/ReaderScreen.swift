@@ -19,8 +19,8 @@ struct ReaderScreen: View {
             switch model.phase {
             case .ready:
                 chrome(palette)
-            case .waiting(let availability):
-                overlayMessage(palette, waitingText(availability), busy: true)
+            case .loading:
+                loadingCover(palette)
             case .failed(let reason):
                 overlayMessage(palette, reason, busy: false, retry: true)
             }
@@ -170,6 +170,29 @@ struct ReaderScreen: View {
         .padding(.bottom, 8)
     }
 
+    /// While the book downloads: what it is, and a way out.
+    private func loadingCover(_ palette: Palette) -> some View {
+        ZStack {
+            palette.page.ignoresSafeArea()
+            VStack(spacing: 16) {
+                CoverView(entry: model.entry, width: 120)
+                Text(model.title)
+                    .font(Typo.display(20, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .multilineTextAlignment(.center)
+                ProgressView()
+                Text("Opening…")
+                    .font(Typo.ui(14))
+                    .foregroundStyle(palette.secondary)
+                Button("Cancel") { app.closeReader() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("reader-cancel")
+            }
+            .padding(32)
+        }
+        .accessibilityIdentifier("reader-loading")
+    }
+
     private func overlayMessage(_ palette: Palette, _ text: String, busy: Bool, retry: Bool = false) -> some View {
         ZStack {
             palette.page.ignoresSafeArea()
@@ -183,15 +206,6 @@ struct ReaderScreen: View {
                 Button("Close") { app.closeReader() }
             }
             .padding(32)
-        }
-    }
-
-    private func waitingText(_ availability: FileAvailability) -> String {
-        switch availability {
-        case .local: "Opening…"
-        case .downloading: "Downloading from iCloud…"
-        case .notDownloaded: "Asking iCloud for this book…"
-        case .missing: "Looking for the book file…"
         }
     }
 }

@@ -1,0 +1,31 @@
+import Foundation
+
+/// Where a link in an Ask answer, or one of its sources, leads inside the phone app.
+public enum LinkTarget: Sendable, Equatable {
+    /// `coreader://open?...`: a book, at an annotation or place.
+    case book(URL)
+    /// A web page, shown in the in-app browser.
+    case web(URL)
+    /// `mailto:`; the system opens it.
+    case mail(URL)
+    /// A Mastisk article, by id (`/a/<id>`).
+    case article(String)
+
+    /// nil for anything else (another app's scheme, a path that is not an article). Book and
+    /// answer text is untrusted, so only these destinations are ever followed.
+    public static func parse(_ text: String) -> LinkTarget? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("/a/") {
+            let id = String(text.dropFirst(3)).split(whereSeparator: { "?#".contains($0) }).first.map(String.init) ?? ""
+            let decoded = id.removingPercentEncoding ?? id
+            return decoded.isEmpty || decoded.contains("/") ? nil : .article(decoded)
+        }
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return nil }
+        switch scheme {
+        case "coreader": return DeepLink(url: url) == nil ? nil : .book(url)
+        case "http", "https": return url.host?.isEmpty == false ? .web(url) : nil
+        case "mailto": return .mail(url)
+        default: return nil
+        }
+    }
+}

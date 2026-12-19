@@ -3,40 +3,27 @@ import Testing
 @testable import CoreaderKit
 
 @Suite struct CompanionHubAddressTests {
-    let temp = TempDirectory()
-
-    func library(hub url: String?) -> URL {
-        let root = temp.url.appendingPathComponent("L\(UUID().uuidString)", isDirectory: true)
-        try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        if let url { _ = try! HubLink.write(URL(string: url)!, toLibrary: root) }
-        return root
+    @Test func aTypedAddressWinsOverTheBuiltInOne() {
+        let r = HubAddressing.resolve(manualEntry: " mini.example.ts.net:8443 ", buildDefault: "other.example.ts.net")
+        #expect(r.address == HubAddress(url: URL(string: "https://mini.example.ts.net:8443")!, source: .manual) && r.note == nil)
     }
 
-    @Test func theFileWinsOverATypedAddress() {
-        let r = HubAddressing.resolve(libraryRoot: library(hub: "https://mini.example.ts.net:8443"), manualEntry: "other.example.ts.net")
-        #expect(r.address == HubAddress(url: URL(string: "https://mini.example.ts.net:8443")!, source: .hubFile) && r.note == nil)
-    }
-
-    @Test func withoutTheFileTheTypedAddressIsUsed() {
-        let r = HubAddressing.resolve(libraryRoot: library(hub: nil), manualEntry: " mini.example.ts.net:8443 ")
-        #expect(r.address == HubAddress(url: URL(string: "https://mini.example.ts.net:8443")!, source: .manual))
+    @Test func withoutATypedAddressTheBuiltInOneIsUsed() {
+        let r = HubAddressing.resolve(manualEntry: nil, buildDefault: "mini.example.ts.net:8443")
+        #expect(r.address == HubAddress(url: URL(string: "https://mini.example.ts.net:8443")!, source: .buildDefault))
+        #expect(HubAddressing.resolve(manualEntry: "  ", buildDefault: "mini.example.ts.net").address?.source == .buildDefault)
     }
 
     @Test func nothingAtAllResolvesToNone() {
-        #expect(HubAddressing.resolve(libraryRoot: nil, manualEntry: nil).address == nil)
-        #expect(HubAddressing.resolve(libraryRoot: library(hub: nil), manualEntry: "  ").address == nil)
+        #expect(HubAddressing.resolve(manualEntry: nil, buildDefault: nil).address == nil)
+        #expect(HubAddressing.resolve(manualEntry: "  ", buildDefault: "").address == nil)
     }
 
-    @Test func anHTTPFileIsPassedOverWithAReason() {
-        let withTyped = HubAddressing.resolve(libraryRoot: library(hub: "http://mini.example.ts.net:5555"), manualEntry: "mini.example.ts.net")
-        #expect(withTyped.address?.source == .manual)
-        let without = HubAddressing.resolve(libraryRoot: library(hub: "http://mini.example.ts.net:5555"), manualEntry: nil)
-        #expect(without.address == nil && without.note?.contains("https") == true)
-    }
-
-    @Test func aBadTypedAddressExplainsItself() {
-        let r = HubAddressing.resolve(libraryRoot: nil, manualEntry: "http://x.ts.net")
+    @Test func aBadTypedAddressExplainsItselfAndFallsBack() {
+        let r = HubAddressing.resolve(manualEntry: "http://x.ts.net", buildDefault: nil)
         #expect(r.address == nil && r.note == ManualAddressError.notHTTPS.errorDescription)
+        let fallback = HubAddressing.resolve(manualEntry: "http://x.ts.net", buildDefault: "mini.example.ts.net")
+        #expect(fallback.address?.source == .buildDefault && fallback.note == ManualAddressError.notHTTPS.errorDescription)
     }
 
     @Test func manualParsing() {
@@ -273,7 +260,8 @@ import Testing
         let answer = try JSONDecoder().decode(HubAnswer.self, from: Data(HubJSON.ask.utf8))
         ask.answer(second, with: answer)
         #expect(ask.conversationID == "c0ffee")
-        #expect(ask.turns[1].result == .answer("Skills compose through shared tools [S1].", sources: ["Agent skill composition"]))
+        #expect(ask.turns[1].result == .answer("Skills compose through shared tools [S1].", sources: [
+            AskSource(id: "agent-skill-composition", title: "Agent skill composition", kind: "Article", target: .article("agent-skill-composition"))]))
         ask.reset()
         #expect(ask.turns.isEmpty && ask.conversationID == nil)
     }

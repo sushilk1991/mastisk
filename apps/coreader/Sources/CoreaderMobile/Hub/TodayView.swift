@@ -132,12 +132,18 @@ struct ArticleScreen: View {
 
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
     /// The text comes from web pages and from a model that read them, so a link in it is only
-    /// followed when it is a web or mail address, never another app's scheme.
+    /// followed when `LinkTarget` knows it (a book, an article, a web or mail address), never
+    /// another app's scheme.
     var body: some View {
-        content.environment(\.openURL, OpenURLAction { WebReaderController.mayOpen($0) ? .systemAction : .discarded })
+        content.environment(\.openURL, OpenURLAction { url in
+            guard let target = LinkTarget.parse(url.absoluteString) else { return .discarded }
+            app.follow(target)
+            return .handled
+        })
     }
 
     @ViewBuilder private var content: some View {

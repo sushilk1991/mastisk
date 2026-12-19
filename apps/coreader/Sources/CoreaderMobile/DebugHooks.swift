@@ -174,11 +174,7 @@ extension AppModel {
 
     private func debugState() async -> DebugState {
         var state = DebugState()
-        switch libraryState {
-        case .ready: state.library = "ready"
-        case .notChosen: state.library = "notChosen"
-        case .notReachable: state.library = "notReachable"
-        }
+        state.library = library == nil ? "notOpen" : "ready"
         state.books = booksLoaded ? books.count : nil
         if let writer { state.annotations = (try? await writer.allNotes())?.count }
         await screens?.showCurrent()

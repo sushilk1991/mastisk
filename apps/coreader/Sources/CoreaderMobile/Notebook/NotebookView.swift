@@ -22,8 +22,8 @@ struct NotebookView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if app.libraryState.root == nil {
-                    FolderPrompt()
+                if app.needsConnection {
+                    ConnectPrompt()
                 } else {
                     list
                 }
@@ -56,16 +56,6 @@ struct NotebookView: View {
 
     private var list: some View {
         List {
-            if let notice = app.removalNotice {
-                Section {
-                    HStack(alignment: .top) {
-                        Text(notice).font(Typo.ui(14)).foregroundStyle(palette.ink)
-                        Spacer()
-                        Button("Dismiss") { app.removalNotice = nil }.font(Typo.ui(14, weight: .semibold))
-                    }
-                    .accessibilityIdentifier("removal-notice")
-                }
-            }
             ForEach(groups) { group in
                 Section {
                     ForEach(group.notes) { note in

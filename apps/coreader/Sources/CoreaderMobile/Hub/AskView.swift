@@ -74,7 +74,10 @@ private struct TurnView: View {
             case .answer(let text, let sources):
                 ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
                 if !sources.isEmpty {
-                    Text("Sources: " + sources.joined(separator: ", ")).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Sources").font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).padding(.bottom, 4)
+                        ForEach(sources) { source in SourceRow(source: source) }
+                    }
                 }
             case .failed(let reason):
                 Text(reason).font(Typo.ui(14)).foregroundStyle(palette.danger)
@@ -82,5 +85,38 @@ private struct TurnView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One cited source: its title and kind; tapping opens it when it leads somewhere.
+private struct SourceRow: View {
+    let source: AskSource
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let target = source.target {
+            Button { app.follow(target) } label: { content(opens: true) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("ask-source")
+        } else {
+            content(opens: false).accessibilityIdentifier("ask-source")
+        }
+    }
+
+    private func content(opens: Bool) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(source.title).font(Typo.ui(14, weight: .semibold)).foregroundStyle(palette.ink).lines(2)
+                Text(source.kind).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+            }
+            Spacer(minLength: 0)
+            if opens { Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true) }
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.rule).frame(height: 0.5) }
+        .accessibilityElement(children: .combine)
     }
 }

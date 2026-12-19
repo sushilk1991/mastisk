@@ -3,8 +3,8 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// A book's cover, loaded off the main thread and downsized. A cover that is still in
-/// iCloud is asked for and a typographic card stands in until it arrives.
+/// A book's cover, loaded off the main thread and downsized. A typographic card stands in
+/// until the cover has been synced from Mastisk.
 struct CoverView: View {
     let entry: BookEntry
     var width: CGFloat = 104
@@ -50,10 +50,7 @@ struct CoverView: View {
 
     private func load() async {
         guard let url = entry.coverURL else { image = nil; return }
-        if CloudFiles.availability(of: url) != .local {
-            CloudFiles.requestDownload(of: url)
-            return
-        }
+        guard FileManager.default.fileExists(atPath: url.path) else { image = nil; return }
         let target = width * 3
         image = await Task.detached(priority: .utility) { Self.downsample(url, maxPixel: target * 1.5) }.value
     }

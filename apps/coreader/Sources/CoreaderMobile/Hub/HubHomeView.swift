@@ -108,7 +108,7 @@ private struct HubSetupView: View {
             Image(systemName: "network.slash").font(.system(size: 40, weight: .light)).foregroundStyle(palette.tertiary)
                 .accessibilityHidden(true)
             Text("Mastisk is not set up").font(Typo.display(22)).foregroundStyle(palette.ink)
-            Text(app.hubProblem ?? app.hubAddress.note ?? "Your Mac writes Mastisk's address into the Coreader folder. Choose that folder, or type the address in Settings.")
+            Text(app.hubProblem ?? app.hubAddress.note ?? "Type the address of your Mastisk in Settings.")
                 .font(Typo.ui(15)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
             Button("Open Settings") { app.tab = .settings }.buttonStyle(.borderedProminent)
         }

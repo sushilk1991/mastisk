@@ -373,13 +373,55 @@ public enum CaptureText {
     }
 }
 
+/// One source an answer cites: what to call it and where it leads.
+public struct AskSource: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    /// "Article", "Book note", "Web"...
+    public var kind: String
+    /// nil: the source has nothing to open.
+    public var target: LinkTarget?
+
+    public init(id: String, title: String, kind: String, target: LinkTarget?) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.target = target
+    }
+
+    init?(_ source: HubAnswer.Source) {
+        guard let title = source.title, !title.isEmpty else { return nil }
+        let kind = source.kind ?? ""
+        id = source.id ?? title
+        self.title = title
+        self.kind = Self.label(kind)
+        // An article is opened by its id; the href decides for everything else.
+        if kind == "article", let id = source.id, !id.isEmpty {
+            target = .article(id)
+        } else {
+            target = source.href.flatMap(LinkTarget.parse)
+        }
+    }
+
+    static func label(_ kind: String) -> String {
+        switch kind {
+        case "": "Source"
+        case "article": "Article"
+        case "coreader": "Book note"
+        case "web", "web_page": "Web"
+        case "journal": "Journal"
+        default: kind.prefix(1).uppercased() + kind.dropFirst().replacingOccurrences(of: "_", with: " ")
+        }
+    }
+}
+
 /// The conversation on the Ask screen. Questions need the server, so nothing here is
 /// queued: a failed question stays visible with its reason and can be asked again.
 public struct AskTranscript: Sendable, Equatable {
     public struct Turn: Sendable, Equatable, Identifiable {
         public enum Result: Sendable, Equatable {
             case waiting
-            case answer(String, sources: [String])
+            case answer(String, sources: [AskSource])
             case failed(String)
         }
         public var id: Int
@@ -405,9 +447,11 @@ public struct AskTranscript: Sendable, Equatable {
     }
 
     public mutating func answer(_ turn: Int, with answer: HubAnswer) {
-        var titles: [String] = []
-        for title in answer.sources.compactMap(\.title) where !title.isEmpty && !titles.contains(title) { titles.append(title) }
-        set(turn, .answer(answer.answer, sources: titles))
+        var sources: [AskSource] = []
+        for source in answer.sources.compactMap(AskSource.init) where !sources.contains(where: { $0.id == source.id }) {
+            sources.append(source)
+        }
+        set(turn, .answer(answer.answer, sources: sources))
         if let id = answer.conversationID { conversationID = id }
     }
 

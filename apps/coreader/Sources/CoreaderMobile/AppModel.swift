@@ -13,15 +13,16 @@ struct ConnectionResult: Equatable {
     var isOK: Bool
 }
 
-/// The phone's app state: where the library is, the books on the shelf, the Mastisk store,
-/// and the sync that keeps both current. Decisions live in CoreaderKit; this holds the
+/// The phone's app state: the library mirror, the books on the shelf, the Mastisk store,
+/// and the syncs that keep both current. Decisions live in CoreaderKit; this holds the
 /// results and calls the actors that do the file and network work off the main actor.
 @MainActor
 @Observable
 final class AppModel {
     private enum Keys {
-        static let bookmark = "library.folderBookmark"
         static let manualAddress = "hub.manualAddress"
+        static let hasSynced = "library.hasSynced"
+        static let lastLibrarySync = "library.lastSync"
     }
 
     var tab: AppTab = .library
@@ -34,15 +35,27 @@ final class AppModel {
     var session: ReaderModel?
 
     // Library
-    private(set) var libraryState: LibraryAccessState = .notChosen
     private(set) var books: [BookEntry] = []
     private(set) var booksLoaded = false
     private(set) var library: LibraryStore?
     private(set) var writer: LibraryWriter?
-    var folderError: String?
     /// Bumped whenever the library on disk was re-read, so lists that keep their own copy
     /// (the notebook, covers) load again.
     private(set) var libraryTick = 0
+    /// Books whose file is not in the mirror yet (shown with a cloud glyph; opened by download).
+    private(set) var notDownloaded: Set<String> = []
+    /// The mirror has been filled from Mastisk at least once, so it works offline from now on.
+    private(set) var hasSynced = UserDefaults.standard.bool(forKey: Keys.hasSynced)
+    private(set) var lastLibrarySync = UserDefaults.standard.object(forKey: Keys.lastLibrarySync) as? Date
+    /// Local changes the server has not received.
+    private(set) var pendingChanges = 0
+    /// Why the last library sync did not finish; nil after a good one.
+    private(set) var libraryProblem: String?
+    private(set) var libraryOffline = false
+    private(set) var isConnecting = false
+    private var remote: RemoteLibrarySync?
+    private var remoteURL: URL?
+    private var scheduler: SyncScheduler?
 
     // Mastisk
     private(set) var hub: HubStore?
@@ -60,12 +73,13 @@ final class AppModel {
     private(set) var isSyncing = false
     /// When the phone last tried to reach Mastisk (a sync), whether or not it answered.
     private(set) var lastHubAttempt: Date?
-    /// Notes another device removed, said once after a sync until the person dismisses it.
-    var removalNotice: String?
     private(set) var lastSync: Date?
+    /// A link that led nowhere (a book not on this phone yet), said once.
+    var linkNotice: String?
+    /// A web page opened from a link, shown in the in-app browser.
+    var webPage: WebPage?
 
     private let defaults = UserDefaults.standard
-    private let access = LibraryFolderAccess()
     private let syncer = CompanionSync()
     private let storage = CompanionStorage.standard()
 
@@ -86,10 +100,15 @@ final class AppModel {
         #endif
     }
 
-    /// Every return to the foreground: merge sync conflicts, send what is queued, refresh.
+    /// Every return to the foreground: sync, and keep syncing every 30 s while it lasts.
     func foregrounded() async {
         if library == nil { openLibrary() }
+        await scheduler?.setActive(true)
         await sync()
+    }
+
+    func backgrounded() async {
+        await scheduler?.setActive(false)
     }
 
     func sync() async {
@@ -97,26 +116,21 @@ final class AppModel {
         isSyncing = true
         defer { isSyncing = false }
         await configureHub()
-        let report = await syncer.run(library: library, writer: writer, backupRoot: storage.conflictBackups, hub: hub)
+        await syncLibrary()
+        let report = await syncer.run(hub: hub)
         if let status = report.hub { hubStatus = status }
         if report.hub != nil, !report.skipped { lastHubAttempt = Date() }
         if !report.skipped { lastSync = Date() }
-        if let notice = report.notice { removalNotice = notice }
-        if report.libraryChanged { await reloadBooks() }
-        if report.downloadsRequested > 0 {
-            // Metadata iCloud was asked for lands a moment later.
-            Task { try? await Task.sleep(for: .seconds(4)); await reloadBooks() }
-        }
         if let hub, report.hub?.isReachable == true {
             await hub.prefetchDigestArticles()
         }
         await screens?.showCurrent()
     }
 
-    // MARK: Library folder
+    // MARK: Library mirror
 
-    /// True only in a Debug build launched with `COREADER_LIBRARY`: the folder is fixed, the
-    /// picker is hidden and no saved bookmark is read or written.
+    /// True only in a Debug build launched with `COREADER_LIBRARY` (the UI tests): the
+    /// library is that fixture folder and is not synced.
     var libraryIsPinned: Bool {
         #if DEBUG
         DebugEnvironment.current.library != nil
@@ -125,62 +139,85 @@ final class AppModel {
         #endif
     }
 
+    /// The Library and Notebook tabs show the connect prompt until the first sync worked.
+    var needsConnection: Bool { !hasSynced && !libraryIsPinned }
+
     private func openLibrary() {
         #if DEBUG
-        let override = DebugEnvironment.current.library
+        let pinned = DebugEnvironment.current.library.map { URL(fileURLWithPath: $0, isDirectory: true) }
         #else
-        let override: String? = nil
+        let pinned: URL? = nil
         #endif
-        let pinned = libraryIsPinned
-        let outcome = access.open(override: override, bookmark: pinned ? nil : defaults.data(forKey: Keys.bookmark))
-        if !pinned {
-            if let renewed = outcome.renewedBookmark { defaults.set(renewed, forKey: Keys.bookmark) }
-            if outcome.discardBookmark { defaults.removeObject(forKey: Keys.bookmark) }
-        }
-        apply(access.state)
+        let root = pinned ?? storage.libraryRoot
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent("Books", isDirectory: true), withIntermediateDirectories: true)
+        let scheduler = SyncScheduler { [weak self] in await self?.syncLibrary() }
+        self.scheduler = scheduler
+        let store = LibraryStore(root: root)
+        library = store
+        // A local write is sent about 2 s later.
+        writer = LibraryWriter(library: store, didWrite: { Task { await scheduler.touch() } })
     }
 
-    private func apply(_ state: LibraryAccessState) {
-        libraryState = state
-        if let root = state.root {
-            let store = LibraryStore(root: root)
-            library = store
-            writer = LibraryWriter(library: store)
+    /// One pass of the library sync: what Mastisk changed comes in, what changed here goes out.
+    func syncLibrary() async {
+        guard let remote else { return }
+        let report = await remote.sync()
+        guard !report.skipped else { return }
+        pendingChanges = report.pending
+        libraryOffline = report.offline
+        if report.offline {
+            libraryProblem = nil
         } else {
-            library = nil
-            writer = nil
-            books = []
-            booksLoaded = false
-        }
-    }
-
-    /// Result of the folder picker.
-    func folderPicked(_ result: Result<[URL], Error>) {
-        guard !libraryIsPinned else { return }
-        switch result {
-        case .failure(let error):
-            folderError = error.localizedDescription
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            do {
-                let bookmark = try access.adopt(picked: url)
-                defaults.set(bookmark, forKey: Keys.bookmark)
-                folderError = nil
-                apply(access.state)
-                Task {
-                    await configureHub()
-                    await reloadBooks()
-                    await sync()
+            libraryProblem = report.problems.first
+            if report.problems.isEmpty || report.downloaded > 0 {
+                let now = Date()
+                lastLibrarySync = now
+                defaults.set(now, forKey: Keys.lastLibrarySync)
+                if !hasSynced {
+                    hasSynced = true
+                    defaults.set(true, forKey: Keys.hasSynced)
                 }
-            } catch {
-                folderError = error.localizedDescription
             }
         }
+        if report.libraryChanged || !booksLoaded { await reloadBooks() }
+    }
+
+    func refreshPending() async {
+        if let remote { pendingChanges = await remote.pendingChanges() }
+    }
+
+    /// Onboarding: take the typed address and fill the mirror from it. Leaves the reason in
+    /// `libraryProblem` when it does not work.
+    func connect(_ typed: String) async -> String? {
+        switch HubAddressing.parseManual(typed) {
+        case .failure(let error): return error.localizedDescription
+        case .success(let url):
+            isConnecting = true
+            defer { isConnecting = false }
+            await saveManualAddress(typed)
+            await sync()
+            if hasSynced { return nil }
+            if libraryOffline { return "Could not reach \(url.host() ?? "Mastisk"). Is Tailscale on, and is Mastisk running?" }
+            return libraryProblem ?? "Mastisk did not answer as expected."
+        }
+    }
+
+    /// The book file in the mirror, downloaded first if needed.
+    func localFile(for entry: BookEntry) async throws -> URL {
+        let path = "Books/\(entry.folder.lastPathComponent)/\(entry.book.fileName)"
+        if FileManager.default.fileExists(atPath: entry.fileURL.path) { return entry.fileURL }
+        guard let remote else { throw HubError.unreachable("No Mastisk address.") }
+        let url = try await remote.ensureLocal(path: path)
+        notDownloaded.remove(entry.id)
+        return url
     }
 
     func reloadBooks() async {
         guard let writer else { return }
-        if let loaded = try? await writer.books() { books = loaded }
+        if let loaded = try? await writer.books() {
+            books = loaded
+            notDownloaded = Set(loaded.filter { !FileManager.default.fileExists(atPath: $0.fileURL.path) }.map(\.id))
+        }
         booksLoaded = true
         libraryTick += 1
     }
@@ -207,7 +244,12 @@ final class AppModel {
 
     func open(_ entry: BookEntry, link: DeepLink? = nil) {
         guard let writer, session == nil else { return }
-        session = ReaderModel(entry: entry, link: link, writer: writer) { [weak self] updated in self?.replace(updated) }
+        session = ReaderModel(entry: entry, link: link, writer: writer,
+                              fetchFile: { [weak self] in
+                                  guard let self else { throw CancellationError() }
+                                  return try await self.localFile(for: entry)
+                              },
+                              onBookChanged: { [weak self] updated in self?.replace(updated) })
     }
 
     func closeReader() {
@@ -221,8 +263,26 @@ final class AppModel {
         switch link {
         case .book(let bookID), .annotation(let bookID, _), .location(let bookID, _): id = bookID
         }
-        guard let entry = entry(id: id) else { return }
+        guard let entry = entry(id: id) else {
+            linkNotice = "That book is not in your library on this phone yet."
+            return
+        }
         open(entry, link: link)
+    }
+
+    /// Follows a link from an Ask answer or one of its sources; only the destinations
+    /// `LinkTarget` knows. Returns false for anything else.
+    @discardableResult
+    func follow(_ target: LinkTarget) -> Bool {
+        switch target {
+        case .book(let url): handle(url: url)
+        case .web(let url): webPage = WebPage(url: url)
+        case .mail(let url): UIApplication.shared.open(url)
+        case .article(let id):
+            tab = .mastisk
+            hubPath = [ArticleRoute(id: id, title: id)]
+        }
+        return true
     }
 
     // MARK: Mastisk
@@ -230,9 +290,8 @@ final class AppModel {
     /// Builds the Hub store for the address in use, when there is one. The address can change
     /// under it (the Mac rewrites `hub.json`; a download lands), so this runs on each sync.
     func configureHub() async {
-        // `hub.json` can be an iCloud file that is not here yet; reading it is not done on
-        // the main actor.
-        let resolved = await Self.resolveAddress(root: libraryState.root, manual: manualAddress)
+        let resolved = HubAddressing.resolve(manualEntry: manualAddress,
+                                             buildDefault: Bundle.main.object(forInfoDictionaryKey: "CoreaderMastiskURL") as? String)
         #if DEBUG
         let resolution = DebugEnvironment.current.mastiskURL.map {
             HubAddressResolution(address: HubAddress(url: $0, source: .manual), note: "Address set by COREADER_MASTISK_URL (debug build).")
@@ -241,6 +300,7 @@ final class AppModel {
         let resolution = resolved
         #endif
         hubAddress = resolution
+        configureRemote(resolution.address?.url)
         guard let url = resolution.address?.url else {
             hub = nil
             screens = nil
@@ -268,8 +328,13 @@ final class AppModel {
         }
     }
 
-    private nonisolated static func resolveAddress(root: URL?, manual: String) async -> HubAddressResolution {
-        HubAddressing.resolve(libraryRoot: root, manualEntry: manual)
+    /// The library sync talks to the same address as the Hub store.
+    private func configureRemote(_ url: URL?) {
+        guard url != remoteURL || remote == nil else { return }
+        remoteURL = url
+        guard let url, let writer, !libraryIsPinned else { remote = nil; return }
+        remote = RemoteLibrarySync(transport: URLSessionHubTransport(baseURL: url), writer: writer,
+                                   stateFile: storage.librarySyncState, backupRoot: storage.conflictBackups)
     }
 
     func saveManualAddress(_ text: String) async {
@@ -281,8 +346,7 @@ final class AppModel {
         if let hub { hubStatus = await hub.status() }
     }
 
-    /// Calls `health` on the address the app would use: the typed one when `hub.json` has
-    /// none, else the resolved one.
+    /// Calls `health` on the address the app would use: the resolved one, else what is typed.
     func testConnection(typed: String) async -> ConnectionResult {
         let url: URL
         #if DEBUG
@@ -292,7 +356,7 @@ final class AppModel {
         #endif
         if let pinnedURL {
             url = pinnedURL
-        } else if hubAddress.address?.source == .hubFile, let resolved = hubAddress.address?.url {
+        } else if let resolved = hubAddress.address?.url, typed.trimmingCharacters(in: .whitespaces).isEmpty {
             url = resolved
         } else {
             switch HubAddressing.parseManual(typed) {

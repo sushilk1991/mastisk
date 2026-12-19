@@ -104,8 +104,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.cli
         SKIP_INSTALL: YES
 
-  # The iPhone companion: the same library folder (picked once in iCloud Drive) and the
-  # same Mastisk, reached over the tailnet. Shares CoreaderKit and the web reader.
+  # The iPhone companion: a mirror of the library that Mastisk serves, reached over the
+  # tailnet. Shares CoreaderKit and the web reader.
   CoreaderMobile:
     type: application
     platform: iOS
@@ -142,6 +142,9 @@ targets:
         PRODUCT_NAME: Coreader
         PRODUCT_MODULE_NAME: CoreaderMobile
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        # Where the app looks for Mastisk before anyone types an address. Empty by default:
+        # pass COREADER_MASTISK_URL=https://host:port to xcodebuild, never commit a real host.
+        COREADER_MASTISK_URL: ""
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         # The Mac target signs ad hoc; a phone needs a real team (Signing & Capabilities).
@@ -153,6 +156,7 @@ targets:
         CFBundleDisplayName: Coreader
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CoreaderMastiskURL: "$(COREADER_MASTISK_URL)"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:

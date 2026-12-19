@@ -48,7 +48,8 @@ struct ReaderPrefs: Codable, Equatable {
 @Observable
 final class ReaderModel: Identifiable {
     enum Phase: Equatable {
-        case waiting(FileAvailability)
+        /// The book file is being fetched from Mastisk (or is about to open).
+        case loading
         case failed(String)
         case ready
     }
@@ -65,7 +66,7 @@ final class ReaderModel: Identifiable {
 
     let id = UUID()
     private(set) var entry: BookEntry
-    private(set) var phase: Phase = .waiting(.local)
+    private(set) var phase: Phase = .loading
     private(set) var annotations: [Annotation] = []
     private(set) var selection: SelectionDraft?
     /// The selection is in the lower half of the page, so its bar goes at the top, out of
@@ -94,6 +95,8 @@ final class ReaderModel: Identifiable {
     let pdf: PDFReaderController?
 
     private let writer: LibraryWriter
+    /// Makes sure the book file is in the mirror, downloading it if not.
+    private let fetchFile: @MainActor () async throws -> URL
     private let link: DeepLink?
     private let onBookChanged: @MainActor (BookEntry) -> Void
     private var currentLocator: Locator
@@ -103,10 +106,11 @@ final class ReaderModel: Identifiable {
     /// there once the book has first been shown.
     private var pendingFraction: Double?
 
-    init(entry: BookEntry, link: DeepLink?, writer: LibraryWriter, onBookChanged: @escaping @MainActor (BookEntry) -> Void) {
+    init(entry: BookEntry, link: DeepLink?, writer: LibraryWriter, fetchFile: @escaping @MainActor () async throws -> URL, onBookChanged: @escaping @MainActor (BookEntry) -> Void) {
         self.entry = entry
         self.link = link
         self.writer = writer
+        self.fetchFile = fetchFile
         self.onBookChanged = onBookChanged
         currentLocator = entry.book.location ?? Locator(fraction: Book.clampedFraction(entry.book.progress))
         fraction = Book.clampedFraction(entry.book.progress)
@@ -128,15 +132,14 @@ final class ReaderModel: Identifiable {
     func start() async {
         guard !started else { return }
         started = true
-        phase = .waiting(CloudFiles.availability(of: entry.fileURL))
-        let arrived = await CloudFiles.ensureLocal(entry.fileURL) { [weak self] state in
-            Task { @MainActor in self?.phase = .waiting(state) }
-        }
-        guard arrived else {
+        phase = .loading
+        do {
+            _ = try await fetchFile()
+        } catch {
             started = false
-            phase = .failed(CloudFiles.availability(of: entry.fileURL) == .missing
-                ? "The book file is not in the library folder."
-                : "The book is still in iCloud and could not be downloaded. Check your connection and try again.")
+            // Cancel closes the reader; nothing to say then.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            phase = .failed(Self.fileProblem(error))
             return
         }
         do {
@@ -155,6 +158,17 @@ final class ReaderModel: Identifiable {
     }
 
     func retry() async { await start() }
+
+    static func fileProblem(_ error: Error) -> String {
+        if let hub = error as? HubError {
+            switch hub {
+            case .unreachable: return "This book has not been downloaded yet. Connect to your Mastisk to open it."
+            case .http(404, _): return "Mastisk does not have this book's file."
+            default: return HubErrorText.message(for: hub)
+            }
+        }
+        return error.localizedDescription
+    }
 
     private func openDocument() {
         var start = entry.book.location

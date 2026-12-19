@@ -46,17 +46,13 @@ public enum CompanionError: LocalizedError, Equatable {
 public actor LibraryWriter {
     public nonisolated let library: LibraryStore
     private let notes = NotesStore()
+    private let didWrite: (@Sendable () -> Void)?
 
-    public init(library: LibraryStore) {
+    /// - Parameter didWrite: called after each write made through this writer (not after
+    ///   `perform`, which is what sync writes with), so sync can follow a local change.
+    public init(library: LibraryStore, didWrite: (@Sendable () -> Void)? = nil) {
         self.library = library
-    }
-
-    // MARK: Conflicts
-
-    /// Merges iCloud's conflict versions. Here, not beside this actor, so a merge and a write
-    /// to the same file take turns.
-    public func resolveConflicts(with resolver: ConflictResolver, backupRoot: URL) -> [ConflictResolver.Resolution] {
-        resolver.resolveAll(in: library, backupRoot: backupRoot)
+        self.didWrite = didWrite
     }
 
     /// Runs `work` in this writer's turn, so it reads and writes library files between two
@@ -81,6 +77,7 @@ public actor LibraryWriter {
         updated.book.id = current.id
         updated.book.fileName = current.fileName
         try library.save(updated.book, in: entry.folder)
+        didWrite?()
         return updated
     }
 
@@ -131,11 +128,13 @@ public actor LibraryWriter {
                 a.color = color
                 if !note.isEmpty { a.note = note }
             }
+            didWrite?()
             return changed ?? existing
         }
         let annotation = Annotation(kind: .highlight, quote: quote, note: note, color: color, locator: selection.locator,
                                     chapter: selection.chapter.isEmpty ? nil : selection.chapter, createdAt: Self.whole(now))
         try notes.upsert(annotation, in: entry, now: now)
+        didWrite?()
         return annotation
     }
 
@@ -146,13 +145,15 @@ public actor LibraryWriter {
         let place = book.location ?? Locator(fraction: Book.clampedFraction(book.progress))
         let annotation = Annotation(kind: .note, note: text, locator: place, createdAt: Self.whole(now))
         try notes.upsert(annotation, in: entry, now: now)
+        didWrite?()
         return annotation
     }
 
     /// nil when the annotation is no longer in the file (removed on another device).
     @discardableResult
     public func change(_ id: String, in entry: BookEntry, _ change: AnnotationChange, now: Date = Date()) throws -> Annotation? {
-        try notes.update(id: id, in: entry, now: now) { change.apply(to: &$0) }
+        defer { didWrite?() }
+        return try notes.update(id: id, in: entry, now: now) { change.apply(to: &$0) }
     }
 
     /// Removes the annotation and returns it as it was in the file, for `restore`.
@@ -160,6 +161,7 @@ public actor LibraryWriter {
     public func remove(_ id: String, from entry: BookEntry) throws -> Annotation? {
         guard let found = try notes.load(entry).first(where: { $0.id == id }) else { return nil }
         try notes.remove(id: id, from: entry)
+        didWrite?()
         return found
     }
 
@@ -167,6 +169,7 @@ public actor LibraryWriter {
     /// another editor is not part of the annotation and is not restored.
     public func restore(_ annotation: Annotation, in entry: BookEntry, now: Date = Date()) throws {
         try notes.upsert(annotation, in: entry, now: now)
+        didWrite?()
     }
 
     private static func collapse(_ text: String) -> String {

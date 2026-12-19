@@ -1,6 +1,6 @@
 import CoreaderKit
 import SwiftUI
-import UniformTypeIdentifiers
+import SafariServices
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -25,68 +25,85 @@ struct RootView: View {
         .fullScreenCover(item: $app.session) { session in
             ReaderScreen(model: session)
         }
+        .sheet(item: $app.webPage) { SafariView(url: $0.url).ignoresSafeArea() }
+        .alert("Link", isPresented: Binding(get: { app.linkNotice != nil }, set: { if !$0 { app.linkNotice = nil } })) {
+            Button("OK") { app.linkNotice = nil }
+        } message: {
+            Text(app.linkNotice ?? "")
+        }
     }
 }
 
-/// Shown in place of the library and notebook until a Coreader folder is chosen.
-struct FolderPrompt: View {
+/// Shown in place of the library and notebook until the first sync from Mastisk worked.
+struct ConnectPrompt: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @State private var typed = ""
+    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "folder.badge.questionmark")
+            Image(systemName: "network")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(palette.tertiary)
                 .accessibilityHidden(true)
-            Text(title)
+            Text("Connect to your Mastisk")
                 .font(Typo.display(22))
                 .foregroundStyle(palette.ink)
-            Text(message)
+            Text("Coreader keeps your books and notes on your Mastisk. Enter its address, such as my-mac.example.ts.net:8443. Tailscale must be on for this phone.")
                 .font(Typo.ui(15))
                 .foregroundStyle(palette.secondary)
                 .multilineTextAlignment(.center)
-            ChooseFolderButton()
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(palette.page)
-    }
-
-    private var title: String {
-        if case .notReachable = app.libraryState { return "Folder not available" }
-        return "Choose your Coreader folder"
-    }
-
-    private var message: String {
-        if case .notReachable(let why) = app.libraryState { return why }
-        return "Coreader keeps your books and notes as plain files in iCloud Drive. Pick the Coreader folder your Mac uses."
-    }
-}
-
-/// The folder picker. The picked folder arrives security-scoped; `AppModel` keeps it.
-struct ChooseFolderButton: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.palette) private var palette
-    @State private var isPicking = false
-
-    var body: some View {
-        // With a pinned (debug) library there is no folder to choose.
-        if !app.libraryIsPinned { picker }
-    }
-
-    private var picker: some View {
-        VStack(spacing: 8) {
-            Button("Choose Folder…") { isPicking = true }
-                .accessibilityIdentifier("choose-folder")
-                .buttonStyle(.borderedProminent)
-            if let error = app.folderError {
-                Text(error)
+            TextField("Address", text: $typed, prompt: Text("my-mac.example.ts.net:8443").foregroundStyle(palette.secondary))
+                .accessibilityIdentifier("connect-address")
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit { connect() }
+                .padding(10)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+            if let text = problem ?? app.libraryProblem {
+                Text(text)
                     .font(Typo.ui(13))
                     .foregroundStyle(palette.danger)
                     .multilineTextAlignment(.center)
             }
+            Button(action: connect) {
+                HStack(spacing: 8) {
+                    if app.isConnecting { ProgressView() }
+                    Text("Connect")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(app.isConnecting || typed.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityIdentifier("connect-button")
         }
-        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { app.folderPicked($0.map { [$0] }) }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.page)
+        .onAppear {
+            // The built-in address, if any, is offered; the person only has to press Connect.
+            if typed.isEmpty { typed = app.manualAddress.isEmpty ? (app.hubAddress.address?.url.absoluteString ?? "") : app.manualAddress }
+        }
     }
+
+    private func connect() {
+        problem = nil
+        Task { problem = await app.connect(typed) }
+    }
+}
+
+/// A web page from a link, in the system's in-app browser.
+struct WebPage: Identifiable, Equatable {
+    let url: URL
+    var id: URL { url }
+}
+
+struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

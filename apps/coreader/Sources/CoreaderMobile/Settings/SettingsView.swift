@@ -13,25 +13,11 @@ struct SettingsView: View {
             Form {
                 librarySection
                 mastiskSection
-                Section {
-                    Button {
-                        Task { await app.sync() }
-                    } label: {
-                        HStack {
-                            Text("Sync now")
-                            Spacer()
-                            if app.isSyncing { ProgressView() }
-                        }
-                    }
-                    .disabled(app.isSyncing)
-                    .accessibilityIdentifier("settings-sync")
-                } footer: {
-                    Text(syncFooter)
-                }
             }
             .pageBackground(palette)
             .navigationTitle("Settings")
             .onAppear { typedAddress = app.manualAddress }
+            .task { await app.refreshPending() }
         }
     }
 
@@ -39,24 +25,36 @@ struct SettingsView: View {
 
     private var librarySection: some View {
         Section {
-            switch app.libraryState {
-            case .ready(let root):
-                LabeledContent("Folder", value: root.lastPathComponent)
-                Text(root.path)
-                    .font(.footnote)
-                    .foregroundStyle(palette.tertiary)
-                    .textSelection(.enabled)
-                LabeledContent("Books", value: "\(app.books.count)")
-            case .notChosen:
-                Text("No folder chosen yet.").foregroundStyle(palette.secondary)
-            case .notReachable(let why):
-                Text(why).foregroundStyle(palette.danger)
+            LabeledContent("Server", value: app.hubAddress.address?.url.absoluteString ?? "Not set")
+            LabeledContent("Books", value: "\(app.books.count)")
+            LabeledContent("Last sync", value: app.lastLibrarySync.map { HubAge.text(since: $0, now: Date()) } ?? "Never")
+                .accessibilityIdentifier("settings-last-sync")
+            if app.pendingChanges > 0 {
+                Label(app.pendingChanges == 1 ? "1 change waiting" : "\(app.pendingChanges) changes waiting", systemImage: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(palette.secondary)
+                    .accessibilityIdentifier("settings-pending")
             }
-            ChooseFolderButton()
+            if app.libraryOffline {
+                Text("Mastisk cannot be reached. Everything downloaded still opens; your changes are sent when it can.")
+                    .font(.footnote).foregroundStyle(palette.secondary)
+            } else if let problem = app.libraryProblem {
+                Text(problem).font(.footnote).foregroundStyle(palette.danger)
+            }
+            Button {
+                Task { await app.sync() }
+            } label: {
+                HStack {
+                    Text("Sync now")
+                    Spacer()
+                    if app.isSyncing { ProgressView() }
+                }
+            }
+            .disabled(app.isSyncing)
+            .accessibilityIdentifier("settings-sync")
         } header: {
             Text("Library")
         } footer: {
-            Text("The Coreader folder in iCloud Drive, shared with your Mac. Books and notes are plain files in it; there is no other copy.")
+            Text("Your books and notes live on your Mastisk. This phone keeps a copy so it works offline, and sends changes when it can.")
         }
     }
 
@@ -66,7 +64,7 @@ struct SettingsView: View {
         Section {
             if let address = app.hubAddress.address {
                 LabeledContent("Address", value: address.url.absoluteString)
-                LabeledContent("From", value: address.source == .hubFile ? "hub.json from your Mac" : "typed below")
+                LabeledContent("From", value: address.source == .manual ? "typed below" : "built into this app")
             } else {
                 Text("No address yet.").foregroundStyle(palette.secondary)
             }
@@ -104,7 +102,7 @@ struct SettingsView: View {
         } header: {
             Text("Mastisk")
         } footer: {
-            Text("Mastisk is reached over your private tailnet, so Tailscale must be on for this phone. Your Mac writes the address into the library (hub.json); type one only if it has not. Only https:// addresses work.")
+            Text("Mastisk is reached over your private tailnet, so Tailscale must be on for this phone. Only https:// addresses work.")
         }
     }
 
@@ -117,10 +115,5 @@ struct SettingsView: View {
         isTesting = true
         defer { isTesting = false }
         connection = await app.testConnection(typed: typedAddress)
-    }
-
-    private var syncFooter: String {
-        guard let last = app.lastSync else { return "Not synced yet in this run of the app." }
-        return "Last synced \(HubAge.text(since: last, now: Date()))."
     }
 }

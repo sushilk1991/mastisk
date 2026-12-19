@@ -3,10 +3,10 @@ import Foundation
 /// The Mastisk address the phone uses, and where it came from.
 public struct HubAddress: Sendable, Equatable {
     public enum Source: Sendable, Equatable {
-        /// `hub.json` in the library, written by the Mac.
-        case hubFile
-        /// Typed in Settings.
+        /// Typed in onboarding or Settings.
         case manual
+        /// Filled in when the app was built (`CoreaderMastiskURL` in Info.plist).
+        case buildDefault
     }
     public var url: URL
     public var source: Source
@@ -48,21 +48,20 @@ public enum ManualAddressError: Error, Equatable, LocalizedError {
 }
 
 public enum HubAddressing {
-    /// `hub.json` first, then the typed address, then nothing. The file wins because the
-    /// Mac keeps it current when Mastisk moves; a typed address is for a library without one.
-    public static func resolve(libraryRoot: URL?, manualEntry: String?) -> HubAddressResolution {
+    /// The typed address first, then the one built into the app, then nothing. A typed
+    /// address that does not parse is passed over with a note, so a typo shows why the
+    /// built-in one (or none) is in use.
+    public static func resolve(manualEntry: String?, buildDefault: String?) -> HubAddressResolution {
         var note: String?
-        if let root = libraryRoot, let link = HubLink.read(fromLibrary: root) {
-            if link.mastiskURL.scheme?.lowercased() == "https" {
-                return HubAddressResolution(address: HubAddress(url: link.mastiskURL, source: .hubFile), note: nil)
-            }
-            note = "hub.json holds an http:// address. This app connects over https only."
-        }
         if let text = manualEntry?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             switch parseManual(text) {
-            case .success(let url): return HubAddressResolution(address: HubAddress(url: url, source: .manual), note: note)
-            case .failure(let error): note = note ?? error.localizedDescription
+            case .success(let url): return HubAddressResolution(address: HubAddress(url: url, source: .manual), note: nil)
+            case .failure(let error): note = error.localizedDescription
             }
+        }
+        if let text = buildDefault?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+           case .success(let url) = parseManual(text) {
+            return HubAddressResolution(address: HubAddress(url: url, source: .buildDefault), note: note)
         }
         return HubAddressResolution(address: nil, note: note)
     }
