@@ -233,6 +233,13 @@ private struct ReaderAppearance: View {
                     .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                 }
                 if !model.isPDF {
+                    Section("Layout") {
+                        Picker("Layout", selection: $model.prefs.flow) {
+                            ForEach(ReaderPrefs.Flow.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("reader-flow")
+                    }
                     Section("Text") {
                         Picker("Font", selection: $model.prefs.face) {
                             ForEach(ReaderPrefs.Face.allCases) { Text($0.title).tag($0) }
@@ -258,13 +265,6 @@ private struct ReaderAppearance: View {
                             Image(systemName: "rectangle.portrait").accessibilityHidden(true)
                         }
                         Toggle("Justify text", isOn: $model.prefs.justify)
-                    }
-                    Section("Layout") {
-                        Picker("Layout", selection: $model.prefs.flow) {
-                            ForEach(ReaderPrefs.Flow.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("reader-flow")
                     }
                 } else {
                     Section {

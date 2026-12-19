@@ -528,6 +528,69 @@ final class CoreaderMobileUITests: XCTestCase {
         shot("ipad-pdf-portrait")
     }
 
+    func testEPUBContentsJumpAndReadingSettings() throws {
+        let title = try requireTitle("UITEST_EPUB_TITLE")
+        try launch()
+        openBook(titled: title)
+        let percent = element("reader-percent")
+        let start = percent.label
+        openReaderMenu()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(element("toc-row").firstMatch.waitForExistence(timeout: 5), "the contents sheet lists no chapters")
+        shot("epub-contents")
+        let rows = all("toc-row")
+        rows.element(boundBy: min(rows.count - 1, 6)).tap()
+        poll(10, "jumping to a chapter did not move the reading position (still \(start))") { percent.label != start }
+
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        app.buttons["Sepia theme"].tap()
+        app.buttons["Scroll"].tap()
+        shot("epub-settings-sepia-scroll")
+        app.buttons["Done"].tap()
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("epub-sepia-scrolled")
+        XCTAssertTrue(element("reader-surface").exists)
+        // Back to the defaults, so the saved preference does not leak into other runs.
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        app.buttons["Automatic theme"].tap()
+        app.buttons["Pages"].tap()
+        app.buttons["Done"].tap()
+    }
+
+    func testPDFDarkRenderingAndTextReflow() throws {
+        let title = try requireTitle("UITEST_PDF_TITLE")
+        try launch()
+        openBook(titled: title)
+        poll(10, "the PDF did not report its first page") { element("reader-position").label.contains("Page 1 of") }
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        app.buttons["Night theme"].tap()
+        shot("pdf-appearance-night")
+        app.buttons["Done"].tap()
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("pdf-night")
+        openReaderMenu()
+        app.buttons["Reflow as Text"].tap()
+        XCTAssertTrue(element("pdf-text").waitForExistence(timeout: 10), "text mode did not open")
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("pdf-text-mode-night")
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        app.buttons["Paper theme"].tap()
+        app.buttons["Done"].tap()
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 1)
+        shot("pdf-text-mode-paper")
+        openReaderMenu()
+        app.buttons["Show Pages"].tap()
+        XCTAssertTrue(element("reader-surface").waitForExistence(timeout: 5))
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        app.buttons["Automatic theme"].tap()
+        app.buttons["Done"].tap()
+    }
+
     func testPDFTurnsPages() throws {
         let title = try requireTitle("UITEST_PDF_TITLE")
         try launch()
