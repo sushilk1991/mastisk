@@ -422,6 +422,8 @@ final class ReaderModel: Identifiable {
         }
     }
 
+    func beginNote() { sheet = .newNote }
+
     func addNote(_ text: String) async {
         guard let text = CaptureText.cleaned(text) else { return }
         do {

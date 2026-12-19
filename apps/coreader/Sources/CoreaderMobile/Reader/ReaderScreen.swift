@@ -6,7 +6,6 @@ struct ReaderScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showsMenu = false
 
     var body: some View {
         let palette = model.palette
@@ -36,12 +35,6 @@ struct ReaderScreen: View {
         .onChange(of: scheme) { _, new in model.scheme = new }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await model.persist() } }
-        }
-        .confirmationDialog("Reader", isPresented: $showsMenu, titleVisibility: .hidden) {
-            if !model.toc.isEmpty { Button("Contents") { model.sheet = .contents } }
-            Button("Notes and highlights") { model.sheet = .notes }
-            Button("Add a note here") { model.sheet = .newNote }
-            if !model.isPDF { Button("Appearance") { model.sheet = .appearance } }
         }
         .sheet(item: $model.sheet) { sheet in
             ReaderSheetView(model: model, sheet: sheet)
@@ -124,9 +117,16 @@ struct ReaderScreen: View {
                 .lines(1)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            // A plain button that opens a dialog: a Menu left an unnamed inner button of its own
-            // on iOS 27, so this is exactly one named element.
-            Button { showsMenu = true } label: {
+            Menu {
+                if !model.toc.isEmpty {
+                    Button { model.sheet = .contents } label: { Label("Contents", systemImage: "list.bullet") }
+                }
+                Button { model.sheet = .notes } label: { Label("Notes", systemImage: "highlighter") }
+                Button { model.beginNote() } label: { Label("Add Note", systemImage: "square.and.pencil") }
+                if !model.isPDF {
+                    Button { model.sheet = .appearance } label: { Label("Appearance", systemImage: "textformat.size") }
+                }
+            } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).tapTarget()
             }
             .accessibilityLabel("Reader menu")
