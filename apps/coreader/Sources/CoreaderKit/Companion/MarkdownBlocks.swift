@@ -55,9 +55,14 @@ public enum MarkdownBlocks {
         return blocks
     }
 
-    /// `[[Page|label]]` and `[[Page]]` (wiki links) become their visible text; the rest of the
-    /// inline Markdown is left for `AttributedString(markdown:)`.
+    /// `[[Page|label]]` and `[[Page]]` (wiki links) become their visible text, and bare
+    /// `coreader://` and http(s) addresses become links; the rest of the inline Markdown is
+    /// left for `AttributedString(markdown:)`.
     public static func inline(_ text: String) -> String {
+        autolinked(unwikied(text))
+    }
+
+    private static func unwikied(_ text: String) -> String {
         var result = ""
         var rest = Substring(text)
         while let open = rest.range(of: "[[") {
@@ -72,6 +77,57 @@ public enum MarkdownBlocks {
             rest = after[close.upperBound...]
         }
         return result + rest
+    }
+
+    private static let bareURL = try! NSRegularExpression(pattern: #"(?:coreader|https?)://[^\s<>"\[\]]+"#, options: [.caseInsensitive])
+    private static let markdownLink = try! NSRegularExpression(pattern: #"\[[^\]]*\]\([^)]*\)"#)
+
+    /// A model answer often prints an address as plain text, and Markdown only links what is
+    /// written as a link. Leaves alone what already is one (`[x](url)`, `<url>`), and code.
+    static func autolinked(_ text: String) -> String {
+        let parts = text.split(separator: "`", omittingEmptySubsequences: false)
+        return parts.enumerated().map { index, part in
+            // Odd parts sit between two backticks; an unclosed last one is not code.
+            index % 2 == 1 && index < parts.count - 1 ? String(part) : linkURLs(in: String(part))
+        }.joined(separator: "`")
+    }
+
+    private static func linkURLs(in text: String) -> String {
+        let ns = text as NSString
+        let whole = NSRange(location: 0, length: ns.length)
+        let existing = markdownLink.matches(in: text, range: whole).map(\.range)
+        var result = "", cursor = 0
+        for match in bareURL.matches(in: text, range: whole) {
+            let range = match.range
+            if range.location > 0, ["<", "["].contains(ns.substring(with: NSRange(location: range.location - 1, length: 1))) { continue }
+            if existing.contains(where: { NSIntersectionRange($0, range).length > 0 }) { continue }
+            var url = ns.substring(with: range)
+            // Sentence punctuation and emphasis marks after an address are not part of it,
+            // nor is a closing bracket it never opened.
+            while let last = url.last {
+                let unbalanced = last == ")" && url.filter { $0 == "(" }.count < url.filter { $0 == ")" }.count
+                guard ".,;:!?'*_~".contains(last) || unbalanced else { break }
+                url.removeLast()
+            }
+            guard let scheme = url.range(of: "://"), scheme.upperBound < url.endIndex else { continue }
+            result += ns.substring(with: NSRange(location: cursor, length: range.location - cursor))
+            result += "[\(label(for: url))](\(destination(url)))"
+            cursor = range.location + (url as NSString).length
+        }
+        return result + ns.substring(from: cursor)
+    }
+
+    private static func label(for url: String) -> String {
+        // A deep link is long and means nothing to read; say what it does.
+        if url.lowercased().hasPrefix("coreader:") { return "Open in Coreader" }
+        return url.reduce(into: "") { out, c in
+            if "\\*_[]`~".contains(c) { out.append("\\") }
+            out.append(c)
+        }
+    }
+
+    private static func destination(_ url: String) -> String {
+        url.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
     }
 
     private static func headingParts(_ line: String) -> (level: Int, text: String)? {
