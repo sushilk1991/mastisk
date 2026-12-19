@@ -110,6 +110,13 @@ class Reader {
     // list would hold every chapter visited in memory until the book closes.
     #liveDocs() { return (this.view?.renderer?.getContents?.() ?? []).map(c => c.doc).filter(Boolean) }
     #selectionTimer = null
+    // While text is selected a touch drag moves a selection handle: it must not scroll
+    // the page (foliate's paginator turns the page from touchmove). Handles can sit in the
+    // margin outside the section frames, so this is also heard on the top-level window.
+    #holdPage = e => {
+        if (this.#liveDocs().some(d => { const sel = d.getSelection(); return sel && !sel.isCollapsed })) e.stopPropagation()
+    }
+    constructor() { window.addEventListener('touchmove', this.#holdPage, { capture: true, passive: false }) }
 
     async open(url, options = {}) {
         try {
@@ -199,12 +206,7 @@ class Reader {
             clearTimeout(this.#selectionTimer)
             this.#selectionTimer = setTimeout(() => this.#reportSelection(doc, index), 120)
         })
-        // While text is selected a touch drag moves a selection handle: it must not scroll
-        // the page (foliate's paginator turns the page from touchmove).
-        doc.defaultView.addEventListener('touchmove', e => {
-            const sel = doc.getSelection()
-            if (sel && !sel.isCollapsed) e.stopPropagation()
-        }, { capture: true, passive: false })
+        doc.defaultView.addEventListener('touchmove', this.#holdPage, { capture: true, passive: false })
         doc.addEventListener('contextmenu', e => {
             e.preventDefault()
             const img = e.target.closest?.('img, image, svg')
