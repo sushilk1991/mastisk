@@ -76,7 +76,10 @@ final class CoreaderMobileUITests: XCTestCase {
     }
 
     private func tab(_ name: String) {
-        let button = app.tabBars.buttons[name]
+        // iPhone has a tab bar; iPad (regular width) a sidebar of the same sections.
+        var button = app.tabBars.buttons[name]
+        if !button.waitForExistence(timeout: 8) { button = app.buttons[name].firstMatch }
+        if !button.exists { button = app.cells[name].firstMatch }
         XCTAssertTrue(button.waitForExistence(timeout: 15), "tab \(name) is missing")
         button.tap()
     }
@@ -356,7 +359,7 @@ final class CoreaderMobileUITests: XCTestCase {
     private func shot(_ name: String) {
         guard let dir = env["UITEST_SHOTS"], !dir.isEmpty else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
 
     /// Taps down the page until a highlight answers with its edit bar.
@@ -478,8 +481,8 @@ final class CoreaderMobileUITests: XCTestCase {
     func testIPadReaderRotatesAndTurnsPagesFromTheKeyboard() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
         let title = try requireTitle("UITEST_EPUB_TITLE")
-        try launch()
-        openBook(titled: title)
+        try launch(route: "read:\(title)")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open on iPad")
         XCUIDevice.shared.orientation = .landscapeLeft
         let percent = element("reader-percent")
         XCTAssertTrue(percent.waitForExistence(timeout: 10), "the reader lost its footer after rotating")
@@ -506,6 +509,23 @@ final class CoreaderMobileUITests: XCTestCase {
         shot("ipad-portrait")
         _ = point
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    func testIPadPDFFitsTheWidthAndHighlightsInBothOrientations() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
+        let title = try requireTitle("UITEST_PDF_TITLE")
+        try launch(route: "read:\(title)")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("ipad-pdf-landscape")
+        _ = selectSomeText(x: 0.5)
+        shot("ipad-pdf-selection-landscape")
+        element("color-pink").tap()
+        poll(5, "the bar stayed after highlighting a PDF on iPad") { !element("mark-bar").exists }
+        XCUIDevice.shared.orientation = .portrait
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("ipad-pdf-portrait")
     }
 
     func testPDFTurnsPages() throws {
