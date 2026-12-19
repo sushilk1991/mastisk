@@ -36,6 +36,7 @@ struct CoreaderApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Add Books…") { app.importer.chooseFiles() }.keyboardShortcut("o", modifiers: .command)
                 Button("Add from Link…") { app.overlay = .addLink }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Import from Apple Books…") { app.overlay = .appleBooks }
             }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { app.updater.check(byRequest: true) }
@@ -151,6 +152,7 @@ struct RootView: View {
                 case .graph: GraphView()
                 case .settings: SettingsView()
                 case .addLink: AddLinkView()
+                case .appleBooks: AppleBooksSheet()
                 }
             }
             .environment(app)

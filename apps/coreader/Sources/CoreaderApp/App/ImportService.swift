@@ -50,22 +50,34 @@ final class ImportService {
     func importFile(_ url: URL, metadata: ImportMetadata) async -> BookEntry? {
         let library = app.library
         do {
-            let known = Set(app.books.map(\.id))
-            let entry = try await offMain { try library.importFile(at: url, metadata: metadata) }
-            // The library folder was switched while this import ran: the book belongs to
-            // the old folder and must not appear on the new shelf.
-            guard app.library.root == library.root else { return nil }
-            app.replace(entry)
-            if known.contains(entry.id) {
-                app.show("“\(entry.book.title)” is already in your library.")
-                return entry
-            }
-            Task { await enrich(entry, sourceName: url.deletingPathExtension().lastPathComponent) }
-            return entry
+            let result = try await offMain { try library.importFileReportingDuplicate(at: url, metadata: metadata) }
+            guard adopt(result, from: library) else { return nil }
+            if result.isDuplicate { app.show("“\(result.entry.book.title)” is already in your library.") }
+            else { Task { await enrich(result.entry, sourceName: url.deletingPathExtension().lastPathComponent) } }
+            return result.entry
         } catch {
             app.show("Could not add \(url.lastPathComponent): \(error.localizedDescription)", isError: true)
             return nil
         }
+    }
+
+    /// Copies one Apple Books book into the library. The caller shows the outcome, per book.
+    func importFromAppleBooks(_ book: AppleBooksEntry) async throws -> LibraryStore.ImportResult {
+        let library = app.library
+        let result = try await AppleBooksImporter(library: library).importBook(book)
+        if adopt(result, from: library), !result.isDuplicate {
+            // The catalog's title and authors win over whatever the file calls itself.
+            Task { await enrich(result.entry, sourceName: book.sourceURL) }
+        }
+        return result
+    }
+
+    /// Puts a finished import on the shelf. False when the library folder was switched
+    /// while it ran: the book belongs to the old folder and must not appear on the new shelf.
+    private func adopt(_ result: LibraryStore.ImportResult, from library: LibraryStore) -> Bool {
+        guard app.library.root == library.root else { return false }
+        app.replace(result.entry)
+        return true
     }
 
     /// Accepts an arXiv link or id, a DOI, or any web page URL.

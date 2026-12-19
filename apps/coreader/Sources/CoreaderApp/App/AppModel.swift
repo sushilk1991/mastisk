@@ -15,7 +15,7 @@ enum Route: Equatable {
 }
 
 enum ShelfOverlay: String, Identifiable {
-    case review, graph, settings, addLink
+    case review, graph, settings, addLink, appleBooks
     var id: String { rawValue }
 }
 

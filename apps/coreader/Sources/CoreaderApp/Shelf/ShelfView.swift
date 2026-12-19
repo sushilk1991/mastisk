@@ -156,6 +156,7 @@ struct ShelfView: View {
                 Menu {
                     Button("Add Files…") { app.importer.chooseFiles() }
                     Button("Add from Link…") { app.overlay = .addLink }
+                    Button("Import from Apple Books…") { app.overlay = .appleBooks }
                 } label: {
                     Label("Add", systemImage: "plus")
                         .font(Typo.ui(13, weight: .medium))
