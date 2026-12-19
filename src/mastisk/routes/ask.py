@@ -757,7 +757,7 @@ def _coreader_content(conn: sqlite3.Connection, book_id: object, notes: str, ter
     cut = relevant_notes(notes, terms, 3_500)
     row = conn.execute("SELECT path FROM coreader_books WHERE id = ?", (book_id,)).fetchone()
     folder = coreader_folder(row["path"]) if row else None
-    passages = booktext.context_for_ask(folder, cut, terms, 4_500) if folder else ""
+    passages = booktext.context_for_ask(folder, cut, terms, 4_500, coreader_deep_link(book_id)) if folder else ""
     return f"{cut}\n\n## Text of the book around these notes\n\n{passages}" if passages else cut
 
 

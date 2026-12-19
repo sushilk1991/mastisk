@@ -162,15 +162,9 @@ final class ReaderModel: Identifiable {
             // Reading goes on; the notes panel says why it is empty.
             message = error.localizedDescription
         }
-        // A look-up leaves the book as it was: `lastOpenedAt` is what decides whose position wins.
-        if !isLookUp {
-            do {
-                entry = try await writer.updateBook(entry) { $0.markingOpened(now: Date()) }
-                onBookChanged(entry)
-            } catch {
-                message = error.localizedDescription
-            }
-        }
+        // Opening writes nothing: `lastOpenedAt` decides whose position wins, so only a page
+        // the person turns to (persist) may stamp it. Stamping at open let a phone that had
+        // not synced yet push its older page over the one another device just saved.
         diskLocation = entry.book.location
         openDocument()
     }

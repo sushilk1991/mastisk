@@ -273,7 +273,7 @@ func serverAnnotations(_ server: FakeLibraryServer, _ path: String) -> [Annotati
         b.link.offline = true
         let early = date("2026-12-15T10:00:00Z")
         try await a.writer.recordPosition(Locator(cfi: "epubcfi(/6/20)", fraction: 0.5), in: a.entry("Dune"), now: early)
-        try await b.writer.updateBook(b.entry("Dune")) { $0.settingStatus(.read, now: early.addingTimeInterval(600)).markingOpened(now: early.addingTimeInterval(600)) }
+        try await b.writer.updateBook(b.entry("Dune")) { var book = $0.settingStatus(.read, now: early.addingTimeInterval(600)); book.lastOpenedAt = early.addingTimeInterval(600); return book }
         let mineA = try a.entry("Dune").book, mineB = try b.entry("Dune").book
         a.link.offline = false
         b.link.offline = false

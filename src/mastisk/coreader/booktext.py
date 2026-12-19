@@ -113,6 +113,9 @@ def _norm(text: str) -> str:
     return _WS.sub(" ", text).casefold().strip()
 
 
+_PAGE_LABEL = re.compile(r"^\[(p\. (\d+))\]")
+
+
 def passage_around(found: list[Section], quote: str, width: int = 900) -> str | None:
     """The text around a highlighted quote, labelled with its page or chapter. Two thirds of
     the window follow the quote: the answer to a question about a highlight is usually the
@@ -185,7 +188,7 @@ def quotes(notes: str, terms: list[str] | None = None) -> list[str]:
     return [q for q, _ in runs if q]
 
 
-def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int) -> str:
+def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int, book_link: str | None = None) -> str:
     """Book text for Ask: around the highlights that made the cut, then the passage that
     best matches the question, within `limit` characters."""
     found = sections(folder)
@@ -199,6 +202,10 @@ def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int) -> s
         passage = passage_around(found, quote)
         if passage:
             parts.append(passage)
+    if book_link:
+        # A PDF passage's label is its page: make it a link, so an answer that cites the
+        # page it read lands there, not on whichever highlight the source card points to.
+        parts = [_PAGE_LABEL.sub(lambda m: f"[{m[1]}]({book_link}&page={m[2]})", part, count=1) for part in parts]
     out, used = [], 0
     for part in parts:
         if used + len(part) > limit:

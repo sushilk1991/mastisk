@@ -155,3 +155,10 @@ def test_best_passage_ignores_words_every_section_has() -> None:
     found = [(f"{i}", f"Habits habits habits chapter {i}. " * 5) for i in range(5)]
     found.append(("Introduction", "Habits. The nurse asked what year it was: 1998, actually 2002."))
     assert "1998" in (booktext.best_passage(found, ["habits", "nurse"]) or "")
+
+
+def test_pdf_passages_link_to_their_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    found = [("p. 1", "Title page."), ("p. 9", "Table 3: single-head attention is 0.9 BLEU worse.")]
+    monkeypatch.setattr(booktext, "sections", lambda folder: found)
+    context = booktext.context_for_ask(tmp_path, "", ["single-head", "bleu"], 3_000, "coreader://open?book=b1")
+    assert context.startswith("[p. 9](coreader://open?book=b1&page=9) …Table 3")

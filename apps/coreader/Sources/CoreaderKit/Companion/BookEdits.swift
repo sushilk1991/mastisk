@@ -15,14 +15,6 @@ extension Book {
         return book
     }
 
-    /// Opening a book counts as reading it, even before the first page turn.
-    public func markingOpened(now: Date) -> Book {
-        var book = self
-        book.lastOpenedAt = now
-        if book.status == .toRead { book.status = .reading }
-        return book
-    }
-
     /// `finishedAt` keeps the first time the book was finished and is cleared when it is
     /// put back, as on the Mac.
     public func settingStatus(_ status: ReadingStatus, now: Date) -> Book {
