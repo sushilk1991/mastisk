@@ -22,6 +22,15 @@ struct ShelfView: View {
                     Text("Syncing with \(app.mirror?.host ?? "Mastisk")…").font(Typo.ui(13)).foregroundStyle(palette.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if app.books.isEmpty, app.isLoaded, let mirror = app.mirror, mirror.lastSynced == nil, mirror.phase == .offline {
+                // Nothing has ever arrived: not an empty library to fill, a server not reached yet.
+                VStack(spacing: 8) {
+                    Text("Can\u{2019}t reach \(mirror.host).").font(Typo.display(24, weight: .regular)).foregroundStyle(palette.ink)
+                    Text("Your library appears after the first sync.").font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                    Button("Try again") { Task { await mirror.syncNow() } }.padding(.top, 6)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if app.books.isEmpty && app.isLoaded {
                 EmptyShelf(isDropTarget: isDropTarget)
             } else {
@@ -484,7 +493,9 @@ private struct Today: View {
     var body: some View {
         if let lead = current.first {
             HStack(alignment: .top, spacing: 40) {
-                Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 176, grows: true) }
+                // Keyed by book: every cover file is called cover.jpg, so without this the picture of the
+                // book that was shown first stays when the lead changes.
+                Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 176, grows: true).id(lead.id) }
                     .buttonStyle(.plain)
 
                 VStack(alignment: .leading, spacing: 0) {

@@ -132,6 +132,9 @@ final class ReaderModel {
         var forward: Bool
     }
 
+    /// The place book.json holds, as far as this reader knows: what it opened at, what it last
+    /// wrote, or what a sync last moved it to. Only a reader that is somewhere else writes.
+    @ObservationIgnored private var savedLocator: Locator
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var textSections: [BookTextStore.Section] = []
@@ -144,6 +147,7 @@ final class ReaderModel {
         let progress = entry.book.progress.isFinite ? min(max(entry.book.progress, 0), 1) : 0
         fraction = progress
         currentLocator = entry.book.location ?? Locator(fraction: progress)
+        savedLocator = entry.book.location ?? Locator(fraction: progress)
         panel = AppPaths.defaults.string(forKey: "reader.panel").flatMap(ReaderPanel.init(rawValue:))
         chat = ChatModel()
         if entry.book.format == .pdf {
@@ -169,8 +173,9 @@ final class ReaderModel {
            entry.book.progress > 0.05, entry.book.progress < 0.97 {
             showsWelcomeBack = true
         }
+        // Opening writes no position and no `lastOpenedAt`: that date decides which device's
+        // place wins a merge, and a book opened and left alone has no place to claim.
         app.update(entry.id) { book in
-            book.lastOpenedAt = Date()
             if book.status == .toRead { book.status = .reading }
         }
         let notes = app.notes
@@ -486,13 +491,34 @@ final class ReaderModel {
         }
     }
 
+    /// Writes the place only when the person has moved from the saved one. Writing it
+    /// unchanged would stamp the book as just read, so a stale place from before another
+    /// device's reading would win the merge and send that device back.
     private func persistLocation() {
         let locator = currentLocator, fraction = fraction
-        guard !isLoading, loadError == nil else { return }
+        guard !isLoading, loadError == nil, !isSamePlace(locator, savedLocator) else { return }
+        savedLocator = locator
         app.update(entry.id) { book in
             book.location = locator
             book.progress = fraction
+            book.lastOpenedAt = Date()
         }
+    }
+
+    private func isSamePlace(_ a: Locator, _ b: Locator) -> Bool {
+        if let x = a.page, let y = b.page { return x == y }
+        if let x = a.cfi, let y = b.cfi, x == y { return true }
+        return abs(a.fraction - b.fraction) < 0.0005
+    }
+
+    /// A sync brought a place from another device. If the person has not moved since the
+    /// reader opened or last wrote, the page follows it; otherwise their own place stands
+    /// and is written, newer, when it settles.
+    func followSyncedPosition() {
+        guard !isLoading, loadError == nil, let theirs = app.entry(entry.id)?.book.location,
+              !isSamePlace(theirs, savedLocator), isSamePlace(currentLocator, savedLocator) else { return }
+        savedLocator = theirs
+        go(to: theirs)
     }
 
     // MARK: Navigation

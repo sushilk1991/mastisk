@@ -54,6 +54,9 @@ final class HubModel {
     /// for the moment it takes to find it.
     private(set) var hasLooked = false
     private var store: HubStore?
+    /// The Mastisk the library is mirrored from, when the library mode is Mastisk. The hub
+    /// then talks to that address and never looks for another.
+    var fixedServer: URL?
 
     // Content, as last read from the cache
     private(set) var digest: HubSnapshot<HubDigest>?
@@ -148,10 +151,11 @@ final class HubModel {
     /// is kept for the whole run; a different address replaces it only when nothing is
     /// queued in it, so a write waiting for its server is never stranded.
     func connect(libraryRoot: URL) async {
-        let found = await Integrations.locateMastisk()
+        // In the Mastisk library mode the library's server is the hub's server: one address.
+        let found = fixedServer == nil ? await Integrations.locateMastisk() : nil
         let defaults = AppPaths.defaults
         let remembered = defaults.string(forKey: Self.lastBaseKey).flatMap(URL.init(string:))
-        let base = found?.baseURL ?? remembered
+        let base = fixedServer ?? found?.baseURL ?? remembered
         defer { hasLooked = true }
         guard let base else { return }
         if let found { defaults.set(found.baseURL.absoluteString, forKey: Self.lastBaseKey) }

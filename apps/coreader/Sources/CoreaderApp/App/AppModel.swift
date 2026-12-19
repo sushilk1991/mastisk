@@ -110,9 +110,11 @@ final class AppModel {
             guard let self else { return }
             await self.reloadBooks()
             await self.reader?.reloadAnnotations(alreadyAnnounced: self.mergeRemovedIDs)
+            self.reader?.followSyncedPosition()
             self.review.reload(app: self)
         }
         self.mirror = mirror
+        hub.fixedServer = server
         WriteQueue.shared.writer = mirror.writer
         WriteQueue.shared.onWriteFinished = { [weak mirror] in mirror?.syncSoon() }
     }
@@ -202,6 +204,7 @@ final class AppModel {
             await resolveConflicts()
             await reloadBooks()
             await reader?.reloadAnnotations(alreadyAnnounced: mergeRemovedIDs)
+            reader?.followSyncedPosition()
             review.reload(app: self)
         }
         if route == .hub { Task { await hub.refresh(libraryRoot: library.root) } }
@@ -304,6 +307,7 @@ final class AppModel {
         mirror = nil
         WriteQueue.shared.writer = nil
         WriteQueue.shared.onWriteFinished = nil
+        hub.fixedServer = nil
         books = []
         library = candidate
         review.libraryRoot = root

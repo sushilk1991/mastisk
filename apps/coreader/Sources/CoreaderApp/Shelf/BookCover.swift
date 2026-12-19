@@ -118,7 +118,7 @@ struct BookCover: View {
                 .fill(.black.opacity(0.9))
                 .shadow(color: .black.opacity(0.24), radius: width * 0.06, x: 0, y: width * 0.045)
         }
-        .task(id: "\(entry.book.coverFile ?? "")#\(version)") {
+        .task(id: "\(entry.id)/\(entry.book.coverFile ?? "")#\(version)") {
             guard let url = entry.coverURL else { image = nil; return }
             image = await CoverCache.shared.image(for: url, version: version, maxPixel: maxPixel)
         }
