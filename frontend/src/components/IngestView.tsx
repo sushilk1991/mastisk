@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
 import { api } from '../api';
-import type { Feed } from '../types';
+import type {
+  Feed,
+  YoutubeBookmarkRow,
+  YoutubeBookmarkSource,
+  YoutubeBookmarksStatus,
+} from '../types';
 import '../styles/views/IngestView.css';
 
 interface Toast { text: string; tone: 'ok' | 'err' | 'info' }
@@ -35,6 +40,17 @@ export function IngestView() {
   const [feedBusy, setFeedBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
 
+  const [ytStatus, setYtStatus] = useState<YoutubeBookmarksStatus | null>(null);
+  const [ytRows, setYtRows] = useState<YoutubeBookmarkRow[] | null>(null);
+  const [ytSyncBusy, setYtSyncBusy] = useState(false);
+  const [ytQueueBusy, setYtQueueBusy] = useState(false);
+  const [ytConfigOpen, setYtConfigOpen] = useState(false);
+  const [ytPlaylistInput, setYtPlaylistInput] = useState('');
+  const [ytSourceInput, setYtSourceInput] = useState<YoutubeBookmarkSource>('auto');
+  const [ytCapInput, setYtCapInput] = useState('5');
+  const [ytCookiesInput, setYtCookiesInput] = useState('');
+  const [ytErr, setYtErr] = useState<string | null>(null);
+
   const [importText, setImportText] = useState('');
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importBusy, setImportBusy] = useState(false);
@@ -54,7 +70,27 @@ export function IngestView() {
     }
   };
 
-  useEffect(() => { void reload(); }, []);
+  const reloadYoutube = async () => {
+    try {
+      const [st, bm] = await Promise.all([
+        api.youtube.status(),
+        api.youtube.bookmarks({ limit: 30 }),
+      ]);
+      setYtStatus(st);
+      setYtRows(bm.bookmarks);
+      setYtPlaylistInput(st.config.playlist_url);
+      setYtSourceInput(st.config.source);
+      setYtCapInput(String(st.config.max_new_per_sync));
+      setYtCookiesInput(st.config.cookies_file);
+    } catch {
+      // Older daemon without /api/youtube — keep section hidden quietly.
+    }
+  };
+
+  useEffect(() => {
+    void reload();
+    void reloadYoutube();
+  }, []);
 
   useEffect(() => {
     if (!docJobId || docStatus === 'done' || docStatus === 'failed') return;
@@ -117,6 +153,83 @@ export function IngestView() {
     await api.fetchFeedNow(u);
     flash({ text: 'fetching now — watch the ticker', tone: 'ok' });
     setTimeout(() => reload(), 4000);
+  };
+
+  const onYoutubeSync = async () => {
+    setYtSyncBusy(true);
+    setYtErr(null);
+    try {
+      const res = await api.youtube.sync();
+      await reloadYoutube();
+      flash({
+        text: `synced via ${res.backend}: ${res.total_seen} seen, ${res.queued} queued`,
+        tone: 'ok',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setYtErr(msg);
+      await reloadYoutube();
+    } finally {
+      setYtSyncBusy(false);
+    }
+  };
+
+  const onYoutubeQueueNext = async (videoIds?: string[]) => {
+    setYtQueueBusy(true);
+    setYtErr(null);
+    try {
+      const res = await api.youtube.queue(videoIds ? { video_ids: videoIds } : undefined);
+      await reloadYoutube();
+      flash({
+        text: res.queued > 0
+          ? `queued ${res.queued} video${res.queued === 1 ? '' : 's'} for Listener`
+          : 'nothing new to queue',
+        tone: res.queued > 0 ? 'ok' : 'info',
+      });
+    } catch (err) {
+      setYtErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setYtQueueBusy(false);
+    }
+  };
+
+  const onYoutubeSkip = async (videoId: string, skipped: boolean) => {
+    try {
+      await api.youtube.skip(videoId, skipped);
+      await reloadYoutube();
+    } catch (err) {
+      flash({ text: String(err), tone: 'err' });
+    }
+  };
+
+  const onYoutubeToggleAuto = async () => {
+    if (!ytStatus) return;
+    try {
+      const next = !ytStatus.config.enabled;
+      const res = await api.youtube.updateConfig({ enabled: next });
+      setYtStatus(res.status);
+      flash({ text: next ? 'Watch Later auto-sync enabled' : 'Watch Later auto-sync paused', tone: 'ok' });
+    } catch (err) {
+      flash({ text: String(err), tone: 'err' });
+    }
+  };
+
+  const onYoutubeSaveConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const cap = Number.parseInt(ytCapInput, 10);
+      const res = await api.youtube.updateConfig({
+        playlist_url: ytPlaylistInput.trim() || 'https://www.youtube.com/playlist?list=WL',
+        source: ytSourceInput,
+        max_new_per_sync: Number.isFinite(cap) ? Math.max(0, Math.min(cap, 100)) : 5,
+        cookies_file: ytCookiesInput.trim(),
+      });
+      setYtStatus(res.status);
+      setYtConfigOpen(false);
+      flash({ text: 'YouTube sync settings saved', tone: 'ok' });
+    } catch (err) {
+      setYtErr(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const onImport = async (e: FormEvent) => {
@@ -306,6 +419,143 @@ export function IngestView() {
         )}
       </section>
 
+      {ytStatus && (
+        <section className="import-section yt-bookmarks-section" aria-label="YouTube Watch Later">
+          <div className="import-section-head">
+            <div>
+              <div className="view-h">
+                YouTube Watch Later · {ytStatus.counts.indexed} indexed / {ytStatus.counts.total} tracked
+              </div>
+              <h2>Pull saved videos into your wiki.</h2>
+            </div>
+            <span>
+              Reads Watch Later via Ardia (with yt-dlp fallback) and sends up to{' '}
+              {ytStatus.config.max_new_per_sync} new videos per sync through Listener → Compiler.
+            </span>
+          </div>
+
+          <div className="yt-toolbar">
+            <button
+              type="button"
+              className="import-primary"
+              disabled={ytSyncBusy}
+              onClick={() => void onYoutubeSync()}
+            >
+              {ytSyncBusy ? 'Syncing…' : 'Sync Watch Later'}
+            </button>
+            {ytStatus.counts.discovered > 0 && (
+              <button
+                type="button"
+                className="import-secondary"
+                disabled={ytQueueBusy}
+                onClick={() => void onYoutubeQueueNext()}
+              >
+                {ytQueueBusy
+                  ? 'Queuing…'
+                  : `Queue next ${Math.min(ytStatus.config.max_new_per_sync || 5, ytStatus.counts.discovered)}`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="import-secondary"
+              onClick={() => void onYoutubeToggleAuto()}
+            >
+              {ytStatus.config.enabled
+                ? `Auto-sync: on (${ytStatus.config.sync_interval_minutes}m)`
+                : 'Auto-sync: off'}
+            </button>
+            <button
+              type="button"
+              className="import-secondary"
+              onClick={() => setYtConfigOpen((open) => !open)}
+            >
+              {ytConfigOpen ? 'Hide options' : 'Options'}
+            </button>
+            <span className="yt-meta">
+              {ytStatus.last_synced_at
+                ? `last sync ${timeAgo(ytStatus.last_synced_at)} via ${ytStatus.last_backend ?? 'auto'}`
+                : 'never synced'}
+              {' · '}
+              {ytStatus.ardia_available ? 'Ardia ready' : 'Ardia not found'}
+            </span>
+          </div>
+
+          {ytConfigOpen && (
+            <form onSubmit={onYoutubeSaveConfig} className="yt-config-form">
+              <label>
+                <span>Playlist URL</span>
+                <input
+                  type="url"
+                  className="listen-input"
+                  value={ytPlaylistInput}
+                  onChange={(e) => setYtPlaylistInput(e.target.value)}
+                  placeholder="https://www.youtube.com/playlist?list=WL"
+                />
+              </label>
+              <label>
+                <span>Source</span>
+                <select
+                  className="listen-input"
+                  value={ytSourceInput}
+                  onChange={(e) => setYtSourceInput(e.target.value as YoutubeBookmarkSource)}
+                >
+                  <option value="auto">Auto (Ardia → yt-dlp)</option>
+                  <option value="ardia">Ardia browser session</option>
+                  <option value="ytdlp">yt-dlp only</option>
+                </select>
+              </label>
+              <label>
+                <span>New videos per sync</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="listen-input"
+                  value={ytCapInput}
+                  onChange={(e) => setYtCapInput(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Optional cookies.txt (yt-dlp fallback)</span>
+                <input
+                  type="text"
+                  className="listen-input"
+                  value={ytCookiesInput}
+                  onChange={(e) => setYtCookiesInput(e.target.value)}
+                  placeholder="~/.config/yt-dlp/cookies.txt"
+                />
+              </label>
+              <div className="yt-config-actions">
+                <button type="submit" className="import-secondary">Save options</button>
+              </div>
+            </form>
+          )}
+
+          {(ytErr || ytStatus.last_error) && (
+            <div className="listen-err">{ytErr || ytStatus.last_error}</div>
+          )}
+
+          {ytRows && ytRows.length === 0 && (
+            <div className="import-empty">
+              No Watch Later videos tracked yet. Sign in to YouTube in Ardia (or set a cookies file) and click Sync Watch Later.
+            </div>
+          )}
+
+          {ytRows && ytRows.length > 0 && (
+            <div className="feed-list">
+              {ytRows.map((row) => (
+                <YoutubeBookmarkItem
+                  key={row.video_id}
+                  row={row}
+                  onQueue={(id) => void onYoutubeQueueNext([id])}
+                  onSkip={(id, skipped) => void onYoutubeSkip(id, skipped)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {toast && (
         <div className="toast" style={{
           background: toast.tone === 'err' ? '#c53030' : toast.tone === 'ok' ? 'var(--fg)' : 'var(--bg-elev)',
@@ -440,8 +690,67 @@ function FeedRow({ feed, onRemove, onFetchNow }: {
   );
 }
 
+function YoutubeBookmarkItem({
+  row,
+  onQueue,
+  onSkip,
+}: {
+  row: YoutubeBookmarkRow;
+  onQueue: (videoId: string) => void;
+  onSkip: (videoId: string, skipped: boolean) => void;
+}) {
+  const dur = row.duration_sec ? formatDuration(row.duration_sec) : null;
+  return (
+    <div className="yt-row">
+      <div className="yt-row-main">
+        <div className="yt-row-title">
+          <a href={row.url} target="_blank" rel="noreferrer">{row.title || row.video_id}</a>
+        </div>
+        <div className="yt-row-sub">
+          <span className={`yt-pill status-${row.status}`}>{row.status}</span>
+          {row.channel && <span>{row.channel}</span>}
+          {dur && <span>{dur}</span>}
+          {row.article_id && (
+            <a href={`/a/${encodeURIComponent(row.article_id)}`} className="yt-article-link">
+              Open article →
+            </a>
+          )}
+          {row.error && <span className="yt-row-err" title={row.error}>{row.error}</span>}
+        </div>
+      </div>
+      <div className="yt-row-actions">
+        {(row.status === 'discovered' || row.status === 'failed') && (
+          <button type="button" onClick={() => onQueue(row.video_id)} style={btnGhost()}>
+            {row.status === 'failed' ? 'Retry' : 'Index'}
+          </button>
+        )}
+        {row.status !== 'indexed' && (
+          <button
+            type="button"
+            onClick={() => onSkip(row.video_id, row.status !== 'skipped')}
+            style={btnGhost('danger')}
+          >
+            {row.status === 'skipped' ? 'Restore' : 'Skip'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function formatDuration(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function timeAgo(iso: string): string {
-  const delta = Date.now() - new Date(iso.replace(' ', 'T') + 'Z').getTime();
+  const normalized = iso.includes('T') && (iso.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(iso))
+    ? iso
+    : iso.replace(' ', 'T') + 'Z';
+  const delta = Date.now() - new Date(normalized).getTime();
   if (delta < 0) return 'just now';
   const s = Math.floor(delta / 1000);
   if (s < 60) return `${s}s ago`;
