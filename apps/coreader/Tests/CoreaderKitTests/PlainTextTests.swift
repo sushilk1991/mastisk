@@ -37,4 +37,14 @@ import Testing
         #expect(PlainText.from(once) == once)
         #expect(PlainText.from("one\n\n\n\n two  \r\nthree") == "one\n\ntwo\nthree")
     }
+
+    @Test func subtitleSplitsOffAndLeavesTheDescription() {
+        let title = BookTitle("Atomic Habits: Tiny Changes, Remarkable Results")
+        #expect(title.title == "Atomic Habits")
+        #expect(title.subtitle == "Tiny Changes, Remarkable Results")
+        #expect(title.droppingSubtitle("Tiny Changes, Remarkable Results No matter your goals") == "No matter your goals")
+        #expect(title.droppingSubtitle("No matter your goals") == "No matter your goals")
+        #expect(BookTitle("Dune").subtitle == nil)
+        #expect(BookTitle("Dune").droppingSubtitle("A desert planet.") == "A desert planet.")
+    }
 }

@@ -233,7 +233,7 @@ final class ReaderModel: Identifiable {
                 web?.clearSelection()
                 selection = nil
             }
-            relocated(Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter, pageLabel: page)
+            relocated(Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter, pageLabel: page.isEmpty ? "" : "p. \(page)")
         case .selection(let text, let cfi, let chapter, let fraction, let anchorY):
             selection = SelectionDraft(text: text, locator: Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter)
             selectionIsLow = anchorY > 0.5

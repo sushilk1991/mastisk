@@ -25,6 +25,13 @@ import Testing
         }
     }
 
+    @Test func whiteLabelsReadOnTheButtonFill() {
+        for (theme, tokens) in ThemeTokens.all {
+            let ratio = Contrast.ratio(0xFFFFFF, tokens.accentFill)
+            #expect(ratio >= Contrast.bodyText, "\(theme): white on accentFill is \(ratio)")
+        }
+    }
+
     @Test func largeTitlesNeedLess() {
         for (theme, tokens) in ThemeTokens.all {
             for background in tokens.backgrounds {

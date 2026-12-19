@@ -46,6 +46,7 @@ struct Palette {
     let tertiary: Color
     let rule: Color
     let accent: Color
+    let accentFill: Color
     let selection: Color
     /// Problems and good news in text. The system red and green are too pale for small text.
     let danger: Color
@@ -62,6 +63,7 @@ struct Palette {
         tertiary = Color(hex: t.tertiary)
         rule = Color(hex: t.rule)
         accent = Color(hex: t.accent)
+        accentFill = Color(hex: t.accentFill)
         selection = Color(hex: t.selection)
         danger = Color(hex: t.danger)
         positive = Color(hex: t.positive)

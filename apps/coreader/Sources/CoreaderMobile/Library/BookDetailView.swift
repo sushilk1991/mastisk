@@ -18,12 +18,16 @@ struct BookDetailView: View {
 
     private func content(_ entry: BookEntry) -> some View {
         let book = entry.book
+        let titleParts = BookTitle(book.title)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top, spacing: 16) {
                     CoverView(entry: entry, width: 120)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(book.title).font(Typo.display(24, weight: .semibold)).foregroundStyle(palette.ink)
+                        Text(titleParts.title).font(Typo.display(24, weight: .semibold)).foregroundStyle(palette.ink)
+                        if let subtitle = titleParts.subtitle {
+                            Text(subtitle).font(Typo.display(16)).foregroundStyle(palette.secondary)
+                        }
                         if !book.authorLine.isEmpty {
                             Text(book.authorLine).font(Typo.ui(15)).foregroundStyle(palette.secondary)
                         }
@@ -43,6 +47,7 @@ struct BookDetailView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(palette.accentFill)
                 .controlSize(.large)
                 .accessibilityIdentifier("read-button")
 
@@ -65,7 +70,7 @@ struct BookDetailView: View {
                 }
 
                 // Books imported before descriptions were cleaned at import still hold entities.
-                if let summary = book.summary.map(PlainText.from), !summary.isEmpty {
+                if let summary = book.summary.map(PlainText.from).map(titleParts.droppingSubtitle), !summary.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("About").sectionLabel(palette)
                         Text(summary).font(Typo.serif(16)).foregroundStyle(palette.ink)

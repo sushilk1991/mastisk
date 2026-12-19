@@ -69,3 +69,30 @@ public enum PlainText {
         "uuml": "ü", "szlig": "ß", "Eacute": "É", "Auml": "Ä", "Ouml": "Ö", "Uuml": "Ü", "Aacute": "Á",
     ]
 }
+
+/// A title of the form "Title: Subtitle", split so the subtitle can sit on its own line.
+public struct BookTitle: Sendable, Equatable {
+    public let title: String
+    public let subtitle: String?
+
+    public init(_ full: String) {
+        if let colon = full.range(of: ": "), colon.lowerBound > full.startIndex {
+            let head = full[..<colon.lowerBound].trimmingCharacters(in: .whitespaces)
+            let tail = full[colon.upperBound...].trimmingCharacters(in: .whitespaces)
+            if !head.isEmpty, !tail.isEmpty {
+                title = head
+                subtitle = tail
+                return
+            }
+        }
+        title = full
+        subtitle = nil
+    }
+
+    /// Publisher descriptions often open with the subtitle, which the header already shows.
+    public func droppingSubtitle(_ description: String) -> String {
+        guard let subtitle, description.range(of: subtitle, options: [.anchored, .caseInsensitive]) != nil else { return description }
+        let rest = description.dropFirst(subtitle.count).drop { $0.isWhitespace || $0.isPunctuation }
+        return rest.isEmpty ? description : String(rest)
+    }
+}

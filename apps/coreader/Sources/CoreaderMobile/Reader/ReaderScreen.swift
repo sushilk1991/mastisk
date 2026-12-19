@@ -237,6 +237,7 @@ private struct SelectionBar: View {
                     Label("Note", systemImage: "square.and.pencil")
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(palette.accentFill)
                 .accessibilityIdentifier("selection-note")
             }
         }
