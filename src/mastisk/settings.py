@@ -427,6 +427,24 @@ class CoreaderSettings(_Section):
     library_root: str = ""
 
 
+class YoutubeBookmarksSettings(_Section):
+    """Sync YouTube Watch Later (list=WL) or saved playlists into Listener.
+
+    Read fresh from config.toml on every sync (see
+    ``mastisk.youtube_bookmarks.config``), so toggling or tuning caps needs no
+    daemon restart.
+    """
+    enabled: bool = False
+    playlist_url: str = "https://www.youtube.com/playlist?list=WL"
+    source: Literal["auto", "ardia", "ytdlp"] = "auto"
+    ardia_cmd: str = "ardia"
+    cookies_file: str = ""
+    cookies_from_browser: str = ""
+    sync_interval_minutes: int = Field(default=60, ge=5, le=10080)
+    max_new_per_sync: int = Field(default=5, ge=0, le=100)
+    max_scroll_items: int = Field(default=100, ge=1, le=1000)
+
+
 class Settings(BaseSettings):
     # populate_by_name: accept both the field name (from TOML) AND the alias
     # (from env vars). Without this, pydantic v2 silently drops TOML kwargs
@@ -503,6 +521,8 @@ class Settings(BaseSettings):
     tweet: TweetSettings = Field(default_factory=TweetSettings)
 
     coreader: CoreaderSettings = Field(default_factory=CoreaderSettings)
+
+    youtube: YoutubeBookmarksSettings = Field(default_factory=YoutubeBookmarksSettings)
 
     # RSS feeds to subscribe (managed via CLI, stored in DB — this is just the initial seed)
     seed_feeds: list[str] = Field(default_factory=list)

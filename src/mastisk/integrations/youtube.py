@@ -15,20 +15,13 @@ from urllib.parse import parse_qs, urlsplit
 log = logging.getLogger("mastisk.youtube")
 
 
-def canonicalize_url(url: str) -> str:
-    """Collapse single-video YouTube URL variants to one stable watch URL.
-
-    yt-dlp reports ``/watch?v=...`` as ``webpage_url`` even when the browser
-    submitted an embed, Shorts, mobile, or youtu.be URL. Normalizing before a
-    Listener job is created keeps queue identity aligned with the eventual
-    ``sources.url`` identity and drops tracking/playlist parameters that do not
-    identify the video itself. Non-YouTube URLs are returned unchanged.
-    """
+def extract_video_id(url: str) -> str:
+    """Return the YouTube video ID from a watch/short/embed/youtu.be URL, or ''."""
     raw = (url or "").strip()
     try:
         parsed = urlsplit(raw)
     except ValueError:
-        return raw
+        return ""
 
     host = (parsed.hostname or "").lower()
     path_parts = [part for part in parsed.path.split("/") if part]
@@ -52,6 +45,35 @@ def canonicalize_url(url: str) -> str:
             video_id = path_parts[1]
 
     if not video_id or re.fullmatch(r"[A-Za-z0-9_-]+", video_id) is None:
+        return ""
+    return video_id
+
+
+def extract_playlist_id(url: str) -> str:
+    """Return the ``list=...`` playlist ID from a YouTube URL, or ''."""
+    raw = (url or "").strip()
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return ""
+    playlist_id = (parse_qs(parsed.query).get("list") or [""])[0].strip()
+    if not playlist_id or re.fullmatch(r"[A-Za-z0-9_-]+", playlist_id) is None:
+        return ""
+    return playlist_id
+
+
+def canonicalize_url(url: str) -> str:
+    """Collapse single-video YouTube URL variants to one stable watch URL.
+
+    yt-dlp reports ``/watch?v=...`` as ``webpage_url`` even when the browser
+    submitted an embed, Shorts, mobile, or youtu.be URL. Normalizing before a
+    Listener job is created keeps queue identity aligned with the eventual
+    ``sources.url`` identity and drops tracking/playlist parameters that do not
+    identify the video itself. Non-YouTube URLs are returned unchanged.
+    """
+    raw = (url or "").strip()
+    video_id = extract_video_id(raw)
+    if not video_id:
         return raw
     return f"https://www.youtube.com/watch?v={video_id}"
 
@@ -107,6 +129,163 @@ async def download_audio(url: str, out_dir: Path) -> Path:
     if not path or not Path(path).exists():
         raise RuntimeError(f"yt-dlp: audio download produced no file for {url}")
     return Path(path)
+
+
+_UNAVAILABLE_TITLES = frozenset({
+    "[private video]",
+    "[deleted video]",
+    "private video",
+    "deleted video",
+})
+
+
+def parse_duration_text(raw: str | int | float | None) -> int | None:
+    """Convert an integer seconds value or ``H:MM:SS`` / ``M:SS`` string to seconds."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int | float):
+        secs = int(raw)
+        return secs if secs >= 0 else None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    parts = text.split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts):
+        return None
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return total
+
+
+def fetch_playlist_sync(
+    url: str,
+    *,
+    max_items: int = 100,
+    cookies_file: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> list[dict]:
+    """Extract normalized playlist video entries via yt-dlp flat extraction.
+
+    Works for public/unlisted playlists without auth, and for private playlists
+    (including Watch Later ``list=WL``) when ``cookies_file`` or
+    ``cookies_from_browser`` is supplied.
+    """
+    try:
+        info = _extract_playlist_info(
+            url,
+            max_items=max_items,
+            cookies_file=cookies_file,
+            cookies_from_browser=cookies_from_browser,
+        )
+    except Exception as e:
+        raise RuntimeError(f"yt-dlp playlist fetch failed: {e}") from e
+
+    raw_entries = info.get("entries")
+    if raw_entries is None:
+        return []
+    entries = list(raw_entries)
+    playlist_id = str(info.get("id") or extract_playlist_id(url) or "WL")
+    out: list[dict] = []
+    seen: set[str] = set()
+    for pos, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        title = str(entry.get("title") or "").strip()
+        if title.lower() in _UNAVAILABLE_TITLES:
+            continue
+        raw_url = str(entry.get("webpage_url") or entry.get("url") or "").strip()
+        video_id = str(entry.get("id") or "").strip()
+        if raw_url and not raw_url.startswith(("http://", "https://")) and not video_id:
+            video_id = raw_url
+        if not video_id and raw_url:
+            video_id = extract_video_id(raw_url)
+        if not video_id or re.fullmatch(r"[A-Za-z0-9_-]+", video_id) is None:
+            continue
+        if video_id in seen:
+            continue
+        seen.add(video_id)
+        canonical = f"https://www.youtube.com/watch?v={video_id}"
+        channel = str(entry.get("channel") or entry.get("uploader") or "").strip() or None
+        thumb = str(entry.get("thumbnail") or "").strip()
+        if not thumb:
+            thumbs = entry.get("thumbnails")
+            if isinstance(thumbs, list) and thumbs:
+                last = thumbs[-1]
+                if isinstance(last, dict):
+                    thumb = str(last.get("url") or "").strip()
+        if not thumb:
+            thumb = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+        out.append({
+            "video_id": video_id,
+            "url": canonical,
+            "playlist_id": playlist_id,
+            "title": title,
+            "channel": channel,
+            "duration_sec": parse_duration_text(entry.get("duration")),
+            "thumbnail_url": thumb,
+            "position": pos,
+        })
+        if len(out) >= max_items:
+            break
+    return out
+
+
+async def fetch_playlist(
+    url: str,
+    *,
+    max_items: int = 100,
+    cookies_file: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> list[dict]:
+    """Async wrapper around ``fetch_playlist_sync``."""
+    return await asyncio.to_thread(
+        fetch_playlist_sync,
+        url,
+        max_items=max_items,
+        cookies_file=cookies_file,
+        cookies_from_browser=cookies_from_browser,
+    )
+
+
+def _parse_cookies_from_browser(spec: str) -> tuple[str, ...]:
+    """Parse ``browser[:profile]`` into yt-dlp's ``cookiesfrombrowser`` tuple."""
+    cleaned = spec.strip()
+    if ":" in cleaned:
+        browser, profile = cleaned.split(":", 1)
+        return (browser.strip(), profile.strip())
+    return (cleaned,)
+
+
+def _extract_playlist_info(
+    url: str,
+    *,
+    max_items: int = 100,
+    cookies_file: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> dict:
+    from yt_dlp import YoutubeDL
+
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+        "ignoreerrors": True,
+        "playlistend": max(1, int(max_items)),
+    }
+    if cookies_file and cookies_file.strip():
+        cookie_path = Path(cookies_file.strip()).expanduser()
+        if not cookie_path.is_file():
+            raise RuntimeError(f"cookies file not found: {cookie_path}")
+        opts["cookiefile"] = str(cookie_path)
+    elif cookies_from_browser and cookies_from_browser.strip():
+        opts["cookiesfrombrowser"] = _parse_cookies_from_browser(cookies_from_browser)
+
+    with YoutubeDL(opts) as ydl:
+        return ydl.extract_info(url, download=False) or {}
 
 
 # ───── sync yt-dlp helpers (run under asyncio.to_thread) ─────

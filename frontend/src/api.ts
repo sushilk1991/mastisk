@@ -11,6 +11,7 @@ import type {
   SynthesisRunResponse, TopicSuggestion, TweetThread, UserInfo, VaultItem, WikiSuggestion,
   NeedsReviewItem,
   LearningAnswerResult, LearningGoal, LearningGoalDetail, LearningToday, Lesson, LessonChatMessage,
+  YoutubeBookmarkConfig, YoutubeBookmarkRow, YoutubeBookmarkSource, YoutubeBookmarksStatus, YoutubeBookmarkStatus, YoutubeSyncResult,
 } from './types';
 
 const BASE = '/api';
@@ -1282,5 +1283,60 @@ export const api = {
         return r.json();
       });
     },
+  },
+
+  youtube: {
+    status: () => j<YoutubeBookmarksStatus>(`${BASE}/youtube/status`),
+
+    bookmarks: (opts?: { status?: YoutubeBookmarkStatus; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (opts?.status) qs.set('status', opts.status);
+      if (opts?.limit) qs.set('limit', String(opts.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return j<{ bookmarks: YoutubeBookmarkRow[] }>(`${BASE}/youtube/bookmarks${suffix}`);
+    },
+
+    sync: (opts?: {
+      playlist_url?: string;
+      source?: YoutubeBookmarkSource;
+      limit?: number;
+      max_items?: number;
+      dry_run?: boolean;
+    }) =>
+      j<YoutubeSyncResult>(`${BASE}/youtube/sync`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(opts ?? {}),
+      }),
+
+    queue: (opts?: { video_ids?: string[]; limit?: number }) =>
+      j<{
+        ok: boolean;
+        queued: number;
+        already_indexed: number;
+        already_queued: number;
+        queued_items: YoutubeSyncResult['queued_items'];
+      }>(`${BASE}/youtube/queue`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(opts ?? {}),
+      }),
+
+    skip: (videoId: string, skipped = true) =>
+      j<{ ok: boolean; bookmark: YoutubeBookmarkRow }>(
+        `${BASE}/youtube/bookmarks/${encodeURIComponent(videoId)}/skip`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ skipped }),
+        },
+      ),
+
+    updateConfig: (patch: Partial<YoutubeBookmarkConfig>) =>
+      j<{ ok: boolean; status: YoutubeBookmarksStatus }>(`${BASE}/youtube/config`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(patch),
+      }),
   },
 };

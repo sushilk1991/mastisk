@@ -58,6 +58,7 @@ from mastisk.routes import (
     topic_suggester_route,
     tweet_route,
     vault_route,
+    youtube_bookmarks_route,
 )
 from mastisk.runtime import _DrainMiddleware, _RunGate
 from mastisk.settings import get_settings
@@ -161,6 +162,7 @@ def create_app() -> FastAPI:
     app.include_router(blog_route.router)
     app.include_router(topic_suggester_route.router)
     app.include_router(tweet_route.router)
+    app.include_router(youtube_bookmarks_route.router)
 
     @app.get("/api/health")
     def health():
