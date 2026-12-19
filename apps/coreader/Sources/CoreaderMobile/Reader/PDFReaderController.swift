@@ -236,10 +236,10 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
 
     func go(toPage index: Int) {
         guard let document, document.pageCount > 0, let page = document.page(at: min(max(index, 0), document.pageCount - 1)) else { return }
-        // Top of the page, not PDFKit's idea of the nearest edge: a jump must land where a
-        // reader starts reading.
+        // The top-left of the page at the top-left of the view. (`go(to: rect)` only makes
+        // the rectangle visible: with a page already half on screen, a "next page" did nothing.)
         let box = page.bounds(for: view.displayBox)
-        view.go(to: CGRect(x: box.minX, y: box.maxY, width: 1, height: 1), on: page)
+        view.go(to: PDFDestination(page: page, at: CGPoint(x: box.minX, y: box.maxY)))
     }
 
     @objc private func pageChanged() {
