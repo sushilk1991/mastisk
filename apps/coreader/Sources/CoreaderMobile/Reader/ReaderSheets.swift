@@ -227,6 +227,8 @@ struct NoteComposer: View {
         }
         // A swipe down must not throw away what was typed; Cancel is the deliberate way out.
         .interactiveDismissDisabled(CaptureText.cleaned(text) != nil)
+        // Opaque: the default glass let the page's text show through what is being typed.
+        .presentationBackground(palette.page)
     }
 
     private var context: some View {
