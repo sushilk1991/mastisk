@@ -9,6 +9,7 @@ Mastisk is the assistant that **reads, watches, listens, and thinks for you in t
 
 ## Table of contents
 
+- [This repository](#this-repository)
 - [What you get](#what-you-get)
 - [How it works (architecture)](#how-it-works-architecture)
 - [The agents](#the-agents)
@@ -28,6 +29,56 @@ Mastisk is the assistant that **reads, watches, listens, and thinks for you in t
 - [CLI reference](#cli-reference)
 - [What lives where](#what-lives-where)
 - [Uninstall](#uninstall)
+
+---
+
+## This repository
+
+One repo, two products that share one server:
+
+| Path | What | Build and test |
+|---|---|---|
+| `src/mastisk/`, `tests/` | the daemon (FastAPI) | see below |
+| `frontend/` | the PWA, built into `src/mastisk/pwa/` | `npm --prefix frontend ci && npm --prefix frontend run build`; `run typecheck`; `test` (Playwright) |
+| `extension/` | browser capture extension | load unpacked |
+| `apps/coreader/` | Coreader: `CoreaderKit`, the `coreader` CLI, the Mac app, the iPhone/iPad app | see below and `apps/coreader/AGENTS.md` |
+
+Mastisk serves Coreader's reading library (books, covers, position, highlights, notes) to the apps
+over the same tailnet endpoint: [docs/library-api.md](docs/library-api.md).
+
+**Daemon from a fresh clone**
+
+```bash
+uv venv && uv pip install -e ".[dev,vec]"   # src/mastisk/pwa/.gitkeep lets this run before the PWA is built
+.venv/bin/pytest -q && .venv/bin/ruff check src tests
+./install.sh --autostart                     # the real install (builds the PWA too); see Install
+```
+
+A second daemon for development, on a copy of the data, with no agents or scheduled jobs:
+
+```bash
+MASTISK_HOME=/path/to/copy MASTISK_VAULT=/path/to/vault-copy MASTISK_PORT=5556 \
+MASTISK_HOST=127.0.0.1 MASTISK_SCHEDULER=off .venv/bin/mastisk start
+```
+
+Put `[coreader] library_root = "/path/to/library-copy"` in that copy's `config.toml`. Never point a
+second daemon at the live vault or library.
+
+**Coreader** (Xcode 26+, `brew install xcodegen`)
+
+```bash
+cd apps/coreader
+swift test                                   # CoreaderKit and CLI
+xcodegen generate                            # Coreader.xcodeproj is generated, not committed
+xcodebuild -scheme Coreader -destination 'platform=macOS' build          # Mac app (or: make build)
+xcodebuild -scheme CoreaderMobile -destination 'generic/platform=iOS' \
+  DEVELOPMENT_TEAM=<team id> COREADER_MASTISK_URL=https://<mac>.<tailnet>.ts.net:8443 \
+  -allowProvisioningUpdates build            # iPhone and iPad app
+xcrun devicectl device install app --device <udid> <path to CoreaderMobile.app>
+```
+
+`COREADER_MASTISK_URL` only pre-fills the server address; the app asks for it when empty. The
+same command installs on an iPad: pass the iPad's UDID (`xcrun devicectl list devices`).
 
 ---
 

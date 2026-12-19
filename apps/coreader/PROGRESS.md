@@ -59,7 +59,7 @@ end to end; settings and onboarding screens; `coreader` CLI inside the app bundl
 
 ## 2026-11-23: pre-release audit and 1.0.0 release
 
-- Mastisk is found automatically: this Mac first, then tailnet computers (`MastiskLocator`, `integrations/mastisk/CONNECT.md`). First-run onboarding connects a local Mastisk without asking (Sushil's request).
+- Mastisk is found automatically: this Mac first, then tailnet computers (`MastiskLocator`, `src/mastisk/coreader` in this repo). First-run onboarding connects a local Mastisk without asking (Sushil's request).
 - Mastisk connector fetches iCloud-evicted notes before indexing (Mastisk `93655da`); checked on a real evicted `notes.md` on the Mac mini.
 - Codex audit, 12 findings. Fixed: foreign README overwritten, evicted `notes.md`/`book.json` handling, external edit lost between read and write, unusable library folder remembered, Tailscale CLI mode, best-candidate choice and no redirects in discovery, stale results after leaving the screen, command installer, Intel build (now universal).
 - Left as they are, by decision: auto-connect of a local Mastisk and AI covers on by default (both asked for by Sushil); the off-screen debug hooks stay in Release builds (they need environment variables set by whoever launches the app).

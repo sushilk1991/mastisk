@@ -94,9 +94,9 @@ Also in [`integrations/`](integrations):
 
 - [`web-extension/`](integrations/web-extension): a Chrome, Arc, Brave and Edge extension
   that sends the page you are on to Coreader.
-- [`mastisk/`](integrations/mastisk): a connector for the
-  [Mastisk](https://github.com/sushilk1991/mastisk) knowledge wiki, which indexes the
-  same Markdown files in place.
+- Mastisk, in this same repo (`../../src/mastisk`), indexes the same Markdown files in
+  place and serves the library to the Mac and iPhone apps
+  ([`docs/library-api.md`](../../docs/library-api.md)).
 
 ## Build from source
 

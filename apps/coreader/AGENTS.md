@@ -13,7 +13,7 @@ agent CLIs already on the machine (Claude Code, Codex, Antigravity).
 | `Sources/CoreaderApp` | The macOS SwiftUI app. |
 | `Sources/CoreaderApp/Web` | The web reader (vendored foliate-js + `bridge.js`) shown in a `WKWebView` for every format except PDF. |
 | `Tests/CoreaderKitTests` | Swift Testing unit tests for the core. |
-| `integrations/` | Agent skill, Mastisk plugin, browser extension. |
+| `integrations/` | Agent skill, browser extension. |
 
 ## Commands
 
