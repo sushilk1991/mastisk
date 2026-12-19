@@ -277,14 +277,16 @@ struct ShelfView: View {
 }
 
 /// A filter that is on, shown beside the menu so it is never a hidden state; the x clears it.
-private struct ActiveFilter: View {
+struct ActiveFilter: View {
     let title: String
+    var swatch: Color?
     let clear: () -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
         Button(action: clear) {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                if let swatch { Circle().fill(swatch).frame(width: 8, height: 8) }
                 Text(title).font(Typo.ui(12, weight: .medium))
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
             }

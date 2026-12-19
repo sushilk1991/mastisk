@@ -316,28 +316,90 @@ private struct NotebookList: View {
         .background(palette.surface)
     }
 
+    /// The one header: the book (when one is picked) or "All notes", and a single count that
+    /// says which filters it is counting, like "4 notes with comments".
     private var toolbar: some View {
         let selected = notebook.query.bookID.flatMap { id in notebook.notes.first { $0.entry.id == id }?.entry }
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(selected?.book.title ?? "All notes")
-                .font(Typo.display(24)).foregroundStyle(palette.ink).lineLimit(1)
-            Text(notebook.query.isFiltering && visible.count != notebook.notes.count
-                 ? "\(visible.count) of \(notebook.notes.count)" : "\(visible.count)")
-                .font(Typo.ui(13).monospacedDigit()).foregroundStyle(palette.tertiary)
-            if notebook.query.isFiltering {
-                Button("Clear filters") { clear() }
-                    .buttonStyle(.plain)
-                    .font(Typo.ui(12, weight: .medium)).foregroundStyle(palette.accent)
-                    .padding(.leading, 4)
+        let query = notebook.query
+        let text = query.text.trimmingCharacters(in: .whitespaces)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                if let selected { BookCover(entry: selected, width: 38) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(selected?.book.title ?? "All notes")
+                        .font(Typo.display(24)).foregroundStyle(palette.ink).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if let selected, !selected.book.shortAuthors.isEmpty {
+                            Text(selected.book.shortAuthors).foregroundStyle(palette.secondary)
+                            Text("\u{00B7}").foregroundStyle(palette.tertiary)
+                        }
+                        Text(countPhrase(visible.count)).foregroundStyle(palette.secondary)
+                        if let selected {
+                            Button { app.open(selected.id) } label: {
+                                HStack(spacing: 3) {
+                                    Text("Open book")
+                                    Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
+                                }
+                                .foregroundStyle(palette.accent)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 6)
+                        }
+                    }
+                    .font(Typo.ui(12.5).monospacedDigit())
+                }
+                Spacer(minLength: 12)
+                HStack(spacing: 2) {
+                    FilterChip(title: "By book", isOn: query.sort == .book) { notebook.query.sort = .book }
+                    FilterChip(title: "Newest", isOn: query.sort == .newest) { notebook.query.sort = .newest }
+                    FilterChip(title: "Oldest", isOn: query.sort == .oldest) { notebook.query.sort = .oldest }
+                }
             }
-            Spacer(minLength: 12)
-            HStack(spacing: 2) {
-                FilterChip(title: "By book", isOn: notebook.query.sort == .book) { notebook.query.sort = .book }
-                FilterChip(title: "Newest", isOn: notebook.query.sort == .newest) { notebook.query.sort = .newest }
-                FilterChip(title: "Oldest", isOn: notebook.query.sort == .oldest) { notebook.query.sort = .oldest }
+            if query.isFiltering {
+                HStack(spacing: 8) {
+                    if let kind = query.kind {
+                        ActiveFilter(title: Self.title(kind)) { notebook.query.kind = nil }
+                    }
+                    if let color = query.color {
+                        ActiveFilter(title: color.rawValue.capitalized, swatch: color.color) { notebook.query.color = nil }
+                    }
+                    if !text.isEmpty {
+                        ActiveFilter(title: "\u{201C}\(text)\u{201D}") { notebook.query.text = "" }
+                    }
+                    Button("Clear filters") { clear() }
+                        .buttonStyle(.plain)
+                        .font(Typo.ui(12, weight: .medium)).foregroundStyle(palette.accent)
+                        .padding(.leading, 4)
+                }
             }
         }
         .padding(.bottom, 8)
+    }
+
+    private static func title(_ kind: NotebookQuery.Kind) -> String {
+        switch kind {
+        case .highlights: "Highlights"
+        case .notes: "With my notes"
+        case .images: "Images"
+        }
+    }
+
+    private func countPhrase(_ n: Int) -> String {
+        let query = notebook.query
+        let text = query.text.trimmingCharacters(in: .whitespaces)
+        var noun: String
+        if let color = query.color {
+            noun = "\(color.rawValue) \(n == 1 ? "highlight" : "highlights")"
+            if query.kind == .notes { noun += " with comments" }
+        } else {
+            switch query.kind {
+            case .highlights?: noun = n == 1 ? "highlight" : "highlights"
+            case .notes?: noun = (n == 1 ? "note" : "notes") + " with comments"
+            case .images?: noun = n == 1 ? "image" : "images"
+            case nil: noun = n == 1 ? "note" : "notes"
+            }
+        }
+        return "\(n) \(noun)" + (text.isEmpty ? "" : " matching \u{201C}\(text)\u{201D}")
     }
 
     private func clear() {
@@ -348,7 +410,9 @@ private struct NotebookList: View {
 
     @ViewBuilder
     private func heading(_ group: Group) -> some View {
-        if let entry = group.entry {
+        if group.entry != nil, notebook.query.bookID != nil {
+            Spacer().frame(height: 14)
+        } else if let entry = group.entry {
             HStack(spacing: 14) {
                 BookCover(entry: entry, width: 38)
                 VStack(alignment: .leading, spacing: 3) {
@@ -501,6 +565,7 @@ private struct NotebookRow: View {
             Spacer(minLength: 10)
 
             if !isEditing {
+                // Shown while the pointer is on the card; every one is also in the context menu.
                 HStack(spacing: 2) {
                     action("square.and.pencil", a.note.isEmpty ? "Add a note" : "Edit note") { begin() }
                     action("doc.on.doc", "Copy as Markdown") {
@@ -508,25 +573,17 @@ private struct NotebookRow: View {
                         NSPasteboard.general.setString(NotebookModel.markdown(for: note), forType: .string)
                         app.show("Copied.")
                     }
-                    action("trash", "Remove") { notebook.remove(note, app: app) }
+                    action("trash", "Remove", destructive: true) { notebook.remove(note, app: app) }
                 }
-                .opacity(hovering ? 1 : 0.55)
+                .opacity(hovering ? 1 : 0)
+                .animation(.easeOut(duration: 0.12), value: hovering)
             }
         }
         .frame(height: 26)
     }
 
-    private func action(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(palette.secondary)
-                .frame(width: 28, height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
+    private func action(_ symbol: String, _ label: String, destructive: Bool = false, _ run: @escaping () -> Void) -> some View {
+        NoteAction(symbol: symbol, label: label, destructive: destructive, run: run)
     }
 
     @ViewBuilder
@@ -583,6 +640,32 @@ private struct NotebookRow: View {
         // A bare note with nothing written is not worth keeping.
         if text.isEmpty, a.kind == .note { notebook.remove(note, app: app, offersUndo: !a.note.isEmpty); return }
         if text != a.note { notebook.apply(.note(text), to: note, app: app) }
+    }
+}
+
+/// One of the three small buttons on a note card; the pointer-over tint says which one it is about to press.
+private struct NoteAction: View {
+    let symbol: String
+    let label: String
+    let destructive: Bool
+    let run: () -> Void
+    @Environment(\.palette) private var palette
+    @State private var hovering = false
+
+    var body: some View {
+        let tint = destructive ? palette.danger : palette.ink
+        Button(action: run) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .foregroundStyle(destructive ? palette.danger.opacity(hovering ? 1 : 0.8) : (hovering ? palette.ink : palette.secondary))
+                .frame(width: 30, height: 28)
+                .background(tint.opacity(hovering ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
