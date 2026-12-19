@@ -414,8 +414,10 @@ final class CoreaderMobileUITests: XCTestCase {
         openReaderMenu()
         app.buttons["Notes"].tap()
         element("annotation-row").firstMatch.tap()
-        XCTAssertTrue(findHighlight(x: 0.4) || findHighlight(x: 0.6) || findHighlight(x: 0.25), "after a font change, the highlight was not on the page")
+        _ = element("reader-surface").waitForExistence(timeout: 5)
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
         shot("epub-after-font-change")
+        XCTAssertTrue(findHighlight(x: 0.4) || findHighlight(x: 0.6) || findHighlight(x: 0.25), "after a font change, the highlight was not on the page")
     }
 
     func testPDFHighlightPersistsToNotesAndComesBackOnReopen() throws {
@@ -471,6 +473,39 @@ final class CoreaderMobileUITests: XCTestCase {
         app.buttons["Pages and Outline"].tap()
         XCTAssertTrue(element("reader-contents").waitForExistence(timeout: 5))
         shot("pdf-pages-sheet")
+    }
+
+    func testIPadReaderRotatesAndTurnsPagesFromTheKeyboard() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
+        let title = try requireTitle("UITEST_EPUB_TITLE")
+        try launch()
+        openBook(titled: title)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let percent = element("reader-percent")
+        XCTAssertTrue(percent.waitForExistence(timeout: 10), "the reader lost its footer after rotating")
+        shot("ipad-landscape")
+        let before = percent.label
+        poll(15, "the right arrow key never turned the page (still \(before))") {
+            app.typeKey(.rightArrow, modifierFlags: [])
+            _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 0.8)
+            return percent.label != before
+        }
+        let after = percent.label
+        poll(10, "the left arrow key did not go back") {
+            app.typeKey(.leftArrow, modifierFlags: [])
+            _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 0.8)
+            return percent.label != after
+        }
+        let point = selectSomeText()
+        shot("ipad-selection-landscape")
+        element("color-yellow").tap()
+        poll(5, "the bar stayed after highlighting on iPad") { !element("mark-bar").exists }
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(element("reader-surface").waitForExistence(timeout: 10))
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 2)
+        shot("ipad-portrait")
+        _ = point
+        XCUIDevice.shared.orientation = .portrait
     }
 
     func testPDFTurnsPages() throws {
