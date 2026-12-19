@@ -102,14 +102,14 @@ final class ReaderModel: Identifiable {
     private var currentLocator: Locator
     private var saveTask: Task<Void, Never>?
     private var started = false
-    /// The person turned a page (or followed a link) since the book opened or the position
-    /// was last written. Only then is the position theirs to write: a reader that was open
+    /// The person turned a page since the book opened or the position was last written. Only then is the position theirs to write: a reader that was open
     /// but not moved must never overwrite a newer position from another device.
     private var navigated = false
-    private var sawFirstRelocation = false
-    /// Page reports before this come from layout (opening, font size, a move sync made),
-    /// not from the person.
-    private var quietUntil = Date.distantPast
+    /// Page reports from layout (opening, font size, a move sync made) are not the person's.
+    private var settle = PageSettle()
+    /// Opened at a link target: the page shown is a look-up, not the reading position, until
+    /// the person turns a page.
+    private var isLookUp: Bool
     /// `book.json`'s position as last read or written, to tell when sync brought a new one.
     private var diskLocation: Locator?
     /// Bumped by every change this reader makes to `annotations`, so a reload that raced
@@ -122,6 +122,7 @@ final class ReaderModel: Identifiable {
     init(entry: BookEntry, link: DeepLink?, writer: LibraryWriter, fetchFile: @escaping @MainActor () async throws -> URL, onBookChanged: @escaping @MainActor (BookEntry) -> Void) {
         self.entry = entry
         self.link = link
+        isLookUp = link?.isLookUp ?? false
         self.writer = writer
         self.fetchFile = fetchFile
         self.onBookChanged = onBookChanged
@@ -161,13 +162,16 @@ final class ReaderModel: Identifiable {
             // Reading goes on; the notes panel says why it is empty.
             message = error.localizedDescription
         }
-        do {
-            entry = try await writer.updateBook(entry) { $0.markingOpened(now: Date()) }
-            onBookChanged(entry)
-            diskLocation = entry.book.location
-        } catch {
-            message = error.localizedDescription
+        // A look-up leaves the book as it was: `lastOpenedAt` is what decides whose position wins.
+        if !isLookUp {
+            do {
+                entry = try await writer.updateBook(entry) { $0.markingOpened(now: Date()) }
+                onBookChanged(entry)
+            } catch {
+                message = error.localizedDescription
+            }
         }
+        diskLocation = entry.book.location
         openDocument()
     }
 
@@ -192,11 +196,6 @@ final class ReaderModel: Identifiable {
         default: break
         }
         currentLocator = start ?? currentLocator
-        // Following a link to a place is the person navigating.
-        switch link {
-        case .location?, .annotation?: navigated = true
-        default: break
-        }
         let byFraction = start.flatMap { $0.cfi == nil && $0.page == nil && $0.fraction > 0 ? $0.fraction : nil }
         if let web {
             pendingFraction = byFraction
@@ -299,11 +298,9 @@ final class ReaderModel: Identifiable {
         fraction = Book.clampedFraction(locator.fraction)
         self.chapter = chapter
         self.pageLabel = pageLabel
-        if !sawFirstRelocation {
-            sawFirstRelocation = true
-            quietUntil = Date().addingTimeInterval(1.5)
-        } else if Date() >= quietUntil {
+        if settle.isPersonMove(now: Date()) {
             navigated = true
+            isLookUp = false
         }
         guard navigated else { return }
         saveTask?.cancel()
@@ -345,8 +342,8 @@ final class ReaderModel: Identifiable {
         diskLocation = book.location
         entry = BookEntry(book: book, folder: entry.folder)
         onBookChanged(entry)
-        guard !navigated, let place = book.location, !Self.sameSpot(place, before), !Self.sameSpot(place, currentLocator) else { return }
-        quietUntil = Date().addingTimeInterval(1.5)
+        guard !navigated, !isLookUp, let place = book.location, !Self.sameSpot(place, before), !Self.sameSpot(place, currentLocator) else { return }
+        settle.expectMove(now: Date())
         currentLocator = place
         fraction = Book.clampedFraction(place.fraction)
         if let cfi = place.cfi { web?.go(toCFI: cfi) } else if let page = place.page { pdf?.go(toPage: page) } else { web?.go(toFraction: place.fraction) }

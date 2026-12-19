@@ -139,6 +139,10 @@ final class ReaderModel {
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var textSections: [BookTextStore.Section] = []
     @ObservationIgnored private var pendingLink: DeepLink?
+    /// Non-nil while the page shown is a look-up (a link target) and the person has not turned
+    /// a page since: it is not the reading position, so nothing is written and a synced
+    /// position does not pull the page away.
+    @ObservationIgnored private var lookUp: PageSettle?
     @ObservationIgnored private var didPromptFinish = false
 
     init(entry: BookEntry, app: AppModel) {
@@ -230,6 +234,7 @@ final class ReaderModel {
             case .annotation(_, let id): start = annotations.first { $0.id == id }?.locator ?? start
             }
             if start?.cfi != nil || start?.page != nil { pendingLink = nil }
+            if link.isLookUp { lookUp = PageSettle() }
         }
         if let web {
             web.onEvent = { [weak self] in self?.handle($0) }
@@ -479,6 +484,11 @@ final class ReaderModel {
         activeAnnotation = nil
         citation = nil
         refreshEchoes()
+        if var settling = lookUp {
+            let moved = settling.isPersonMove(now: Date())
+            lookUp = moved ? nil : settling
+            if !moved { return }
+        }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
@@ -496,7 +506,7 @@ final class ReaderModel {
     /// device's reading would win the merge and send that device back.
     private func persistLocation() {
         let locator = currentLocator, fraction = fraction
-        guard !isLoading, loadError == nil, !isSamePlace(locator, savedLocator) else { return }
+        guard !isLoading, loadError == nil, lookUp == nil, !isSamePlace(locator, savedLocator) else { return }
         savedLocator = locator
         app.update(entry.id) { book in
             book.location = locator
@@ -515,7 +525,7 @@ final class ReaderModel {
     /// reader opened or last wrote, the page follows it; otherwise their own place stands
     /// and is written, newer, when it settles.
     func followSyncedPosition() {
-        guard !isLoading, loadError == nil, let theirs = app.entry(entry.id)?.book.location,
+        guard !isLoading, loadError == nil, lookUp == nil, let theirs = app.entry(entry.id)?.book.location,
               !isSamePlace(theirs, savedLocator), isSamePlace(currentLocator, savedLocator) else { return }
         savedLocator = theirs
         go(to: theirs)
@@ -527,6 +537,8 @@ final class ReaderModel {
     func previousPage() { turnPage(forward: false) }
 
     private func turnPage(forward: Bool) {
+        // A turn is the person reading on from wherever the look-up left them.
+        lookUp = nil
         selection = nil
         glance = nil
         guard let web else {
@@ -575,6 +587,11 @@ final class ReaderModel {
 
     func follow(_ link: DeepLink) {
         guard !isLoading else { pendingLink = link; return }
+        if link.isLookUp {
+            // Write where the person was reading before the look-up replaces it on screen.
+            persistLocation()
+            lookUp = PageSettle()
+        }
         switch link {
         case .book: break
         case .location(_, let locator): go(to: locator)
