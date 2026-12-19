@@ -314,6 +314,151 @@ final class CoreaderMobileUITests: XCTestCase {
         }
     }
 
+
+    // MARK: Highlights
+
+    /// Long-presses down the page until some text is selected and the mark bar is up.
+    /// Returns the point that worked.
+    private func selectSomeText(x: CGFloat = 0.4) -> CGVector {
+        let surface = element("reader-surface")
+        for y in stride(from: 0.30, through: 0.70, by: 0.04) {
+            let point = CGVector(dx: x, dy: y)
+            surface.coordinate(withNormalizedOffset: point).press(forDuration: 1.0)
+            if element("mark-bar").waitForExistence(timeout: 2) { return point }
+        }
+        XCTFail("long-pressing the page never selected any text")
+        return CGVector(dx: x, dy: 0.5)
+    }
+
+    private func notesFile(for bookFolderPart: String) throws -> String {
+        let root = URL(fileURLWithPath: try XCTUnwrap(env["COREADER_LIBRARY"])).appendingPathComponent("Books")
+        let folder = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: root.path).first { $0.localizedCaseInsensitiveContains(bookFolderPart) })
+        return (try? String(contentsOf: root.appendingPathComponent(folder).appendingPathComponent("notes.md"), encoding: .utf8)) ?? ""
+    }
+
+    private func reopenFromBookPage() {
+        closeReader()
+        element("read-button").tap()
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 30))
+    }
+
+    /// Saves a screenshot when `UITEST_SHOTS` names a folder (for review, not for assertions).
+    private func shot(_ name: String) {
+        guard let dir = env["UITEST_SHOTS"], !dir.isEmpty else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
+    /// Taps down the page until a highlight answers with its edit bar.
+    private func findHighlight(x: CGFloat) -> Bool {
+        for y in stride(from: 0.15, through: 0.85, by: 0.025) {
+            element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            if element("mark-delete").waitForExistence(timeout: 0.7) { return true }
+        }
+        return false
+    }
+
+    func testEPUBHighlightIsOneBarAndSurvivesReopenAndFontChange() throws {
+        let title = try requireTitle("UITEST_EPUB_TITLE")
+        try launch()
+        openBook(titled: title)
+        // Go a little way in, so there is body text on the page.
+        for _ in 0..<3 { edge(true).tap(); _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 0.7) }
+
+        let point = selectSomeText()
+        shot("epub-selection-bar")
+        // One bar only: the system's Copy / Look Up menu must not open over the selection.
+        XCTAssertFalse(app.menuItems["Look Up"].exists || app.buttons["Look Up"].exists, "the system selection menu is on screen next to the reader's bar")
+        for id in ["color-yellow", "color-green", "selection-note", "mark-copy"] {
+            XCTAssertTrue(element(id).exists, "\(id) is missing from the bar")
+        }
+        element("color-green").tap()
+        poll(5, "the bar stayed after highlighting") { !element("mark-bar").exists }
+        poll(10, "the highlight never reached notes.md") { (try? notesFile(for: "atomic")).map { $0.contains("\"color\":\"green\"") && $0.contains("epubcfi(") } ?? false }
+
+        // Tap it: the bar comes back for editing, with Delete.
+        shot("epub-highlighted")
+        // (A long-press selects the nearest word even from a spot beside the text, so the press
+        // point is not reliably on the word: look for the highlight by tapping down the page.)
+        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.55), "tapping a highlight did not open its bar")
+        shot("epub-highlight-bar")
+        element("color-pink").tap()
+        poll(5, "recolouring left the bar up") { !element("mark-bar").exists }
+        poll(10, "the new colour never reached notes.md") { (try? notesFile(for: "atomic"))?.contains("\"color\":\"pink\"") ?? false }
+
+        // Reopen the book: the highlight is drawn again where it was.
+        reopenFromBookPage()
+        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.55), "after reopening, the highlight was not on the page")
+        element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+
+        // Change the font size: the page reflows; the highlight follows its words.
+        element("reader-menu").tap()
+        app.buttons["Appearance"].tap()
+        let size = element("reader-size")
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        shot("epub-appearance")
+        size.adjust(toNormalizedSliderPosition: 0.7)
+        app.buttons["Done"].tap()
+        element("reader-menu").tap()
+        app.buttons["Notes"].tap()
+        element("annotation-row").firstMatch.tap()
+        XCTAssertTrue(findHighlight(x: 0.4) || findHighlight(x: 0.6) || findHighlight(x: 0.25), "after a font change, the highlight was not on the page")
+        shot("epub-after-font-change")
+    }
+
+    func testPDFHighlightPersistsToNotesAndComesBackOnReopen() throws {
+        let title = try requireTitle("UITEST_PDF_TITLE")
+        try launch()
+        openBook(titled: title)
+        poll(10, "the PDF did not report its first page") { element("reader-position").label.contains("Page 1 of") }
+        shot("pdf-open")
+        let point = selectSomeText(x: 0.45)
+        shot("pdf-selection-bar")
+        XCTAssertFalse(app.menuItems["Look Up"].exists || app.buttons["Look Up"].exists, "the system selection menu is on screen next to the reader's bar")
+        element("color-blue").tap()
+        poll(5, "the bar stayed after highlighting") { !element("mark-bar").exists }
+        poll(10, "the PDF highlight never reached notes.md with a page, rectangles and a quote") {
+            guard let notes = try? notesFile(for: "attention") else { return false }
+            return notes.contains("\"color\":\"blue\"") && notes.contains("\"page\":0") && notes.contains("\"rects\":[[")
+        }
+        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.6), "tapping a PDF highlight did not open its bar")
+        shot("pdf-highlight-bar")
+        element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+
+        reopenFromBookPage()
+        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.6), "after reopening, the PDF highlight was not drawn")
+        shot("pdf-reopened")
+    }
+
+    func testPDFReadsAsOneContinuousScrollWithAPageScrubber() throws {
+        let title = try requireTitle("UITEST_PDF_TITLE")
+        try launch()
+        openBook(titled: title)
+        let position = element("reader-position")
+        poll(10, "the PDF did not report its first page") { position.label.contains("Page 1 of") }
+        // A swipe up scrolls through the page instead of turning it: we are still on the same
+        // page after a short swipe, and further on after several.
+        for _ in 0..<4 { element("reader-surface").swipeUp(velocity: .fast) }
+        poll(10, "scrolling the PDF never moved past page 1") { !position.label.contains("Page 1 of") }
+        shot("pdf-scrolled")
+        // Double-tap zooms in; double-tap again returns to fit-width.
+        element("reader-surface").doubleTap()
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 1)
+        shot("pdf-zoomed")
+        element("reader-surface").doubleTap()
+        // The scrubber jumps to a page.
+        element("reader-surface").tap()
+        let scrubber = element("reader-scrubber")
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 5), "the PDF footer has no page scrubber")
+        scrubber.adjust(toNormalizedSliderPosition: 1.0)
+        poll(10, "the scrubber did not jump to the last page") { !position.label.contains("Page 1 of") && position.label.contains("Page ") }
+        // The page sheet lists thumbnails.
+        element("reader-menu").tap()
+        app.buttons["Pages and Outline"].tap()
+        XCTAssertTrue(element("reader-contents").waitForExistence(timeout: 5))
+        shot("pdf-pages-sheet")
+    }
+
     func testPDFTurnsPages() throws {
         let title = try requireTitle("UITEST_PDF_TITLE")
         try launch()
