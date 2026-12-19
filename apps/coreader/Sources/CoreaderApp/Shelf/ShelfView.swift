@@ -38,7 +38,7 @@ struct ShelfView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if shelf.tab == .library, !shelf.hasFilters {
                             Today(shelf: shelf)
-                                .padding(.bottom, 40)
+                                .padding(.bottom, 28)
                         }
                         filters(count: visible.count)
                             .padding(.bottom, 24)
@@ -492,77 +492,75 @@ private struct Today: View {
 
     var body: some View {
         if let lead = current.first {
-            HStack(alignment: .top, spacing: 40) {
+            // One compact row, like Apple Books' Continue: the book to pick up, then today's numbers.
+            HStack(alignment: .center, spacing: 20) {
                 // Keyed by book: every cover file is called cover.jpg, so without this the picture of the
                 // book that was shown first stays when the lead changes.
-                Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 176, grows: true).id(lead.id) }
+                Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 64).id(lead.id) }
                     .buttonStyle(.plain)
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Continue reading").labelStyle(palette)
                     Text(lead.book.title)
-                        .font(Typo.display(34, weight: .regular))
+                        .font(Typo.display(21, weight: .regular))
                         .foregroundStyle(palette.ink)
-                        .lineLimit(2)
-                        .padding(.top, 10)
+                        .lineLimit(1)
+                        .padding(.top, 6)
                     if !lead.book.authorLine.isEmpty {
                         Text(lead.book.shortAuthors)
-                            .font(Typo.serif(16, italic: true))
+                            .font(Typo.serif(14, italic: true))
                             .foregroundStyle(palette.secondary)
-                            .padding(.top, 4)
+                            .lineLimit(1)
+                            .padding(.top, 2)
                     }
-
-                    HStack(spacing: 12) {
-                        ProgressLine(value: lead.book.progress).frame(width: 220)
+                    HStack(spacing: 10) {
+                        ProgressLine(value: lead.book.progress).frame(width: 160)
                         Text(progressText(lead.book))
                             .font(Typo.ui(12).monospacedDigit())
                             .foregroundStyle(palette.secondary)
+                            .lineLimit(1)
                     }
-                    .padding(.top, 22)
-
-                    HStack(spacing: 10) {
-                        Button { app.open(lead.id) } label: {
-                            Text("Resume")
-                                .font(Typo.ui(13, weight: .semibold))
-                                .foregroundStyle(palette.page)
-                                .padding(.horizontal, 20)
-                                .frame(height: 34)
-                                .background(palette.accent, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.defaultAction)
-
-                        if current.count > 1 {
-                            HStack(spacing: -18) {
-                                ForEach(current.dropFirst().prefix(4)) { other in
-                                    Button { app.open(other.id) } label: { BookCover(entry: other, width: 30) }
-                                        .buttonStyle(.plain)
-                                        .help(other.book.title)
-                                        .padding(.leading, 24)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 22)
-                    Spacer(minLength: 0)
+                    .padding(.top, 10)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                if current.count > 1 {
+                    HStack(spacing: 8) {
+                        ForEach(current.dropFirst().prefix(3)) { other in
+                            Button { app.open(other.id) } label: { BookCover(entry: other, width: 40) }
+                                .buttonStyle(.plain)
+                                .help(other.book.title)
+                        }
+                    }
+                }
+
+                Button { app.open(lead.id) } label: {
+                    Text("Resume")
+                        .font(Typo.ui(13, weight: .semibold))
+                        .foregroundStyle(palette.page)
+                        .padding(.horizontal, 18)
+                        .frame(height: 30)
+                        .background(palette.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+
                 TodayStats()
-                    .frame(width: 250)
+                    .frame(width: 230)
             }
-            .frame(height: 264)
+            .frame(height: 100)
         } else {
-            HStack(alignment: .top) {
+            HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Nothing on the go").labelStyle(palette)
                     Text("Pick a book to start.")
-                        .font(Typo.display(30, weight: .regular))
+                        .font(Typo.display(24, weight: .regular))
                         .foregroundStyle(palette.ink)
                 }
                 Spacer()
-                TodayStats().frame(width: 250)
+                TodayStats().frame(width: 230)
             }
+            .frame(height: 100)
         }
     }
 
@@ -574,7 +572,7 @@ private struct Today: View {
     }
 }
 
-/// Today's reading: minutes, streak, the week, and the review waiting.
+/// Today's reading: minutes, streak, notes, and the review waiting.
 private struct TodayStats: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -583,58 +581,34 @@ private struct TodayStats: View {
         let review = app.review
         VStack(alignment: .leading, spacing: 0) {
             Text("Today").labelStyle(palette)
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
+            HStack(alignment: .firstTextBaseline, spacing: 20) {
                 stat("\(review.secondsToday.minutes)", "min read")
-                stat("\(review.streak)", review.streak == 1 ? "day streak" : "day streak")
+                stat("\(review.streak)", "day streak")
                 stat("\(review.all.filter { $0.annotation.kind != .image }.count)", "notes")
             }
-            .padding(.top, 12)
-
-            HStack(alignment: .bottom, spacing: 5) {
-                let peak = max(review.week.map(\.seconds).max() ?? 0, 20 * 60)
-                ForEach(Array(review.week.enumerated()), id: \.offset) { _, day in
-                    VStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(day.seconds >= 300 ? palette.accent.opacity(0.85) : palette.rule)
-                            .frame(height: max(3, 34 * day.seconds / peak))
-                        Text(day.day.formatted(.dateTime.weekday(.narrow)))
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(palette.tertiary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52, alignment: .bottom)
-                    .help("\(day.seconds.minutes) min")
-                }
-            }
-            .padding(.top, 18)
-
-            Spacer(minLength: 12)
+            .padding(.top, 8)
 
             Button { app.overlay = .review } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "rectangle.stack").font(.system(size: 12))
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.stack").font(.system(size: 11))
                     Text(review.due.isEmpty ? "Review is clear for today" : "\(review.due.count) highlight\(review.due.count == 1 ? "" : "s") to review")
-                        .font(Typo.ui(12.5, weight: .medium))
-                    Spacer()
-                    if !review.due.isEmpty { Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold)) }
+                        .font(Typo.ui(12, weight: .medium))
+                    if !review.due.isEmpty { Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)) }
                 }
-                .foregroundStyle(review.due.isEmpty ? palette.tertiary : palette.ink)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(palette.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(palette.rule, lineWidth: 0.5))
+                .foregroundStyle(review.due.isEmpty ? palette.tertiary : palette.accent)
             }
             .buttonStyle(.plain)
             .disabled(review.due.isEmpty)
+            .padding(.top, 8)
         }
-        .padding(.leading, 28)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.leading, 24)
+        .frame(maxHeight: .infinity, alignment: .center)
         .overlay(alignment: .leading) { Rectangle().fill(palette.rule).frame(width: 0.5) }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(Typo.display(26, weight: .regular).monospacedDigit()).foregroundStyle(palette.ink)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(Typo.display(22, weight: .regular).monospacedDigit()).foregroundStyle(palette.ink)
             Text(label).font(Typo.ui(11)).foregroundStyle(palette.secondary)
         }
     }
