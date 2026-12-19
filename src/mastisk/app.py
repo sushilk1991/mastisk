@@ -14,6 +14,7 @@ from mastisk.paths import pwa_dir
 from mastisk.restart_control import _control_server
 from mastisk.routes import (
     agents_route,
+    apple_books,
     articles,
     artifacts_route,
     ask,
@@ -161,6 +162,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router)
     app.include_router(coreader.router)
     app.include_router(reading_library.router)
+    app.include_router(apple_books.router)
     app.include_router(inventory.router)
     app.include_router(content.router)
     app.include_router(reminders.router)

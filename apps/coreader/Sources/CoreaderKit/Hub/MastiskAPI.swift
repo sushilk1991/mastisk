@@ -87,7 +87,23 @@ public struct MastiskAPI: Sendable {
         try await get(HubConversation.self, "/api/ask/conversations/\(HubRequest.segment(id))")
     }
 
+    /// The books in Apple Books on the Mac that hosts Mastisk. A 503 carries the reason
+    /// (no Apple Books library, no `coreader` command) in its message.
+    public func appleBooks() async throws -> [HubAppleBook] {
+        struct Page: Decodable { var books: [HubAppleBook] }
+        return try await get(Page.self, "/api/library/apple-books", timeout: 90).books
+    }
+
     // MARK: Writes
+
+    /// Copies Apple Books books into the Mastisk library (Apple Books is only read). Results
+    /// come back in the order of `ids`; Mastisk takes 20 ids a call and may need minutes
+    /// for a large book. Not retried or queued: the caller sees the failure.
+    public func importAppleBooks(ids: [String]) async throws -> [HubAppleBookImport] {
+        struct Body: Encodable { var ids: [String] }
+        struct Page: Decodable { var results: [HubAppleBookImport] }
+        return try await decode(Page.self, from: send(.post, "/api/library/apple-books/import", body: json(Body(ids: ids)), timeout: 660)).results
+    }
 
     @discardableResult
     public func createNote(text: String, source: HubNoteSource = .pwa, idempotencyKey: String) async throws -> HubCreatedNote {

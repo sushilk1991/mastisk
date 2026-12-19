@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var filter = ShelfFilter()
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var shelfWidth: CGFloat = 0
+    @State private var showAppleBooks = false
 
     var body: some View {
         @Bindable var app = app
@@ -57,7 +58,12 @@ struct LibraryView: View {
         .background(palette.page)
         .searchable(text: $filter.query, prompt: "Title, author or tag")
         .refreshable { await app.sync(); await app.reloadBooks() }
+        .sheet(isPresented: $showAppleBooks) { AppleBooksImportView() }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showAppleBooks = true } label: { Label("Import from Apple Books", systemImage: "square.and.arrow.down") }
+                    .accessibilityIdentifier("apple-books-button")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort by", selection: $filter.sort) {
