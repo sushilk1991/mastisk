@@ -905,6 +905,11 @@ CREATE TABLE IF NOT EXISTS ask_conversations (
   title              TEXT NOT NULL,
   mode               TEXT NOT NULL DEFAULT 'wiki' CHECK(mode IN ('wiki', 'research')),
   context_article_id TEXT,
+  -- A note, book or digest day the thread is about ('note' | 'book' | 'digest');
+  -- an article scope lives in context_article_id.
+  scope_kind         TEXT,
+  scope_id           TEXT,
+  scope_label        TEXT,
   created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
