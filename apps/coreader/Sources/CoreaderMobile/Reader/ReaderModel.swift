@@ -1,0 +1,378 @@
+import CoreaderKit
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+
+/// How the page looks. Saved on the phone, not in the library: it is a taste of this device.
+struct ReaderPrefs: Codable, Equatable {
+    var theme: ReaderTheme = .automatic
+    var fontSize: Double = 18
+
+    static let key = "reader.prefs.v1"
+
+    static func load() -> ReaderPrefs {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let prefs = try? JSONDecoder().decode(ReaderPrefs.self, from: data) else { return ReaderPrefs() }
+        return prefs
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+
+    /// The object `bridge.js` `applySettings` expects: one column, paged, phone margins.
+    func webPayload(theme resolved: ReaderTheme, isArticle: Bool) -> [String: Any] {
+        let p = resolved.palette.hex
+        return [
+            "dark": resolved.isDark,
+            "ink": p["ink"]!, "accent": p["accent"]!, "selection": p["selection"]!, "rule": p["rule"]!,
+            "fontFamily": "'Iowan Old Style', Palatino, Georgia, serif",
+            // Saved articles always take the reading typeface: their own styling is the web's.
+            "overrideFonts": isArticle,
+            "fontSize": fontSize,
+            "lineHeight": 1.55,
+            "justify": false,
+            "flow": "paginated",
+            "animated": true,
+            "columns": 1,
+            "maxInlineSize": 680,
+            "gap": 6,
+            "margin": 24,
+        ]
+    }
+}
+
+/// One open book: its file, notes, position and the reader on screen.
+@MainActor
+@Observable
+final class ReaderModel: Identifiable {
+    enum Phase: Equatable {
+        case waiting(FileAvailability)
+        case failed(String)
+        case ready
+    }
+
+    enum Sheet: Identifiable, Equatable {
+        case notes, contents, appearance, newNote
+        case annotation(String)
+
+        var id: String {
+            if case .annotation(let id) = self { return "annotation-\(id)" }
+            return String(describing: self)
+        }
+    }
+
+    let id = UUID()
+    private(set) var entry: BookEntry
+    private(set) var phase: Phase = .waiting(.local)
+    private(set) var annotations: [Annotation] = []
+    private(set) var selection: SelectionDraft?
+    /// The selection is in the lower half of the page, so its bar goes at the top, out of
+    /// the way.
+    private(set) var selectionIsLow = false
+    private(set) var toc: [WebReaderEvent.TOCEntry] = []
+    private(set) var fraction = 0.0
+    private(set) var chapter = ""
+    private(set) var pageLabel = ""
+    var chromeVisible = true
+    /// A quiet line on how to turn the page, shown the first time any book is opened.
+    private(set) var showsTurnHint = false
+    var sheet: Sheet?
+    var message: String?
+    var scheme: ColorScheme = .light {
+        didSet { if scheme != oldValue { applyAppearance() } }
+    }
+    var prefs = ReaderPrefs.load() {
+        didSet {
+            prefs.save()
+            applyAppearance()
+        }
+    }
+
+    let web: WebReaderController?
+    let pdf: PDFReaderController?
+
+    private let writer: LibraryWriter
+    private let link: DeepLink?
+    private let onBookChanged: @MainActor (BookEntry) -> Void
+    private var currentLocator: Locator
+    private var saveTask: Task<Void, Never>?
+    private var started = false
+    /// A link by fraction only (`coreader://open?book=…&at=0.4`) has no CFI to restore: go
+    /// there once the book has first been shown.
+    private var pendingFraction: Double?
+
+    init(entry: BookEntry, link: DeepLink?, writer: LibraryWriter, onBookChanged: @escaping @MainActor (BookEntry) -> Void) {
+        self.entry = entry
+        self.link = link
+        self.writer = writer
+        self.onBookChanged = onBookChanged
+        currentLocator = entry.book.location ?? Locator(fraction: Book.clampedFraction(entry.book.progress))
+        fraction = Book.clampedFraction(entry.book.progress)
+        if entry.book.format == .pdf {
+            pdf = PDFReaderController()
+            web = nil
+        } else {
+            web = WebReaderController()
+            pdf = nil
+        }
+    }
+
+    var palette: Palette { prefs.theme.resolved(scheme).palette }
+    var title: String { entry.book.title }
+    var isPDF: Bool { pdf != nil }
+
+    // MARK: Opening
+
+    func start() async {
+        guard !started else { return }
+        started = true
+        phase = .waiting(CloudFiles.availability(of: entry.fileURL))
+        let arrived = await CloudFiles.ensureLocal(entry.fileURL) { [weak self] state in
+            Task { @MainActor in self?.phase = .waiting(state) }
+        }
+        guard arrived else {
+            started = false
+            phase = .failed(CloudFiles.availability(of: entry.fileURL) == .missing
+                ? "The book file is not in the library folder."
+                : "The book is still in iCloud and could not be downloaded. Check your connection and try again.")
+            return
+        }
+        do {
+            annotations = try await writer.annotations(of: entry)
+        } catch {
+            // Reading goes on; the notes panel says why it is empty.
+            message = error.localizedDescription
+        }
+        do {
+            entry = try await writer.updateBook(entry) { $0.markingOpened(now: Date()) }
+            onBookChanged(entry)
+        } catch {
+            message = error.localizedDescription
+        }
+        openDocument()
+    }
+
+    func retry() async { await start() }
+
+    private func openDocument() {
+        var start = entry.book.location
+        switch link {
+        case .location(_, let locator)?: start = locator
+        case .annotation(_, let id)?: start = annotations.first { $0.id == id }?.locator ?? start
+        default: break
+        }
+        currentLocator = start ?? currentLocator
+        let byFraction = start.flatMap { $0.cfi == nil && $0.page == nil && $0.fraction > 0 ? $0.fraction : nil }
+        if let web {
+            pendingFraction = byFraction
+            web.onEvent = { [weak self] in self?.handle($0) }
+            web.open(file: entry.fileURL, lastCFI: start?.cfi, marks: annotations.compactMap(mark(for:)), settings: webSettings)
+        } else if let pdf {
+            pdf.onEvent = { [weak self] in self?.handle($0) }
+            pdf.open(file: entry.fileURL, page: start?.page, fraction: byFraction, annotations: annotations)
+        }
+    }
+
+    private var webSettings: [String: Any] {
+        prefs.webPayload(theme: prefs.theme.resolved(scheme), isArticle: entry.book.format == .article)
+    }
+
+    private func applyAppearance() {
+        guard phase == .ready else { return }
+        web?.apply(settings: webSettings)
+    }
+
+    // MARK: Events
+
+    private func handle(_ event: WebReaderEvent) {
+        switch event {
+        case .ready:
+            break
+        case .opened(_, let toc):
+            self.toc = toc
+            phase = .ready
+            presentTurnHint()
+        case .openFailed(let reason):
+            phase = .failed(reason)
+        case .relocated(let cfi, let fraction, let chapter, let page):
+            if let target = pendingFraction {
+                pendingFraction = nil
+                web?.go(toFraction: target)
+            }
+            relocated(Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter, pageLabel: page)
+        case .selection(let text, let cfi, let chapter, let fraction, let anchorY):
+            selection = SelectionDraft(text: text, locator: Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter)
+            selectionIsLow = anchorY > 0.5
+        case .selectionCleared:
+            selection = nil
+        case .annotationTapped(let id):
+            sheet = .annotation(id)
+        case .tap(let x):
+            tapped(x: x)
+        case .externalLink(let url):
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func handle(_ event: PDFReaderEvent) {
+        switch event {
+        case .opened:
+            phase = .ready
+            presentTurnHint()
+        case .openFailed(let reason):
+            phase = .failed(reason)
+        case .relocated(let page, let count):
+            relocated(Locator.pdfPage(page, of: count), chapter: "", pageLabel: "Page \(page + 1) of \(count)")
+        case .selection(let draft, let anchorY):
+            selection = draft
+            selectionIsLow = anchorY > 0.5
+        case .selectionCleared:
+            selection = nil
+        case .tap(let x):
+            tapped(x: x)
+        case .annotationTapped(let id):
+            sheet = .annotation(id)
+        }
+    }
+
+    private static let turnHintKey = "reader.turnHintShown"
+
+    private func presentTurnHint() {
+        guard !UserDefaults.standard.bool(forKey: Self.turnHintKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.turnHintKey)
+        showsTurnHint = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(7))
+            self?.showsTurnHint = false
+        }
+    }
+
+    private func tapped(x: Double) {
+        showsTurnHint = false
+        if x < 0.22 { previousPage() } else if x > 0.78 { nextPage() } else { chromeVisible.toggle() }
+    }
+
+    private func relocated(_ locator: Locator, chapter: String, pageLabel: String) {
+        currentLocator = locator
+        fraction = Book.clampedFraction(locator.fraction)
+        self.chapter = chapter
+        self.pageLabel = pageLabel
+        selection = nil
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            await self?.persist()
+        }
+    }
+
+    /// Writes the reading position to `book.json` as it is now.
+    func persist() async {
+        guard phase == .ready else { return }
+        do {
+            entry = try await writer.recordPosition(currentLocator, in: entry)
+            onBookChanged(entry)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Called when the reader closes: the pending save must not be lost.
+    func finish() async {
+        saveTask?.cancel()
+        await persist()
+    }
+
+    // MARK: Navigation
+
+    func nextPage() { showsTurnHint = false; web?.next(); pdf?.next() }
+    func previousPage() { showsTurnHint = false; web?.previous(); pdf?.previous() }
+
+    func go(to item: WebReaderEvent.TOCEntry) {
+        web?.go(toHref: item.href)
+        sheet = nil
+    }
+
+    func go(to annotation: Annotation) {
+        if let cfi = annotation.locator.cfi { web?.go(toCFI: cfi) }
+        if let page = annotation.locator.page { pdf?.go(toPage: page) }
+        sheet = nil
+    }
+
+    // MARK: Notes
+
+    var lastColor: HighlightColor {
+        get { UserDefaults.standard.string(forKey: "highlight.lastColor").flatMap(HighlightColor.init(rawValue:)) ?? .yellow }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "highlight.lastColor") }
+    }
+
+    func highlight(_ color: HighlightColor, thenNote: Bool = false) async {
+        guard let selection else { return }
+        lastColor = color
+        do {
+            let made = try await writer.highlight(selection, color: color, in: entry)
+            upsert(made)
+            web?.clearSelection()
+            pdf?.clearSelection()
+            self.selection = nil
+            if thenNote { sheet = .annotation(made.id) }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func edit(_ id: String, _ change: AnnotationChange) async {
+        do {
+            if let updated = try await writer.change(id, in: entry, change) {
+                upsert(updated)
+            } else {
+                forget(id)
+                message = "That note was removed on another device."
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func delete(_ id: String) async {
+        do {
+            try await writer.remove(id, from: entry)
+            forget(id)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func addNote(_ text: String) async {
+        guard let text = CaptureText.cleaned(text) else { return }
+        do {
+            upsert(try await writer.addNote(text, to: entry))
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func upsert(_ annotation: Annotation) {
+        if let index = annotations.firstIndex(where: { $0.id == annotation.id }) {
+            annotations[index] = annotation
+        } else {
+            annotations.append(annotation)
+        }
+        annotations.sort { ($0.locator.fraction, $0.createdAt) < ($1.locator.fraction, $1.createdAt) }
+        if let mark = mark(for: annotation) { web?.update(mark) }
+        pdf?.update(annotation)
+    }
+
+    private func forget(_ id: String) {
+        annotations.removeAll { $0.id == id }
+        web?.removeAnnotation(id: id)
+        pdf?.remove(id: id)
+    }
+
+    private func mark(for annotation: Annotation) -> WebReaderController.Mark? {
+        guard annotation.kind == .highlight, let cfi = annotation.locator.cfi else { return nil }
+        return .init(id: annotation.id, cfi: cfi, color: annotation.color, hasNote: !annotation.note.isEmpty)
+    }
+}

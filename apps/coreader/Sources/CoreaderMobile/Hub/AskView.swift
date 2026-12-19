@@ -1,0 +1,86 @@
+import CoreaderKit
+import SwiftUI
+
+struct AskView: View {
+    let openSync: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @State private var question = ""
+    @FocusState private var typing: Bool
+
+    private var screens: HubScreens? { app.screens }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HubBannerStack(banners: HubBanner.make(isOffline: false, fetchedAt: nil, status: app.hubStatus), openSync: openSync)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let turns = screens?.ask.turns, !turns.isEmpty {
+                            ForEach(turns) { turn in TurnView(turn: turn, retry: { question = turn.question }).id(turn.id) }
+                        } else {
+                            Text("Ask your Mastisk a question. It answers from your notes, articles and sources, and needs a connection.")
+                                .font(Typo.ui(15)).foregroundStyle(palette.secondary)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: screens?.ask.turns.count) { _, _ in
+                    if let last = screens?.ask.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("Ask something", text: $question, prompt: Text("Ask something").foregroundStyle(palette.secondary), axis: .vertical)
+                    .lineLimit(1...4)
+                    .accessibilityIdentifier("ask-field")
+                    .focused($typing)
+                    .padding(10)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                Button { Task { await send() } } label: { Image(systemName: "arrow.up.circle.fill").font(.largeTitle).tapTarget() }
+                    .disabled(CaptureText.cleaned(question) == nil || screens?.ask.isWaiting == true)
+                    .accessibilityLabel("Send")
+                    .accessibilityIdentifier("ask-send")
+            }
+            .padding(12)
+            .background(palette.page)
+        }
+    }
+
+    private func send() async {
+        guard let screens, let hub = app.hub, let turn = screens.ask.ask(question) else { return }
+        let text = question
+        question = ""
+        do {
+            let answer = try await hub.api.ask(text, conversationID: screens.ask.conversationID)
+            screens.ask.answer(turn, with: answer)
+        } catch {
+            screens.ask.fail(turn, HubErrorText.message(for: error))
+        }
+    }
+}
+
+private struct TurnView: View {
+    let turn: AskTranscript.Turn
+    let retry: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(turn.question).font(Typo.ui(15, weight: .semibold)).foregroundStyle(palette.ink)
+            switch turn.result {
+            case .waiting:
+                HStack(spacing: 8) { ProgressView(); Text("Thinking. This can take a minute.").font(Typo.ui(13)).foregroundStyle(palette.secondary) }
+            case .answer(let text, let sources):
+                ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
+                if !sources.isEmpty {
+                    Text("Sources: " + sources.joined(separator: ", ")).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+                }
+            case .failed(let reason):
+                Text(reason).font(Typo.ui(14)).foregroundStyle(palette.danger)
+                Button("Ask again", action: retry).font(Typo.ui(13))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

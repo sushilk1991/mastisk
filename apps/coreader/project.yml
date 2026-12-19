@@ -1,0 +1,193 @@
+name: Coreader
+options:
+  createIntermediateGroups: true
+  developmentLanguage: en
+  groupSortPosition: top
+
+packages:
+  Coreader:
+    path: .
+
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    CURRENT_PROJECT_VERSION: 7
+    MARKETING_VERSION: 1.0.5
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  Coreader:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources/CoreaderApp
+        excludes:
+          - "Web/**"
+      # Folder reference: the web reader loads modules by relative path, so the tree
+      # must reach the bundle unflattened.
+      - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+      # The agent skill ships inside the app so Settings can install it.
+      - path: integrations/skill
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Coreader
+        product: CoreaderKit
+      # The `coreader` command rides inside the app (Contents/Helpers) and is linked
+      # into ~/.local/bin from Settings.
+      - target: CoreaderCLI
+        embed: false
+        link: false
+      - sdk: PDFKit.framework
+      - sdk: WebKit.framework
+    postBuildScripts:
+      - name: Embed coreader command
+        script: |
+          mkdir -p "${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
+          cp -f "${BUILT_PRODUCTS_DIR}/coreader" "${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/coreader"
+        inputFiles:
+          - ${BUILT_PRODUCTS_DIR}/coreader
+        outputFiles:
+          - ${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/coreader
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader
+        PRODUCT_NAME: Coreader
+        PRODUCT_MODULE_NAME: CoreaderApp
+        ENABLE_HARDENED_RUNTIME: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Sources/CoreaderApp/Info.plist
+      properties:
+        CFBundleDisplayName: Coreader
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: "15.0"
+        NSHumanReadableCopyright: ""
+        CFBundleURLTypes:
+          - CFBundleURLName: com.sushil.coreader
+            CFBundleURLSchemes: [coreader]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: Kindle book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            CFBundleTypeExtensions: [mobi, azw3, azw, prc]
+
+  CoreaderCLI:
+    type: tool
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources/coreader-cli
+    dependencies:
+      - package: Coreader
+        product: CoreaderKit
+    settings:
+      base:
+        PRODUCT_NAME: coreader
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.cli
+        SKIP_INSTALL: YES
+
+  # The iPhone companion: the same library folder (picked once in iCloud Drive) and the
+  # same Mastisk, reached over the tailnet. Shares CoreaderKit and the web reader.
+  CoreaderMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/CoreaderMobile
+      - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Coreader
+        product: CoreaderKit
+      - sdk: PDFKit.framework
+      - sdk: WebKit.framework
+    # Debug builds only: let the app talk plain http to the simulator's own loopback (for the
+    # debug-only COREADER_MASTISK_URL). Added to the built Info.plist so Release never has it;
+    # there is no arbitrary-loads exception in any configuration.
+    postBuildScripts:
+      - name: Debug-only ATS exception for local networking
+        basedOnDependencyAnalysis: false
+        # Declared as an input so it runs after the plist is written, not before it.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          if [ "${CONFIGURATION}" = "Debug" ]; then
+            plist="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+          fi
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile
+        PRODUCT_NAME: Coreader
+        PRODUCT_MODULE_NAME: CoreaderMobile
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        # The Mac target signs ad hoc; a phone needs a real team (Signing & Capabilities).
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+    info:
+      path: Sources/CoreaderMobile/Info.plist
+      properties:
+        CFBundleDisplayName: Coreader
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.sushil.coreader.mobile
+            CFBundleURLSchemes: [coreader]
+
+  # XCUITest bundle for the phone app. Run it against a Debug build with a synthetic library
+  # (docs/iphone.md, "UI tests"): it reads COREADER_LIBRARY and friends from the test
+  # runner's environment (xcodebuild passes TEST_RUNNER_<NAME> as <NAME>).
+  CoreaderMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Tests/CoreaderMobileUITests
+    dependencies:
+      - target: CoreaderMobile
+    settings:
+      base:
+        # XCTest's UI API is main-actor in recent SDKs; Swift 5 mode keeps the test file plain.
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  Coreader:
+    build:
+      targets:
+        Coreader: all
+  CoreaderMobile:
+    build:
+      targets:
+        CoreaderMobile: all
+    test:
+      config: Debug
+      targets:
+        - CoreaderMobileUITests
