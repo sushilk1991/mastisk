@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from mastisk.coreader.sync import deep_link as coreader_deep_link
+from mastisk.coreader.sync import passage_link
 from mastisk.coreader.sync import read_notes as read_coreader_notes
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
@@ -719,7 +720,8 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
             if kind == "journal":
                 title = f"Journal {title}"
             if kind == "coreader":
-                href = coreader_deep_link(row["id"])
+                # Land on the highlight that matched, not just the book.
+                href = passage_link(body, first) or coreader_deep_link(row["id"])
             matched.append((score, {
                 "kind": kind,
                 "id": str(row["id"]),

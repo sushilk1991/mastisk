@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import sys
 import threading
@@ -38,6 +39,18 @@ _last_scan: dict[str, Any] | None = None
 
 def deep_link(book_id: object) -> str:
     return f"coreader://open?book={quote(str(book_id), safe='')}"
+
+
+# Every annotation block in notes.md ends with its own link, e.g.
+# `[p. 42](coreader://open?book=…&a=…)`, so the block holding a given offset ends
+# with the first such link after it.
+_PASSAGE_LINK = re.compile(r"\]\((coreader://open\?[^)\s]*[?&]a=[^)\s]+)\)")
+
+
+def passage_link(notes: str, offset: int) -> str | None:
+    """The link to the annotation whose block contains `offset`, if there is one."""
+    match = _PASSAGE_LINK.search(notes, max(0, offset))
+    return match.group(1) if match else None
 
 
 def scan_coreader() -> dict[str, Any]:

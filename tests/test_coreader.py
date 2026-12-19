@@ -345,6 +345,27 @@ def test_ask_reads_the_notes_file_itself_and_cites_the_deep_link(
     assert "shallow work expands to fill the day" in prompts[0]
 
 
+def test_ask_source_lands_on_the_matching_highlight(db, data_tmp, library, monkeypatch) -> None:
+    from mastisk.app import create_app
+    from mastisk.coreader.sync import passage_link, scan_coreader
+
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        return "Deep work is rare. [S1]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    response = TestClient(create_app()).post(
+        "/api/ask", json={"question": "increasingly rare", "mode": "wiki"},
+    )
+
+    assert response.status_code == 200
+    assert "coreader://open?book=7F3A9C2E-1B44-4D0A-9E55-0A1B2C3D4E5F&a=a1" in response.text
+    # After the last linked block there is no passage to land on.
+    assert passage_link(DEEP_WORK_NOTES, DEEP_WORK_NOTES.index("Clarity about")) is None
+
+
 def test_api_reports_state_and_rescans(db, data_tmp, library) -> None:
     from mastisk.app import create_app
 
