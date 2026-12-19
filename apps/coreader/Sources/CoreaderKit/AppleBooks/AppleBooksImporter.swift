@@ -1,3 +1,5 @@
+#if os(macOS)
+// Apple Books keeps its library only on the Mac.
 import Foundation
 
 // Packing and iCloud downloads run local tools, which only a Mac can do.
@@ -128,5 +130,7 @@ enum CloudDownload {
         _ = try? await CoverProcessRunner().run(command)
     }
 }
+
+#endif
 
 #endif

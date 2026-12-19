@@ -1,3 +1,5 @@
+#if os(macOS)
+// Apple Books keeps its library only on the Mac.
 import CryptoKit
 import Foundation
 import SQLite3
@@ -248,5 +250,7 @@ private final class LockedFlag: @unchecked Sendable {
         #expect(CloudDownload.isReadable(fx.pdf))
     }
 }
+
+#endif
 
 #endif

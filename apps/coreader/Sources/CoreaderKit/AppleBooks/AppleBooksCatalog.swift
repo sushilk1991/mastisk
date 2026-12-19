@@ -1,3 +1,5 @@
+#if os(macOS)
+// Apple Books keeps its library only on the Mac.
 import Foundation
 import SQLite3
 
@@ -181,3 +183,5 @@ public enum AppleBooksCatalog {
         return names
     }
 }
+
+#endif
