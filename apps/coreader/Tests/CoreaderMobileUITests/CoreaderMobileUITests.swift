@@ -109,6 +109,8 @@ final class CoreaderMobileUITests: XCTestCase {
 
     private func closeReader() {
         let close = element("reader-close")
+        // A tap on the middle of the page hides the controls: bring them back if they are away.
+        if !close.waitForExistence(timeout: 2) { element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         XCTAssertTrue(close.waitForExistence(timeout: 5), "the reader's close button is missing")
         close.tap()
         XCTAssertTrue(element("read-button").waitForExistence(timeout: 10), "closing the reader did not return to the book page")
@@ -336,6 +338,14 @@ final class CoreaderMobileUITests: XCTestCase {
         return (try? String(contentsOf: root.appendingPathComponent(folder).appendingPathComponent("notes.md"), encoding: .utf8)) ?? ""
     }
 
+    /// Opens the reader menu, bringing the controls back first if a tap on the page hid them.
+    private func openReaderMenu() {
+        let menu = element("reader-menu")
+        if !menu.waitForExistence(timeout: 2) { element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the reader menu is missing")
+        menu.tap()
+    }
+
     private func reopenFromBookPage() {
         closeReader()
         element("read-button").tap()
@@ -350,8 +360,10 @@ final class CoreaderMobileUITests: XCTestCase {
     }
 
     /// Taps down the page until a highlight answers with its edit bar.
-    private func findHighlight(x: CGFloat) -> Bool {
-        for y in stride(from: 0.15, through: 0.85, by: 0.025) {
+    /// `near` narrows the sweep to a fine band round a known row (a PDF line is a few points tall).
+    private func findHighlight(x: CGFloat, near row: CGFloat? = nil) -> Bool {
+        let rows = row.map { Array(stride(from: $0 - 0.03, through: $0 + 0.03, by: 0.005)) } ?? Array(stride(from: 0.15, through: 0.85, by: 0.025))
+        for y in rows {
             element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
             if element("mark-delete").waitForExistence(timeout: 0.7) { return true }
         }
@@ -392,14 +404,14 @@ final class CoreaderMobileUITests: XCTestCase {
         element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
 
         // Change the font size: the page reflows; the highlight follows its words.
-        element("reader-menu").tap()
+        openReaderMenu()
         app.buttons["Appearance"].tap()
         let size = element("reader-size")
         XCTAssertTrue(size.waitForExistence(timeout: 5))
         shot("epub-appearance")
         size.adjust(toNormalizedSliderPosition: 0.7)
         app.buttons["Done"].tap()
-        element("reader-menu").tap()
+        openReaderMenu()
         app.buttons["Notes"].tap()
         element("annotation-row").firstMatch.tap()
         XCTAssertTrue(findHighlight(x: 0.4) || findHighlight(x: 0.6) || findHighlight(x: 0.25), "after a font change, the highlight was not on the page")
@@ -417,16 +429,18 @@ final class CoreaderMobileUITests: XCTestCase {
         XCTAssertFalse(app.menuItems["Look Up"].exists || app.buttons["Look Up"].exists, "the system selection menu is on screen next to the reader's bar")
         element("color-blue").tap()
         poll(5, "the bar stayed after highlighting") { !element("mark-bar").exists }
+        shot("pdf-highlighted")
         poll(10, "the PDF highlight never reached notes.md with a page, rectangles and a quote") {
             guard let notes = try? notesFile(for: "attention") else { return false }
             return notes.contains("\"color\":\"blue\"") && notes.contains("\"page\":0") && notes.contains("\"rects\":[[")
         }
-        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.6), "tapping a PDF highlight did not open its bar")
+        XCTAssertTrue(findHighlight(x: point.dx, near: point.dy) || findHighlight(x: point.dx - 0.05, near: point.dy), "tapping a PDF highlight did not open its bar")
         shot("pdf-highlight-bar")
         element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        shot("pdf-after-bar")
 
         reopenFromBookPage()
-        XCTAssertTrue(findHighlight(x: point.dx) || findHighlight(x: 0.3) || findHighlight(x: 0.6), "after reopening, the PDF highlight was not drawn")
+        XCTAssertTrue(findHighlight(x: point.dx, near: point.dy) || findHighlight(x: point.dx - 0.05, near: point.dy), "after reopening, the PDF highlight was not drawn")
         shot("pdf-reopened")
     }
 
@@ -447,13 +461,13 @@ final class CoreaderMobileUITests: XCTestCase {
         shot("pdf-zoomed")
         element("reader-surface").doubleTap()
         // The scrubber jumps to a page.
-        element("reader-surface").tap()
         let scrubber = element("reader-scrubber")
+        if !scrubber.waitForExistence(timeout: 2) { element("reader-surface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         XCTAssertTrue(scrubber.waitForExistence(timeout: 5), "the PDF footer has no page scrubber")
         scrubber.adjust(toNormalizedSliderPosition: 1.0)
         poll(10, "the scrubber did not jump to the last page") { !position.label.contains("Page 1 of") && position.label.contains("Page ") }
         // The page sheet lists thumbnails.
-        element("reader-menu").tap()
+        openReaderMenu()
         app.buttons["Pages and Outline"].tap()
         XCTAssertTrue(element("reader-contents").waitForExistence(timeout: 5))
         shot("pdf-pages-sheet")

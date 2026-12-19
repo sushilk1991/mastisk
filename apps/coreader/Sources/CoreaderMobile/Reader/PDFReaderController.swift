@@ -207,13 +207,19 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
             let point = gesture.location(in: view)
             guard let page = view.page(for: point, nearest: true) else { return }
             let onPage = view.convert(point, to: page)
+            // The text block of the page, and of the tapped line: a line about half the block
+            // is one column of two, so zoom to it; anything else zooms to the whole block.
             let box = page.bounds(for: view.displayBox)
-            var width = box.width * 0.9
-            if let line = page.selectionForLine(at: onPage)?.bounds(for: page), line.width > box.width * 0.3 { width = line.width }
-            let scale = min(max(view.bounds.width / (width * 1.06), fitScale * 1.25), fitScale * 3.5)
+            let block = page.selection(for: box)?.bounds(for: page).intersection(box) ?? box
+            var column = block
+            if let line = page.selectionForLine(at: onPage)?.bounds(for: page),
+               line.width > block.width * 0.3, line.width < block.width * 0.65 {
+                column = CGRect(x: line.minX, y: block.minY, width: line.width, height: block.height)
+            }
+            let scale = min(max(view.bounds.width / (column.width * 1.08), fitScale * 1.15), fitScale * 3.5)
             view.scaleFactor = scale
-            let line = page.selectionForLine(at: onPage)?.bounds(for: page) ?? CGRect(x: box.minX, y: onPage.y, width: box.width, height: 1)
-            view.go(to: CGRect(x: line.minX - 4, y: onPage.y + view.bounds.height / scale / 3, width: line.width + 8, height: 1), on: page)
+            view.go(to: CGRect(x: column.minX - column.width * 0.04, y: onPage.y, width: column.width * 1.08, height: 1), on: page)
+            fitted = false
             return
         }
         view.scaleFactor = fitScale
