@@ -14,17 +14,16 @@ struct CoverView: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
+        // The cell is a fixed 2:3 so shelves line up; a cover shows whole at its own aspect
+        // ratio, sitting on the bottom of the cell like a book on a shelf.
+        Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFit().framed()
             } else {
-                placeholder
+                placeholder.frame(width: width, height: width * 1.5).framed()
             }
         }
-        .frame(width: width, height: width * 1.5)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(palette.rule, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
+        .frame(width: width, height: width * 1.5, alignment: .bottom)
         .task(id: "\(entry.coverURL?.path ?? "")-\(app.libraryTick)") { await load() }
         .accessibilityHidden(true)
     }
@@ -63,6 +62,21 @@ struct CoverView: View {
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+}
+
+private extension View {
+    func framed() -> some View { modifier(CoverFrame()) }
+}
+
+private struct CoverFrame: ViewModifier {
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(palette.rule, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
     }
 }
 
