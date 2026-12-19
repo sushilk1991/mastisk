@@ -177,29 +177,40 @@ private struct AppleBooksRow: View {
     var body: some View {
         Button { if pickable || selected { toggle() } } label: {
             HStack(spacing: 12) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(selected ? palette.accent : palette.rule)
-                    .opacity(inLibrary || result != nil ? 0.35 : 1)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title).font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.ink)
+                checkbox
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(book.title).font(Typo.ui(13.5)).foregroundStyle(palette.ink)
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    if !book.authors.isEmpty {
-                        Text(book.authors.joined(separator: ", "))
-                            .font(Typo.ui(11.5)).foregroundStyle(palette.secondary).lineLimit(1)
-                    }
+                    // Always a second line, so rows keep one rhythm; some books carry no author.
+                    Text(book.authors.isEmpty ? "Unknown author" : book.authors.joined(separator: ", "))
+                        .font(Typo.ui(12)).foregroundStyle(book.authors.isEmpty ? palette.tertiary : palette.secondary).lineLimit(1)
                 }
                 .help(([book.title] + book.authors).joined(separator: "\n"))
                 Spacer(minLength: 12)
                 status
             }
-            .padding(.horizontal, 14).padding(.vertical, 7)
+            .padding(.horizontal, 14).padding(.vertical, 9)
             .contentShape(Rectangle())
             .background(selected ? palette.selection.opacity(0.35) : .clear)
+            .overlay(alignment: .bottom) { Rectangle().fill(palette.rule.opacity(0.5)).frame(height: 0.5).padding(.leading, 43) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(([book.title] + book.authors).joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// A square checkbox with a visible outline on the row background, filled when picked.
+    private var checkbox: some View {
+        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+            .fill(selected ? palette.accent : .clear)
+            .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                .strokeBorder(selected ? palette.accent : palette.secondary, lineWidth: 1.2))
+            .overlay {
+                if selected { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(.white) }
+            }
+            .frame(width: 17, height: 17)
+            .opacity(inLibrary || result != nil ? 0.35 : 1)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var status: some View {
