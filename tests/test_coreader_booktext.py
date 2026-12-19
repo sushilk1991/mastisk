@@ -16,7 +16,7 @@ CHAPTER = """<html><head><title>x</title><style>p{}</style></head><body>
 </body></html>"""
 
 
-def _epub(path: Path) -> Path:
+def _epub(path: Path, chapter: str = CHAPTER) -> Path:
     with zipfile.ZipFile(path, "w") as book:
         book.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         book.writestr(
@@ -31,7 +31,7 @@ def _epub(path: Path) -> Path:
             '<item id="c1" href="text/c1.xhtml" media-type="application/xhtml+xml"/>'
             '</manifest><spine><itemref idref="c1"/></spine></package>',
         )
-        book.writestr("OEBPS/text/c1.xhtml", CHAPTER)
+        book.writestr("OEBPS/text/c1.xhtml", chapter)
     return path
 
 
@@ -113,3 +113,45 @@ def test_ask_gets_the_book_text_next_to_the_highlight(tmp_path, monkeypatch, db,
     assert response.status_code == 200
     assert "Text of the book around these notes" in prompts[0]
     assert "it was actually 2002" in prompts[0]
+
+
+def test_quotes_put_the_highlight_the_question_is_about_first() -> None:
+    notes = "\n".join(
+        [
+            '<!-- coreader {"id":"a"} -->', "> first highlight in the file", "", "a plain note", "",
+            '<!-- coreader {"id":"b"} -->', "> second highlight", "",
+            '<!-- coreader {"id":"c"} -->', "> lost my ability to smell", "",
+            "Which object did the nurse use to test smell?", "",
+        ]
+    )
+    assert booktext.quotes(notes) == ["first highlight in the file", "second highlight", "lost my ability to smell"]
+    assert booktext.quotes(notes, ["smell", "object"])[0] == "lost my ability to smell"
+    # Files without block markers still give one quote per blockquote run.
+    assert booktext.quotes("> one\n\n> two\n") == ["one", "two"]
+
+
+def test_ask_context_reaches_a_late_highlight_and_the_text_after_it(book: Path) -> None:
+    folder = book.parent / "story"
+    folder.mkdir()
+    filler = "Nothing much happened that day. " * 60
+    year = "The nurse asked the year. The nurse wrote it down. The nurse left. " * 2
+    smell = "When I woke I had lost my ability to smell.\n   As a test, a nurse asked me to sniff an apple juice box."
+    paragraphs = [f"The first remembered line. {filler}", f"The second remembered line. {filler}", year + filler, f"{filler} {smell} {filler}"]
+    _epub(folder / "story.epub", "<html><body><h1>One</h1>" + "".join(f"<p>{p}</p>" for p in paragraphs) + "</body></html>")
+    notes = "\n".join(
+        [
+            '<!-- coreader {"id":"a"} -->', "> The first remembered line.", "",
+            '<!-- coreader {"id":"b"} -->', "> The second remembered line.", "",
+            '<!-- coreader {"id":"c"} -->', "> lost my ability to smell", "",
+            "Which object did the nurse use to test smell?", "",
+        ]
+    )
+    context = booktext.context_for_ask(folder, notes, ["object", "nurse", "test"], 3_000)
+    assert "apple juice box" in context
+
+
+def test_best_passage_ignores_words_every_section_has() -> None:
+    # "habits" is in every section (the book's own title word); "nurse" picks the right one.
+    found = [(f"{i}", f"Habits habits habits chapter {i}. " * 5) for i in range(5)]
+    found.append(("Introduction", "Habits. The nurse asked what year it was: 1998, actually 2002."))
+    assert "1998" in (booktext.best_passage(found, ["habits", "nurse"]) or "")

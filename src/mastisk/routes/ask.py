@@ -552,7 +552,10 @@ def _wiki_sources(
         except sqlite3.OperationalError:
             hits = []
         if index == 0:
-            hits.extend(personal_file_hits)
+            # Scored file hits go first: for a kind both searches return (a Coreader book),
+            # the file search ranks by the question's terms and carries the full body, while
+            # any-term FTS order can put a book that only shares common words ahead.
+            hits = [*personal_file_hits, *hits]
         for hit in hits:
             kind = str(hit["kind"])
             key = (kind, str(hit["id"]))
@@ -701,7 +704,7 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
         return []
     results: list[dict] = []
     for kind, (table, id_col, title_col, where, href) in _FILE_MIRRORS.items():
-        matched: list[tuple[int, dict]] = []
+        matched: list[tuple[tuple[int, int], dict]] = []
         rows = conn.execute(
             f"SELECT {id_col} AS id, {title_col} AS title, path, created_at, updated_at "
             f"FROM {table} WHERE {where}"
@@ -711,8 +714,11 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
             if not body:
                 continue
             lowered = body.casefold()
-            score = sum(lowered.count(term.casefold()) for term in terms)
-            if score <= 0:
+            # How many of the question's words a record mentions comes first, how often
+            # second: repeating "use" and "text" must not outrank the record about the question.
+            counts = [lowered.count(term.casefold()) for term in dict.fromkeys(terms)]
+            score = (sum(1 for n in counts if n), sum(counts))
+            if score[0] == 0:
                 continue
             first = min(
                 (index for term in terms if (index := lowered.find(term.casefold())) >= 0),
@@ -748,10 +754,10 @@ def _coreader_content(conn: sqlite3.Connection, book_id: object, notes: str, ter
     them: the answer to a question about a book is usually next to the highlight."""
     if "## Text of the book" in notes:  # already built for this source
         return notes
-    cut = relevant_notes(notes, terms, 5_000)
+    cut = relevant_notes(notes, terms, 3_500)
     row = conn.execute("SELECT path FROM coreader_books WHERE id = ?", (book_id,)).fetchone()
     folder = coreader_folder(row["path"]) if row else None
-    passages = booktext.context_for_ask(folder, cut, terms, 3_000) if folder else ""
+    passages = booktext.context_for_ask(folder, cut, terms, 4_500) if folder else ""
     return f"{cut}\n\n## Text of the book around these notes\n\n{passages}" if passages else cut
 
 

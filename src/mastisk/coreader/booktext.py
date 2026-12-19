@@ -114,21 +114,34 @@ def _norm(text: str) -> str:
 
 
 def passage_around(found: list[Section], quote: str, width: int = 900) -> str | None:
-    """The text around a highlighted quote, labelled with its page or chapter."""
+    """The text around a highlighted quote, labelled with its page or chapter. Two thirds of
+    the window follow the quote: the answer to a question about a highlight is usually the
+    next sentence. Sliced from the same normalized text it was found in, so offsets agree."""
     probe = _norm(quote)[:80]
     if len(probe) < 12:
         return None
     for label, text in found:
-        at = _norm(text).find(probe)
+        flat = _WS.sub(" ", text).strip()
+        at = flat.casefold().find(probe)
         if at >= 0:
-            start = max(0, at - width // 2)
-            return f"[{label}] …{text[start:start + width]}…"
+            start = max(0, at - width // 3)
+            return f"[{label}] …{flat[start:start + width]}…"
     return None
 
 
+def _distinctive(found: list[Section], terms: list[str]) -> list[str]:
+    """The question's words, minus those most of the book's sections contain: a book's
+    own title and author words ("atomic", "habits", "clear") otherwise pick the window."""
+    terms = list(dict.fromkeys(t.casefold() for t in terms if len(t) > 2))
+    if len(found) < 4:
+        return terms
+    common = {t for t in terms if sum(t in text.casefold() for _, text in found) * 2 > len(found)}
+    return [t for t in terms if t not in common] or terms
+
+
 def best_passage(found: list[Section], terms: list[str], width: int = 1200) -> str | None:
-    """The window of the book that mentions the question's terms most."""
-    terms = [t.casefold() for t in terms if len(t) > 2]
+    """The window of the book that mentions the question's distinctive terms most."""
+    terms = _distinctive(found, terms)
     if not terms:
         return None
     best: tuple[int, str] | None = None
@@ -142,18 +155,34 @@ def best_passage(found: list[Section], terms: list[str], width: int = 1200) -> s
     return best[1] if best else None
 
 
-def quotes(notes: str) -> list[str]:
-    """The highlighted quotes in a notes.md (its blockquote lines, joined per block)."""
-    found, current = [], []
+def quotes(notes: str, terms: list[str] | None = None) -> list[str]:
+    """The highlighted quotes in a notes.md (each run of blockquote lines joined). With
+    `terms`, ordered by how many of them the quote's block (quote and note) mentions, then
+    how often, so the highlight the question is about comes first; ties keep file order."""
+    runs: list[tuple[str, int]] = []  # (quote, block index)
+    blocks: list[list[str]] = [[]]
+    current: list[str] = []
     for line in notes.splitlines():
+        if line.startswith("<!-- coreader {"):
+            blocks.append([])
         if line.startswith(">"):
             current.append(line.lstrip("> ").strip())
         elif current:
-            found.append(" ".join(current))
+            runs.append((" ".join(current), len(blocks) - 1))
             current = []
+        blocks[-1].append(line)
     if current:
-        found.append(" ".join(current))
-    return [q for q in found if q]
+        runs.append((" ".join(current), len(blocks) - 1))
+    if terms:
+        wanted = list(dict.fromkeys(t.casefold() for t in terms if len(t) > 2))
+        text = ["\n".join(block).casefold() for block in blocks]
+
+        def score(run: tuple[str, int]) -> tuple[int, int]:
+            counts = [text[run[1]].count(t) for t in wanted]
+            return (-sum(1 for n in counts if n), -sum(counts))
+
+        runs.sort(key=score)
+    return [q for q, _ in runs if q]
 
 
 def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int) -> str:
@@ -162,14 +191,14 @@ def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int) -> s
     found = sections(folder)
     if not found or limit < 300:
         return ""
-    parts: list[str] = []
-    for quote in quotes(notes):
-        passage = passage_around(found, quote)
-        if passage and passage not in parts:
-            parts.append(passage)
     best = best_passage(found, terms)
-    if best and best not in parts:
-        parts.insert(0, best)
+    parts: list[str] = [best] if best else []
+    for quote in quotes(notes, terms):
+        if any(_norm(quote)[:80] in _norm(part) for part in parts):
+            continue  # a neighbouring highlight's window already holds this one
+        passage = passage_around(found, quote)
+        if passage:
+            parts.append(passage)
     out, used = [], 0
     for part in parts:
         if used + len(part) > limit:

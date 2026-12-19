@@ -473,3 +473,23 @@ def test_cli_refuses_when_the_daemon_is_on_another_machine(
 
     assert result.exit_code == 1
     assert not (data_tmp / "config.toml").exists()
+
+
+def test_ask_ranks_the_book_the_question_is_about_first(db, data_tmp, library) -> None:
+    """A book that only repeats common words ("use", "text") must not outrank the book
+    whose highlight and note the question is about."""
+    from mastisk.coreader.sync import scan_coreader
+    from mastisk.routes.ask import _search_personal_files
+
+    common = library / "Books" / "plain-article" / "notes.md"
+    common.write_text("> We use the text. " * 40 + "\n\nUse the book text, use the text.\n", encoding="utf-8")
+    deep = library / "Books" / "deep-work" / "notes.md"
+    deep.write_text(
+        DEEP_WORK_NOTES + _block(7, "I had lost my ability to smell.\n\nWhich object did the nurse use to test this?"),
+        encoding="utf-8",
+    )
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+
+    hits = _search_personal_files(db, "Which object did the nurse use to test my smell? Use the book text.")
+    assert [h["title"] for h in hits if h["kind"] == "coreader"][0] == "Deep Work"
