@@ -32,6 +32,22 @@ public struct HubHealth: Sendable, Equatable, Decodable {
     enum CodingKeys: String, CodingKey { case ok, publicURL = "public_url" }
 }
 
+// MARK: Growth
+
+/// `GET /api/stats/growth`: routes/stats_route.py. One row per week, oldest first, with
+/// weeks that had nothing present as zeros.
+public struct HubGrowth: Sendable, Equatable, Codable {
+    public struct Week: Sendable, Equatable, Codable {
+        /// The Monday of the week, "2026-12-14" (UTC).
+        public var week: String
+        public var articles: Int
+        public var notes: Int
+        public var byKind: [String: Int]
+        enum CodingKeys: String, CodingKey { case week, articles, notes, byKind = "by_kind" }
+    }
+    public var weeks: [Week]
+}
+
 // MARK: Digest
 
 /// `GET /api/digest`: routes/digest_route.py.

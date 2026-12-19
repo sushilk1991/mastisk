@@ -9,6 +9,8 @@ import Testing
             ("library", .library), ("notebook", .notebook), ("settings", .settings),
             ("hub.today", .hubToday), ("hub.articles", .hubArticles), ("hub.notes", .hubNotes), ("hub.tasks", .hubTasks),
             ("hub.ask", .hubAsk), ("hub.capture", .hubCapture), ("hub.sync", .hubSync),
+            ("graph", .graph(books: false, focus: nil)), ("graph.books", .graph(books: true, focus: nil)),
+            ("graph.focus:agent-skills", .graph(books: false, focus: "agent-skills")), ("insights", .insights),
             ("book:Dune", .book("Dune")), (" book: The Dune ", .book("The Dune")),
             ("hub.article:skill comp", .hubArticle("skill comp")),
             ("read:Dune", .read("Dune", fraction: nil)),

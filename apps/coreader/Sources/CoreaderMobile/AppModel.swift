@@ -26,6 +26,11 @@ final class AppModel {
     var section: AppSection = .library
     var paths: [AppSection: [AppRoute]] = [:]
     var hubSheet: HubSheet?
+    /// The wiki graph and the local books graph, loaded once and shared by Graph, Insights and a book's Related list.
+    let graphStore = GraphStore()
+    /// An article id another screen wants to see in the Graph; the Graph screen takes it and clears it.
+    var graphFocusID: String?
+    var graphSource: GraphSource = .wiki
     /// The open book, shown full screen.
     var session: ReaderModel?
 

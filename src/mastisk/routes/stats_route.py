@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from mastisk.db.queries import connect
 from mastisk.paths import self_dir, vault_dir, vault_is_icloud
@@ -63,6 +64,36 @@ def stats():
             "summarize_heavy":  s.summarize_model_heavy,
         },
     }
+
+
+@router.get("/stats/growth")
+def growth(weeks: int = Query(12, ge=1, le=104)):
+    """Articles and notes created per week (weeks start Monday, UTC), oldest first.
+
+    Every week in the range is present, with zeros, so a chart needs no gap filling.
+    `by_kind` counts the week's new articles by kind.
+    """
+    # SQLite: step back 6 days, then forward to the next Monday = the Monday of this week.
+    week = "date(created_at, '-6 days', 'weekday 1')"
+    start = (date.today() - timedelta(days=date.today().weekday() + 7 * (weeks - 1))).isoformat()
+    with connect() as conn:
+        by_kind: dict[str, dict[str, int]] = {}
+        for r in conn.execute(
+            f"SELECT {week} AS w, kind, COUNT(*) AS n FROM articles "
+            f"WHERE {week} >= ? GROUP BY w, kind", (start,)
+        ):
+            by_kind.setdefault(r["w"], {})[r["kind"]] = r["n"]
+        notes = {r["w"]: r["n"] for r in conn.execute(
+            f"SELECT {week} AS w, COUNT(*) AS n FROM notes "
+            f"WHERE deleted_at IS NULL AND {week} >= ? GROUP BY w", (start,)
+        )}
+    first = date.fromisoformat(start)
+    rows = []
+    for i in range(weeks):
+        key = (first + timedelta(days=7 * i)).isoformat()
+        kinds = by_kind.get(key, {})
+        rows.append({"week": key, "articles": sum(kinds.values()), "notes": notes.get(key, 0), "by_kind": kinds})
+    return {"weeks": rows}
 
 
 @router.post("/stats/ping-bridges")

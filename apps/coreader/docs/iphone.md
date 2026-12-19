@@ -19,7 +19,8 @@ target.
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
 | Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
-| Graph | Placeholder. |
+| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph) as a Canvas map: pinch, pan, tap a node for a card (Open, Neighbours), double tap or search to open a neighbourhood, chips filter by kind; iPad adds an inspector. At most 350 nodes are laid out and drawn (`GraphSceneBuilder`), whatever the wiki's size. |
+| Insights | Streak, reading time per day and week, highlights per week, books finished, wiki growth (`/api/stats/growth`), clusters, most connected pages. From Today, More or the sidebar. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
 ## How it finds things
@@ -80,7 +81,7 @@ as `<NAME>`). Compiled out of Release builds; read from the launch environment o
 | --- | --- |
 | `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
 | `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
-| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`. |
+| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`, `graph`, `graph.books`, `graph.focus:<article id>`, `insights`. |
 | `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `status:<title part>=reading\|read\|to-read`, `sync`. |
 | `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
 
@@ -130,6 +131,6 @@ look for: the web page's text insets and tap zones on a real screen; whether sel
 placement covers the text; PDF highlight appearance.
 
 Not built (the Mac has them): AI chat and quick Explain, search inside a book, saved figures and
-snips (images show in the Notebook as empty rows), reading-time log and daily review, graph,
+snips (images show in the Notebook as empty rows), reading-time log (the phone shows the Mac's in Insights but does not write its own) and daily review,
 paper tools, PDF theme tint and outline, Dynamic Type scaling (type is the Mac's fixed scale),
 an app icon.

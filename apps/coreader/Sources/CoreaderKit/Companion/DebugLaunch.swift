@@ -18,6 +18,9 @@ public enum DebugRoute: Sendable, Equatable {
     case hubArticle(String)
     case hubCapture, hubSync
     case settings
+    /// The Graph section: the local books graph or the wiki, optionally at one page (its article id).
+    case graph(books: Bool, focus: String?)
+    case insights
 
     /// Needs what the first Mastisk sync fetched before it can resolve.
     public var needsHubData: Bool {
@@ -74,6 +77,9 @@ public enum DebugLaunch {
         case "hub.ask": return .hubAsk
         case "hub.capture": return .hubCapture
         case "hub.sync": return .hubSync
+        case "graph": return .graph(books: false, focus: nil)
+        case "graph.books": return .graph(books: true, focus: nil)
+        case "insights": return .insights
         default: break
         }
         func argument(_ prefix: String) -> String? {
@@ -82,6 +88,7 @@ public enum DebugLaunch {
         }
         if let title = argument("book:") { return .book(title) }
         if let title = argument("hub.article:") { return .hubArticle(title) }
+        if let id = argument("graph.focus:") { return .graph(books: false, focus: id) }
         if let rest = argument("read:") {
             if rest.hasPrefix("@") { return nil }
             // The last "@" starts a fraction, if what follows is a number.

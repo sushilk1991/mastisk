@@ -100,17 +100,22 @@ public struct EmptyState: View {
 public struct Chip: View {
     private let title: String
     private let symbol: String?
+    private let dot: Color?
     private let isSelected: Bool
     @Environment(\.palette) private var palette
 
-    public init(_ title: String, symbol: String? = nil, isSelected: Bool = false) {
+    /// `dot` is a small colour key in front of the title, for a chip that stands for a colour
+    /// on a chart or map.
+    public init(_ title: String, symbol: String? = nil, dot: Color? = nil, isSelected: Bool = false) {
         self.title = title
         self.symbol = symbol
+        self.dot = dot
         self.isSelected = isSelected
     }
 
     public var body: some View {
         HStack(spacing: 4) {
+            if let dot { Circle().fill(dot).frame(width: 9, height: 9).overlay(Circle().strokeBorder(.white.opacity(isSelected ? 0.9 : 0), lineWidth: 1)).accessibilityHidden(true) }
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
             Text(title).lineLimit(1)
         }

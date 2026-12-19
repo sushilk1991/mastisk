@@ -4,7 +4,7 @@ import Foundation
 /// tab bar (compact width), the sidebar (regular width) and the More list read it.
 /// `SectionRouter` says what each one shows.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case today, library, notebook, todos, ask, articles, notes, graph, capture, settings
+    case today, library, notebook, todos, ask, articles, notes, graph, insights, capture, settings
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -20,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .articles: "Articles"
         case .notes: "Notes"
         case .graph: "Graph"
+        case .insights: "Insights"
         case .capture: "Capture"
         case .settings: "Settings"
         case .more: "More"
@@ -36,6 +37,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .articles: "doc.text"
         case .notes: "note.text"
         case .graph: "point.3.connected.trianglepath.dotted"
+        case .insights: "chart.bar.xaxis"
         case .capture: "square.and.pencil"
         case .settings: "gearshape"
         case .more: "ellipsis"
@@ -56,7 +58,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     /// The sidebar's groups, and the More list's (minus the sections that have a tab).
     static let groups: [Group] = [
-        Group(title: "Reading", sections: [.library, .notebook, .graph]),
+        Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes]),
         Group(title: "App", sections: [.capture, .settings]),
     ]

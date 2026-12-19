@@ -80,6 +80,11 @@ extension AppModel {
             show(.notebook)
         case .settings:
             show(.settings)
+        case .graph(let books, let focus):
+            graphSource = books ? .books : .wiki
+            graphFocusID = focus
+            show(.graph)
+        case .insights: show(.insights)
         case .hubToday: show(.today)
         case .hubArticles: show(.articles)
         case .hubNotes: show(.notes)
