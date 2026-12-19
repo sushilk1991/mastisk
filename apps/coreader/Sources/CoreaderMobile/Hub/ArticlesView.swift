@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct ArticlesView: View {
@@ -16,7 +17,7 @@ struct ArticlesView: View {
                 let shown = HubRows.filter(articles, query: query)
                 List {
                     ForEach(shown) { article in
-                        NavigationLink(value: ArticleRoute(id: article.id, title: article.title)) {
+                        NavigationLink(value: AppRoute.article(ArticleRoute(id: article.id, title: article.title))) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(article.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink)
                                 if let summary = article.summary, !summary.isEmpty {
@@ -34,7 +35,7 @@ struct ArticlesView: View {
                         Section("On Mastisk") {
                             ForEach(remote) { result in
                                 if result.kind == "article" {
-                                    NavigationLink(value: ArticleRoute(id: result.targetID, title: result.title)) { remoteRow(result) }
+                                    NavigationLink(value: AppRoute.article(ArticleRoute(id: result.targetID, title: result.title))) { remoteRow(result) }
                                 } else {
                                     remoteRow(result)
                                 }
@@ -172,7 +173,11 @@ private struct HubNoteDetail: View {
                         Text("The full text needs Mastisk. This is the summary saved on the phone.")
                             .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                     }
-                    if !note.tags.isEmpty { Text(note.tags.map { "#\($0)" }.joined(separator: " ")).font(Typo.ui(13)).foregroundStyle(palette.secondary) }
+                    if !note.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) { ForEach(note.tags, id: \.self) { Chip("#\($0)") } }
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)

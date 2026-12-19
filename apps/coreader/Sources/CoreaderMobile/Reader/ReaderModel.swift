@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import Foundation
 import Observation
 import SwiftUI

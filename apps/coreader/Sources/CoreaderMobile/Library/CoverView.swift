@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import ImageIO
 import SwiftUI
 import UIKit

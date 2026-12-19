@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The update sheet: what is new, and one button to get it.
@@ -100,7 +101,7 @@ struct UpdateView: View {
 
     @ViewBuilder private func notes(_ release: AppRelease) -> some View {
         if !release.notes.isEmpty {
-            Text("What's new").labelStyle(palette).padding(.top, 22)
+            Text("What's new").sectionLabel(palette).padding(.top, 22)
             ScrollView {
                 // Release notes are short Markdown; inline styles and line breaks are enough.
                 Text((try? AttributedString(markdown: release.notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(release.notes))

@@ -39,6 +39,8 @@ targets:
     dependencies:
       - package: Coreader
         product: CoreaderKit
+      - package: Coreader
+        product: CoreaderUI
       # The `coreader` command rides inside the app (Contents/Helpers) and is linked
       # into ~/.local/bin from Settings.
       - target: CoreaderCLI
@@ -118,6 +120,8 @@ targets:
     dependencies:
       - package: Coreader
         product: CoreaderKit
+      - package: Coreader
+        product: CoreaderUI
       - sdk: PDFKit.framework
       - sdk: WebKit.framework
     # Debug builds only: let the app talk plain http to the simulator's own loopback (for the
@@ -145,7 +149,7 @@ targets:
         # Where the app looks for Mastisk before anyone types an address. Empty by default:
         # pass COREADER_MASTISK_URL=https://host:port to xcodebuild, never commit a real host.
         COREADER_MASTISK_URL: ""
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         # The Mac target signs ad hoc; a phone needs a real team (Signing & Capabilities).
         CODE_SIGN_STYLE: Automatic
@@ -158,7 +162,13 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CoreaderMastiskURL: "$(COREADER_MASTISK_URL)"
         UILaunchScreen: {}
+        # iPhone stays portrait; iPad turns every way.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         CFBundleURLTypes:
           - CFBundleURLName: com.sushil.coreader.mobile
             CFBundleURLSchemes: [coreader]
@@ -180,7 +190,7 @@ targets:
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile.uitests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
 schemes:
   Coreader:

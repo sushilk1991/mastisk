@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// Distils a book into an agent skill: the book's methods and mental models, plus the
@@ -136,7 +137,7 @@ struct SkillBuilderView: View {
             HStack(spacing: 14) {
                 BookCover(entry: job.entry, width: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Book into skill").labelStyle(palette)
+                    Text("Book into skill").sectionLabel(palette)
                     Text(job.entry.book.title).font(Typo.display(19)).foregroundStyle(palette.ink).lineLimit(2)
                 }
             }

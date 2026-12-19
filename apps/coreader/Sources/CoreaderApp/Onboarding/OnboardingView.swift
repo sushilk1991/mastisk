@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// First run: what the app is, where the library lives, what to connect. Two short steps.

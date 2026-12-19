@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -541,7 +542,7 @@ private struct Today: View {
                     .buttonStyle(.plain)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Continue reading").labelStyle(palette)
+                    Text("Continue reading").sectionLabel(palette)
                     Text(lead.book.title)
                         .font(Typo.display(21, weight: .regular))
                         .foregroundStyle(palette.ink)
@@ -593,7 +594,7 @@ private struct Today: View {
         } else {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Nothing on the go").labelStyle(palette)
+                    Text("Nothing on the go").sectionLabel(palette)
                     Text("Pick a book to start.")
                         .font(Typo.display(24, weight: .regular))
                         .foregroundStyle(palette.ink)
@@ -621,13 +622,18 @@ private struct TodayStats: View {
     var body: some View {
         let review = app.review
         VStack(alignment: .leading, spacing: 0) {
-            Text("Today").labelStyle(palette)
+            Text("Today").sectionLabel(palette)
             HStack(alignment: .firstTextBaseline, spacing: 20) {
                 stat("\(review.secondsToday.minutes)", "min read")
                 stat("\(review.streak)", "day streak")
                 stat("\(review.all.filter { $0.annotation.kind != .image }.count)", "notes")
             }
             .padding(.top, 8)
+
+            SeriesChart(review.week.map { SeriesChart.Point(date: $0.day, value: $0.seconds / 60) },
+                        unit: "minutes", height: 44, showsValueAxis: false)
+                .padding(.top, 8)
+                .frame(width: 150)
 
             Button { app.overlay = .review } label: {
                 HStack(spacing: 6) {

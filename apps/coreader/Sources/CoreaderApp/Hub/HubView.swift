@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The second brain next to the books: Mastisk's digest, wiki, notes and tasks in one
@@ -275,7 +276,7 @@ private struct FailedList: View {
         let tasks = hub.tasks?.value ?? []
         VStack(alignment: .leading, spacing: 0) {
             if !hub.waitingOperations.isEmpty {
-                Text("Waiting to send (saved on this Mac)").labelStyle(palette).padding(.bottom, 8)
+                Text("Waiting to send (saved on this Mac)").sectionLabel(palette).padding(.bottom, 8)
                 ForEach(hub.waitingOperations.prefix(Self.waitingShown)) { operation in
                     let what = Self.describe(operation.kind, tasks: tasks)
                     row(what, detail: Self.waitingDetail(operation)) {
@@ -288,7 +289,7 @@ private struct FailedList: View {
                 }
             }
             if !hub.failedOperations.isEmpty {
-                Text("Could not be sent").labelStyle(palette).padding(.bottom, 8).padding(.top, hub.waitingOperations.isEmpty ? 0 : 10)
+                Text("Could not be sent").sectionLabel(palette).padding(.bottom, 8).padding(.top, hub.waitingOperations.isEmpty ? 0 : 10)
                 ForEach(hub.failedOperations) { failure in
                     let what = Self.describe(failure.operation.kind, tasks: tasks)
                     row(what, detail: "Mastisk said: \(failure.message) (\(failure.status))") {

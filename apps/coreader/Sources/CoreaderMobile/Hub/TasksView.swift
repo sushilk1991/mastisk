@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct TasksView: View {
@@ -13,19 +14,19 @@ struct TasksView: View {
     var body: some View {
         VStack(spacing: 0) {
             HubBannerStack(banners: model.state.banners(status: app.hubStatus, showsPending: false), openSync: openSync)
-            HStack {
-                TextField("Add a task", text: $newTask, prompt: Text("Add a task").foregroundStyle(palette.secondary))
-                    .focused($typing)
-                    .submitLabel(.done)
-                    .onSubmit { Task { await add() } }
-                    .accessibilityIdentifier("new-task-field")
-                Button { Task { await add() } } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
-                    .disabled(CaptureText.cleaned(newTask) == nil)
-                    .accessibilityLabel("Add task")
-                    .accessibilityIdentifier("add-task-button")
+            Card(padding: 12) {
+                HStack {
+                    TextField("Add a task", text: $newTask, prompt: Text("Add a task").foregroundStyle(palette.secondary))
+                        .focused($typing)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await add() } }
+                        .accessibilityIdentifier("new-task-field")
+                    Button { Task { await add() } } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
+                        .disabled(CaptureText.cleaned(newTask) == nil)
+                        .accessibilityLabel("Add task")
+                        .accessibilityIdentifier("add-task-button")
+                }
             }
-            .padding(12)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
             HubListState(model: model) { rows in

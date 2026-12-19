@@ -1,5 +1,6 @@
 import AppKit
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The notebook for the open book: every highlight, note and saved image in reading
@@ -31,7 +32,7 @@ struct NotesPanel: View {
                         ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                             if !group.chapter.isEmpty {
                                 Text(group.chapter)
-                                    .labelStyle(palette)
+                                    .sectionLabel(palette)
                                     .padding(.horizontal, 20)
                                     .padding(.top, 20)
                                     .padding(.bottom, 6)
@@ -117,7 +118,7 @@ struct NotesPanel: View {
     /// Highlights from other books that resemble the page in view.
     private var echoes: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("This page echoes").labelStyle(palette)
+            Text("This page echoes").sectionLabel(palette)
             ForEach(reader.echoes) { match in
                 Button {
                     app.open(match.book.id, at: .annotation(bookID: match.book.id, annotationID: match.annotation.id))

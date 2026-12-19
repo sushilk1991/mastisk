@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import WebKit
 
@@ -133,7 +134,7 @@ private struct ExchangeView: View {
                         return .handled
                     })
                 if !sources.isEmpty {
-                    Text("Sources").labelStyle(palette).padding(.top, 4)
+                    Text("Sources").sectionLabel(palette).padding(.top, 4)
                     FlowLayout(spacing: 6) {
                         ForEach(sources) { source in
                             Button {

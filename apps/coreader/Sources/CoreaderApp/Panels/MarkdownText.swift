@@ -1,3 +1,4 @@
+import CoreaderUI
 import SwiftUI
 
 /// Renders the Markdown an agent writes: paragraphs, headings, lists, quotes, code

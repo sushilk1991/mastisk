@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct LibraryView: View {
@@ -9,19 +10,15 @@ struct LibraryView: View {
     @State private var shelfWidth: CGFloat = 0
 
     var body: some View {
-        @Bindable var app = app
-        NavigationStack(path: $app.libraryPath) {
-            Group {
-                if app.needsConnection {
-                    ConnectPrompt()
-                } else {
-                    shelf
-                }
+        Group {
+            if app.needsConnection {
+                ConnectPrompt()
+            } else {
+                shelf
             }
-            .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(for: String.self) { BookDetailView(bookID: $0) }
         }
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.large)
     }
 
     private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact) }
@@ -45,7 +42,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.cardWidth), spacing: grid.spacing, alignment: .top), count: grid.columns),
                           spacing: 20) {
                     ForEach(books) { entry in
-                        NavigationLink(value: entry.id) { BookCard(entry: entry, width: grid.cardWidth) }
+                        NavigationLink(value: AppRoute.book(entry.id)) { BookCard(entry: entry, width: grid.cardWidth) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("book-\(entry.id)")
                     }

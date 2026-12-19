@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// A thought, sent to Mastisk as a note or a quick capture. When Mastisk cannot be reached
@@ -190,7 +191,7 @@ struct SyncView: View {
             if explanation.offersSettings {
                 Button("Open Settings") {
                     dismiss()
-                    app.tab = .settings
+                    app.section = .settings
                 }
                 .accessibilityIdentifier("sync-open-settings")
             }

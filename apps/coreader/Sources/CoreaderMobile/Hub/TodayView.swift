@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct TodayView: View {
@@ -21,15 +22,8 @@ struct TodayView: View {
                         if !figures.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
                                 ForEach(figures, id: \.label) { counter in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(counter.value)").font(Typo.display(18, weight: .semibold)).foregroundStyle(palette.ink)
-                                        Text(counter.label).font(Typo.ui(12)).foregroundStyle(palette.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityIdentifier("today-stat")
+                                    StatTile(value: "\(counter.value)", label: counter.label)
+                                        .accessibilityIdentifier("today-stat")
                                 }
                             }
                         }
@@ -38,7 +32,7 @@ struct TodayView: View {
                         let rows = HubRows.digestThreads(digest)
                         if rows.isEmpty { Text("Nothing surfaced today.").foregroundStyle(palette.secondary) }
                         ForEach(rows) { row in
-                            NavigationLink(value: ArticleRoute(id: row.id, title: row.title)) {
+                            NavigationLink(value: AppRoute.article(ArticleRoute(id: row.id, title: row.title))) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink)
                                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)

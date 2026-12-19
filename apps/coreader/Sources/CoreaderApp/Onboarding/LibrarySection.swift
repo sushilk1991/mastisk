@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// Where the library lives, in Settings and onboarding: a folder on this Mac, or the

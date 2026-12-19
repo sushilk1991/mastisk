@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct AskView: View {
@@ -33,12 +34,12 @@ struct AskView: View {
                 }
             }
             HStack(spacing: 8) {
-                TextField("Ask something", text: $question, prompt: Text("Ask something").foregroundStyle(palette.secondary), axis: .vertical)
-                    .lineLimit(1...4)
-                    .accessibilityIdentifier("ask-field")
-                    .focused($typing)
-                    .padding(10)
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                Card(padding: 10) {
+                    TextField("Ask something", text: $question, prompt: Text("Ask something").foregroundStyle(palette.secondary), axis: .vertical)
+                        .lineLimit(1...4)
+                        .accessibilityIdentifier("ask-field")
+                        .focused($typing)
+                }
                 Button { Task { await send() } } label: { Image(systemName: "arrow.up.circle.fill").font(.largeTitle).tapTarget() }
                     .disabled(CaptureText.cleaned(question) == nil || session?.transcript.isWaiting == true)
                     .accessibilityLabel("Send")

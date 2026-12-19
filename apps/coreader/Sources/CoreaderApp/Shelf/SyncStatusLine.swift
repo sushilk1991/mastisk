@@ -1,3 +1,4 @@
+import CoreaderUI
 import SwiftUI
 
 /// "Synced with <host> · 2 changes waiting", at the foot of the shelf in Mastisk library mode.

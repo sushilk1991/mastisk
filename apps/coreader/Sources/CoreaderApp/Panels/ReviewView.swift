@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// A few past highlights a day, so what was read stays read.
@@ -13,7 +14,7 @@ struct ReviewView: View {
         let review = app.review
         VStack(spacing: 0) {
             HStack {
-                Text("Daily review").labelStyle(palette)
+                Text("Daily review").sectionLabel(palette)
                 Spacer()
                 if total > 0 {
                     Text("\(total - review.due.count) of \(total)").font(Typo.ui(11.5).monospacedDigit()).foregroundStyle(palette.tertiary)

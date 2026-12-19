@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct NotebookView: View {
@@ -20,16 +21,14 @@ struct NotebookView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if app.needsConnection {
-                    ConnectPrompt()
-                } else {
-                    list
-                }
+        Group {
+            if app.needsConnection {
+                ConnectPrompt()
+            } else {
+                list
             }
-            .navigationTitle("Notebook")
         }
+        .navigationTitle("Notebook")
     }
 
     private var shown: [LibraryNote] { query.apply(to: notes) }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import WebKit
 

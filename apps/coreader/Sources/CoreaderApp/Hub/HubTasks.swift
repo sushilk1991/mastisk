@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// Open tasks with check and uncheck, and a row to add one with an optional due date and
@@ -20,10 +21,10 @@ struct HubTasks: View {
         let done = rows.filter { $0.task.checked }
         HubPage {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Add a task").labelStyle(palette).padding(.bottom, 10)
+                Text("Add a task").sectionLabel(palette).padding(.bottom, 10)
                 adder.padding(.bottom, 36)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Open").labelStyle(palette)
+                    Text("Open").sectionLabel(palette)
                     Text("\(open.count)").font(Typo.ui(11).monospacedDigit()).foregroundStyle(palette.tertiary)
                     Spacer()
                     HubStamp(fetchedAt: hub.tasks?.fetchedAt, isOffline: hub.tasks?.isOffline ?? false)
@@ -39,7 +40,7 @@ struct HubTasks: View {
                     Button { withAnimation(.easeOut(duration: 0.15)) { showsDone.toggle() } } label: {
                         HStack(spacing: 6) {
                             Image(systemName: showsDone ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
-                            Text("Done").labelStyle(palette)
+                            Text("Done").sectionLabel(palette)
                             Text("\(done.count)").font(Typo.ui(11).monospacedDigit()).foregroundStyle(palette.tertiary)
                             if !showsDone, done.contains(where: \.isPending) {
                                 Label("Waiting to send", systemImage: "clock").font(Typo.ui(11.5, weight: .medium)).foregroundStyle(palette.accent)

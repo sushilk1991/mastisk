@@ -1,0 +1,39 @@
+import SwiftUI
+
+/// What each section shows. To add or replace a screen, edit its case here and nothing else:
+/// the tab bar, the sidebar and the More list already list every `AppSection`.
+///
+/// A section's root view is plain content with its own `.navigationTitle` and toolbar. The
+/// `NavigationStack` around it belongs to the shell (`RootView`), so a root never makes one.
+struct SectionRouter: View {
+    let section: AppSection
+
+    var body: some View {
+        switch section {
+        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, openSync: openSync) }
+        case .library: LibraryView()
+        case .notebook: NotebookView()
+        case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, openSync: openSync) }
+        case .ask: HubPage(.ask) { _, openSync in AskView(openSync: openSync) }
+        case .articles: HubPage(.articles) { screens, openSync in ArticlesView(model: screens.articles, openSync: openSync) }
+        case .notes: HubPage(.notes) { screens, openSync in HubNotesView(model: screens.notes, openSync: openSync) }
+        case .graph: GraphScreen()
+        case .capture: CaptureView()
+        case .settings: SettingsView()
+        case .more: MoreView()
+        }
+    }
+}
+
+/// What a pushed `AppRoute` shows. Add a case here with the route.
+struct RouteDestination: View {
+    let route: AppRoute
+
+    var body: some View {
+        switch route {
+        case .book(let id): BookDetailView(bookID: id)
+        case .article(let route): ArticleScreen(route: route)
+        case .section(let section): SectionRouter(section: section)
+        }
+    }
+}

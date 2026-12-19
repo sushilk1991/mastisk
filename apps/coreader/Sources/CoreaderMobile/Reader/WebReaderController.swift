@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit

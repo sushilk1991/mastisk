@@ -1,0 +1,72 @@
+import Foundation
+
+/// Every top-level place in the app, and the one list the navigation is built from: the
+/// tab bar (compact width), the sidebar (regular width) and the More list read it.
+/// `SectionRouter` says what each one shows.
+enum AppSection: String, CaseIterable, Identifiable, Hashable {
+    case today, library, notebook, todos, ask, articles, notes, graph, capture, settings
+    /// Compact width only: the list of every section that has no tab of its own.
+    case more
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .today: "Today"
+        case .library: "Library"
+        case .notebook: "Notebook"
+        case .todos: "To-dos"
+        case .ask: "Ask"
+        case .articles: "Articles"
+        case .notes: "Notes"
+        case .graph: "Graph"
+        case .capture: "Capture"
+        case .settings: "Settings"
+        case .more: "More"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .today: "sun.max"
+        case .library: "books.vertical"
+        case .notebook: "highlighter"
+        case .todos: "checklist"
+        case .ask: "sparkles"
+        case .articles: "doc.text"
+        case .notes: "note.text"
+        case .graph: "point.3.connected.trianglepath.dotted"
+        case .capture: "square.and.pencil"
+        case .settings: "gearshape"
+        case .more: "ellipsis"
+        }
+    }
+
+    /// Capture is a sheet over whatever is showing, not a place to be.
+    var isSheet: Bool { self == .capture }
+
+    /// The bottom bar on iPhone: four sections and More. Everything else is under More.
+    static let tabs: [AppSection] = [.library, .notebook, .today, .ask]
+
+    struct Group: Identifiable {
+        let title: String
+        let sections: [AppSection]
+        var id: String { title }
+    }
+
+    /// The sidebar's groups, and the More list's (minus the sections that have a tab).
+    static let groups: [Group] = [
+        Group(title: "Reading", sections: [.library, .notebook, .graph]),
+        Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes]),
+        Group(title: "App", sections: [.capture, .settings]),
+    ]
+}
+
+/// A screen pushed on a section's stack. One `NavigationStack` per tab or detail pane holds
+/// a list of these (`AppModel.paths`), so links and debug routes can set it.
+enum AppRoute: Hashable {
+    case book(String)
+    case article(ArticleRoute)
+    /// A section opened from the More list.
+    case section(AppSection)
+}

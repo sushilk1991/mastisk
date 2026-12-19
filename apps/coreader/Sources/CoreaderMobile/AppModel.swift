@@ -3,10 +3,6 @@ import Foundation
 import Observation
 import UIKit
 
-enum AppTab: Hashable {
-    case library, notebook, mastisk, settings
-}
-
 /// What Settings shows after "Test connection".
 struct ConnectionResult: Equatable {
     var text: String
@@ -25,11 +21,10 @@ final class AppModel {
         static let lastLibrarySync = "library.lastSync"
     }
 
-    var tab: AppTab = .library
-    /// Navigation held here (not in the views) so a link or the debug route can set it.
-    var libraryPath: [String] = []
-    var hubSection: HubSection = .today
-    var hubPath: [ArticleRoute] = []
+    /// Where the app is. Navigation is held here (not in the views) so a link or the debug
+    /// route can set it: the section, and the screens pushed on each section's stack.
+    var section: AppSection = .library
+    var paths: [AppSection: [AppRoute]] = [:]
     var hubSheet: HubSheet?
     /// The open book, shown full screen.
     var session: ReaderModel?
@@ -280,10 +275,15 @@ final class AppModel {
         case .web(let url): webPage = WebPage(url: url)
         case .mail(let url): UIApplication.shared.open(url)
         case .article(let id):
-            tab = .mastisk
-            hubPath = [ArticleRoute(id: id, title: id)]
+            show(.articles, pushing: [.article(ArticleRoute(id: id, title: id))])
         }
         return true
+    }
+
+    /// Opens a section with `routes` pushed on its stack (none: its root).
+    func show(_ section: AppSection, pushing routes: [AppRoute] = []) {
+        self.section = section
+        paths[section] = routes
     }
 
     // MARK: Mastisk
