@@ -30,6 +30,7 @@ final class AppModel {
     let graphStore = GraphStore()
     /// An article id another screen wants to see in the Graph; the Graph screen takes it and clears it.
     var graphFocusID: String?
+    var graphSource: GraphSource = .wiki
     /// The open book, shown full screen.
     var session: ReaderModel?
 

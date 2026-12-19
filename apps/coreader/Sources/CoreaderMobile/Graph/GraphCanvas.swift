@@ -53,8 +53,8 @@ enum GraphStyle {
         }
     }
 
-    /// 3.5 to 12 points, by how linked the node is.
-    static func radius(degree: Int) -> CGFloat { min(3.5 + 1.5 * CGFloat(Double(degree).squareRoot()), 12) }
+    /// 2.5 to 9 points, by how linked the node is.
+    static func radius(degree: Int) -> CGFloat { min(2.5 + 0.9 * CGFloat(Double(degree).squareRoot()), 9) }
 }
 
 /// The picture. Drawing is one `Canvas` pass over at most `overviewLimit` nodes: edges in a
@@ -92,7 +92,7 @@ struct GraphCanvas: View, @preconcurrency Animatable {
             context.stroke(quiet, with: .color(palette.tertiary.opacity(dimming ? 0.12 : 0.3)), lineWidth: 0.6)
             context.stroke(lit, with: .color(palette.accent.opacity(0.9)), lineWidth: 1.6)
 
-            let zoomBoost = min(max(viewport.scale, 1).squareRoot(), 2.2)
+            let zoomBoost = min(max(viewport.scale, 1).squareRoot(), 1.8)
             for (position, node) in scene.nodes.enumerated() {
                 let p = points[position]
                 guard bounds.contains(p) else { continue }

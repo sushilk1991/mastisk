@@ -17,7 +17,7 @@ struct GraphScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var source: GraphSource = .wiki
+    private var source: GraphSource { app.graphSource }
     @State private var kinds: Set<Int> = []
     @State private var scene = GraphScene.empty
     @State private var viewport = GraphViewport()
@@ -36,6 +36,7 @@ struct GraphScreen: View {
     private var isRegular: Bool { sizeClass == .regular }
 
     var body: some View {
+        @Bindable var app = app
         Group {
             if isRegular {
                 HStack(spacing: 0) {
@@ -52,7 +53,7 @@ struct GraphScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Graph", selection: $source) {
+                Picker("Graph", selection: $app.graphSource) {
                     ForEach(GraphSource.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -98,7 +99,7 @@ struct GraphScreen: View {
     @discardableResult
     private func openRequestedFocus() -> Bool {
         guard let id = app.graphFocusID else { return false }
-        if source != .wiki { source = .wiki; return true }
+        if source != .wiki { app.graphSource = .wiki; return true }
         guard let data else { return false }
         app.graphFocusID = nil
         guard let index = data.index(of: id) else { return false }

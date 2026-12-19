@@ -87,8 +87,10 @@ public enum GraphSceneBuilder {
         return scene(data, nodes: chosen, focus: 0, isPartial: total > 1 + firstTier.count)
     }
 
+    @_optimize(speed)
     private static func rank(_ data: GraphData, _ a: Int, before b: Int) -> Bool {
-        (data.nodes[a].degree, data.nodes[b].title) > (data.nodes[b].degree, data.nodes[a].title)
+        let da = data.nodes[a].degree, db = data.nodes[b].degree
+        return da != db ? da > db : data.nodes[a].title < data.nodes[b].title
     }
 
     private static func scene(_ data: GraphData, nodes chosen: [Int], focus: Int?, isPartial: Bool) -> GraphScene {
@@ -100,7 +102,7 @@ public enum GraphSceneBuilder {
                 if let otherPosition = slot[other], otherPosition > position { links.append(.init(a: position, b: otherPosition)) }
             }
         }
-        let points = GraphLayout.layout(count: chosen.count, links: links)
+        let points = GraphLayout.layout(count: chosen.count, links: links, gravity: 2.5, robust: true)
         let nodes = chosen.enumerated().map { position, node in
             GraphScene.Node(id: node, kind: data.nodes[node].kind, degree: data.nodes[node].degree,
                             x: points[position].x, y: points[position].y)
