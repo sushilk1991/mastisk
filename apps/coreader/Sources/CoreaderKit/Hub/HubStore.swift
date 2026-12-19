@@ -96,6 +96,35 @@ public actor HubStore {
         try await refreshed(Self.articleKey(id)) { try await api.article(id: id) }
     }
 
+    /// The wiki graph as the server sent it (`GraphData(compactJSON:)` reads it). Kept as
+    /// bytes: decoding tens of thousands of nodes does not belong inside this actor.
+    public func cachedGraphData() -> HubSnapshot<Data>? {
+        guard let entry = cache.read("graph") else { return nil }
+        return HubSnapshot(value: entry.body, fetchedAt: entry.fetchedAt, isOffline: reachable == false)
+    }
+    public func refreshGraphData() async throws -> HubSnapshot<Data> {
+        do {
+            let body = try await api.graphCompactData()
+            cache.write("graph", body: body)
+            reachable = true
+            let at = now()
+            lastSync = at
+            return HubSnapshot(value: body, fetchedAt: at, isOffline: false)
+        } catch HubError.unreachable(let why) {
+            reachable = false
+            guard let old = cachedGraphData() else { throw HubError.unreachable(why) }
+            return old
+        } catch {
+            reachable = true
+            throw error
+        }
+    }
+
+    public func cachedGrowth() -> HubSnapshot<HubGrowth>? { cached("growth") }
+    public func refreshGrowth() async throws -> HubSnapshot<HubGrowth> {
+        try await refreshed("growth") { try await api.growth() }
+    }
+
     public func cachedJournalDay(_ day: String) -> HubSnapshot<HubJournalDay>? { cached("journal:\(day)") }
     public func refreshJournalDay(_ day: String) async throws -> HubSnapshot<HubJournalDay> {
         try await refreshed("journal:\(day)") { try await api.journalDay(day) }

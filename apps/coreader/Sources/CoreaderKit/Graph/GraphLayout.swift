@@ -1,27 +1,44 @@
 import Foundation
 
-/// Force-directed positions for a `NoteGraph` (Fruchterman–Reingold): connected nodes
-/// pull together, all nodes push apart. Same graph and seed, same picture.
+/// Force-directed positions (Fruchterman–Reingold): connected nodes pull together, all
+/// nodes push apart. Same graph and seed, same picture.
 public enum GraphLayout {
-    /// Positions keyed by node id, both coordinates in 0...1. The layout keeps its
+    /// Positions of a `NoteGraph` keyed by node id; see `layout(count:links:)`.
+    public static func layout(_ graph: NoteGraph, iterations: Int = 250, seed: UInt64 = 1) -> [String: (x: Double, y: Double)] {
+        let ids = graph.nodes.map(\.id)
+        guard !ids.isEmpty else { return [:] }
+        var index: [String: Int] = [:]
+        for (position, id) in ids.enumerated() where index[id] == nil { index[id] = position }
+        let links: [Link] = graph.edges.compactMap { edge in
+            guard let a = index[edge.from], let b = index[edge.to], a != b else { return nil }
+            // Structural edges hold clusters together; similarity edges pull by how alike.
+            return Link(a: a, b: b, pull: edge.kind == .similar ? 0.4 + 0.6 * edge.strength : 1)
+        }
+        let points = layout(count: ids.count, links: links, iterations: iterations, seed: seed)
+        var result: [String: (x: Double, y: Double)] = [:]
+        for (id, position) in index { result[id] = points[position] }
+        return result
+    }
+
+    public struct Link: Sendable {
+        public var a: Int
+        public var b: Int
+        public var pull: Double
+        public init(a: Int, b: Int, pull: Double = 1) {
+            self.a = a
+            self.b = b
+            self.pull = pull
+        }
+    }
+
+    /// One position per node index, both coordinates in 0...1. The layout keeps its
     /// proportions: the longer side spans 0...1 and the shorter one is centred.
     ///
     /// Cost is nodes² per iteration; past a thousand nodes the iteration count is cut so
     /// the call stays in the low seconds. Call it off the main actor.
-    public static func layout(_ graph: NoteGraph, iterations: Int = 250, seed: UInt64 = 1) -> [String: (x: Double, y: Double)] {
-        let ids = graph.nodes.map(\.id)
-        let count = ids.count
-        guard count > 0 else { return [:] }
-        guard count > 1 else { return [ids[0]: (x: 0.5, y: 0.5)] }
-
-        var index: [String: Int] = [:]
-        for (position, id) in ids.enumerated() where index[id] == nil { index[id] = position }
-        let links: [(a: Int, b: Int, pull: Double)] = graph.edges.compactMap { edge in
-            guard let a = index[edge.from], let b = index[edge.to], a != b else { return nil }
-            // Structural edges hold clusters together; similarity edges pull by how alike.
-            let pull = edge.kind == .similar ? 0.4 + 0.6 * edge.strength : 1
-            return (a, b, pull)
-        }
+    public static func layout(count: Int, links: [Link], iterations: Int = 250, seed: UInt64 = 1) -> [(x: Double, y: Double)] {
+        guard count > 0 else { return [] }
+        guard count > 1 else { return [(x: 0.5, y: 0.5)] }
 
         var rng = SplitMix64(seed: seed)
         var x = (0..<count).map { _ in rng.unit() }
@@ -71,11 +88,9 @@ public enum GraphLayout {
         let minX = x.min() ?? 0, maxX = x.max() ?? 1, minY = y.min() ?? 0, maxY = y.max() ?? 1
         let span = max(maxX - minX, maxY - minY, 1e-9)
         let offsetX = (1 - (maxX - minX) / span) / 2, offsetY = (1 - (maxY - minY) / span) / 2
-        var result: [String: (x: Double, y: Double)] = [:]
-        for (id, position) in index {
-            result[id] = (x: min(max((x[position] - minX) / span + offsetX, 0), 1),
-                          y: min(max((y[position] - minY) / span + offsetY, 0), 1))
+        return (0..<count).map { i in
+            (x: min(max((x[i] - minX) / span + offsetX, 0), 1),
+             y: min(max((y[i] - minY) / span + offsetY, 0), 1))
         }
-        return result
     }
 }
