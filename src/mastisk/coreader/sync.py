@@ -279,6 +279,19 @@ def parse_notes(text: str, folder: Path) -> dict[str, Any]:
     }
 
 
+def book_folder(rel_path: object) -> Path | None:
+    """The book folder of a mirror row's notes path, inside the library or None."""
+    if not rel_path:
+        return None
+    cfg = load_config()
+    try:
+        root = cfg.library_root.resolve()
+        folder = (root / str(rel_path)).resolve().parent
+    except OSError:
+        return None
+    return folder if folder.is_relative_to(root) and folder != root else None
+
+
 def read_notes(rel_path: object) -> str:
     """The notes file for a mirror row, read from the library at this moment."""
     if not rel_path:

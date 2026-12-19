@@ -14,6 +14,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from mastisk.coreader import booktext
+from mastisk.coreader.sync import book_folder as coreader_folder
 from mastisk.coreader.sync import deep_link as coreader_deep_link
 from mastisk.coreader.sync import passage_link, relevant_notes
 from mastisk.coreader.sync import read_notes as read_coreader_notes
@@ -677,7 +679,7 @@ def _hydrate_hit(conn: sqlite3.Connection, hit: dict, query_text: str = "") -> d
     if kind in _FILE_MIRRORS:
         body = str(hit.get("_content") or _personal_record_body(conn, kind, hit["id"]))
         if kind == "coreader":
-            body = relevant_notes(body, q._palette_terms(query_text), 8_000)
+            body = _coreader_content(conn, hit["id"], body, q._palette_terms(query_text))
         return {
             **_base_hit_source(hit),
             "content": body or "\n".join(
@@ -731,7 +733,7 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
                 "excerpt": excerpt,
                 "snippet": excerpt,
                 "link_target": href,
-                "_content": relevant_notes(body, terms, 8_000) if kind == "coreader" else body,
+                "_content": _coreader_content(conn, row["id"], body, terms) if kind == "coreader" else body,
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "source_dates": [str(row["id"])] if kind == "journal" else [],
@@ -739,6 +741,18 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
         matched.sort(key=lambda item: item[0], reverse=True)
         results.extend(row for _, row in matched[: _KIND_CAPS[kind]])
     return results
+
+
+def _coreader_content(conn: sqlite3.Connection, book_id: object, notes: str, terms: list[str]) -> str:
+    """A book's notes cut to the highlights that match, then the book's own text around
+    them: the answer to a question about a book is usually next to the highlight."""
+    if "## Text of the book" in notes:  # already built for this source
+        return notes
+    cut = relevant_notes(notes, terms, 5_000)
+    row = conn.execute("SELECT path FROM coreader_books WHERE id = ?", (book_id,)).fetchone()
+    folder = coreader_folder(row["path"]) if row else None
+    passages = booktext.context_for_ask(folder, cut, terms, 3_000) if folder else ""
+    return f"{cut}\n\n## Text of the book around these notes\n\n{passages}" if passages else cut
 
 
 def _personal_record_body(conn: sqlite3.Connection, kind: str, record_id: object) -> str:
