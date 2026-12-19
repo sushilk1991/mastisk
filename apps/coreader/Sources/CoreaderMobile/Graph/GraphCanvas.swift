@@ -13,8 +13,11 @@ struct GraphViewport: Equatable {
     static let zoomRange: ClosedRange<Double> = 0.6...14
 
     private static func base(_ x: Double, _ y: Double, _ size: CGSize) -> CGPoint {
-        let side = max(min(size.width, size.height) - inset * 2, 1)
-        return CGPoint(x: size.width / 2 + (x - 0.5) * side, y: size.height / 2 + (y - 0.5) * side)
+        // Fitted to the width, and stretched down a tall screen (up to 1.6 times) so a phone's
+        // height is used instead of left empty.
+        let sideX = max(min(size.width, size.height * 1.6) - inset * 2, 1)
+        let sideY = max(min(size.height - inset * 2, sideX * 1.6), 1)
+        return CGPoint(x: size.width / 2 + (x - 0.5) * sideX, y: size.height / 2 + (y - 0.5) * sideY)
     }
 
     func point(x: Double, y: Double, in size: CGSize) -> CGPoint {
@@ -89,7 +92,7 @@ struct GraphCanvas: View, @preconcurrency Animatable {
                 let isLit = edge.a == selected || edge.b == selected
                 if isLit { lit.move(to: a); lit.addLine(to: b) } else { quiet.move(to: a); quiet.addLine(to: b) }
             }
-            context.stroke(quiet, with: .color(palette.tertiary.opacity(dimming ? 0.12 : 0.3)), lineWidth: 0.6)
+            context.stroke(quiet, with: .color(palette.secondary.opacity(dimming ? 0.12 : 0.4)), lineWidth: 0.8)
             context.stroke(lit, with: .color(palette.accent.opacity(0.9)), lineWidth: 1.6)
 
             let zoomBoost = min(max(viewport.scale, 1).squareRoot(), 1.8)

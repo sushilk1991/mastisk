@@ -19,7 +19,7 @@ target.
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
 | Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
-| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph) as a Canvas map: pinch, pan, tap a node for a card (Open, Neighbours), double tap or search to open a neighbourhood, chips filter by kind; iPad adds an inspector. At most 600 nodes are laid out and drawn (`GraphSceneBuilder`), whatever the wiki's size. |
+| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph) as a Canvas map: pinch, pan, tap a node for a card (Open, Neighbours), double tap or search to open a neighbourhood, chips filter by kind; iPad adds an inspector. At most 350 nodes are laid out and drawn (`GraphSceneBuilder`), whatever the wiki's size. |
 | Insights | Streak, reading time per day and week, highlights per week, books finished, wiki growth (`/api/stats/growth`), clusters, most connected pages. From Today, More or the sidebar. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 

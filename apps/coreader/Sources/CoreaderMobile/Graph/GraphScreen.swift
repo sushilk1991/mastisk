@@ -33,7 +33,9 @@ struct GraphScreen: View {
 
     private var loaded: GraphStore.Loaded { source == .wiki ? app.graphStore.wiki : app.graphStore.books }
     private var data: GraphData? { loaded.data }
-    private var isRegular: Bool { sizeClass == .regular }
+    /// The detail pane's width: an iPad in portrait has the sidebar open and no room for a side panel.
+    @State private var paneWidth: CGFloat = 0
+    private var isRegular: Bool { sizeClass == .regular && paneWidth >= 760 }
 
     var body: some View {
         @Bindable var app = app
@@ -42,13 +44,14 @@ struct GraphScreen: View {
                 HStack(spacing: 0) {
                     stage
                     Divider()
-                    inspector.frame(width: 340)
+                    inspector.frame(width: 320)
                 }
             } else {
                 stage
             }
         }
         .background(palette.page)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
         .navigationTitle("Graph")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

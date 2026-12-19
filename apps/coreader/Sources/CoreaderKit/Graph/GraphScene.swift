@@ -38,7 +38,7 @@ public struct GraphScene: Sendable {
 
 public enum GraphSceneBuilder {
     /// Most nodes in a scene. Layout is nodes² per step and every frame draws them all.
-    public static let overviewLimit = 600
+    public static let overviewLimit = 350
     public static let focusLimit = 120
 
     /// The most linked pages (of the kinds in `kinds`), then each one's most linked
