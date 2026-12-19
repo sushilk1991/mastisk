@@ -11,6 +11,12 @@ struct LookUpTests {
         #expect(!DeepLink.book(id: "b").isLookUp)
     }
 
+    @Test func everyLinkNamesItsBook() {
+        #expect(DeepLink.book(id: "b").bookID == "b")
+        #expect(DeepLink.annotation(bookID: "b", annotationID: "a").bookID == "b")
+        #expect(DeepLink.location(bookID: "b", locator: Locator(page: 2)).bookID == "b")
+    }
+
     @Test func layoutReportsAfterOpeningAreNotThePersons() {
         var settle = PageSettle()
         let t0 = Date(timeIntervalSince1970: 1_000)

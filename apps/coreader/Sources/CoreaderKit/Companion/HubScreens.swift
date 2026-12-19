@@ -415,6 +415,17 @@ public struct AskSource: Sendable, Equatable, Identifiable {
     }
 }
 
+extension HubAnswer {
+    /// The sources worth showing, once each.
+    public var citedSources: [AskSource] {
+        var cited: [AskSource] = []
+        for source in sources.compactMap(AskSource.init) where !cited.contains(where: { $0.id == source.id }) {
+            cited.append(source)
+        }
+        return cited
+    }
+}
+
 /// The conversation on the Ask screen. Questions need the server, so nothing here is
 /// queued: a failed question stays visible with its reason and can be asked again.
 public struct AskTranscript: Sendable, Equatable {
@@ -447,11 +458,7 @@ public struct AskTranscript: Sendable, Equatable {
     }
 
     public mutating func answer(_ turn: Int, with answer: HubAnswer) {
-        var sources: [AskSource] = []
-        for source in answer.sources.compactMap(AskSource.init) where !sources.contains(where: { $0.id == source.id }) {
-            sources.append(source)
-        }
-        set(turn, .answer(answer.answer, sources: sources))
+        set(turn, .answer(answer.answer, sources: answer.citedSources))
         if let id = answer.conversationID { conversationID = id }
     }
 

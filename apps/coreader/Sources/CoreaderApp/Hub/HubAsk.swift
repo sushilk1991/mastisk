@@ -77,22 +77,24 @@ private struct ExchangeView: View {
             if let answer = exchange.answer {
                 MarkdownText(text: HubText.wikiLinks(answer.answer, titles: app.hub.articles?.value ?? []), baseSize: 15.5, prose: true)
                     .environment(\.openURL, OpenURLAction { url in
-                        // A model wrote this from web pages: a link opens only as a web or mail address.
-                        guard url.scheme == HubText.articleScheme else { return ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded }
-                        Task { await app.hub.open(article: url.lastPathComponent) }
+                        // A model wrote this from web pages: a link goes only where `LinkTarget` allows.
+                        if url.scheme == HubText.articleScheme { Task { await app.hub.open(article: url.lastPathComponent) }; return .handled }
+                        guard let target = LinkTarget.parse(url.absoluteString) else { return .discarded }
+                        app.follow(target)
                         return .handled
                     })
                 if !answer.sources.isEmpty {
                     Text("Sources").labelStyle(palette).padding(.top, 4)
                     FlowLayout(spacing: 6) {
-                        ForEach(Array(answer.sources.enumerated()), id: \.offset) { _, source in
+                        ForEach(answer.citedSources) { source in
                             Button {
-                                if let id = source.id, source.kind == nil || source.kind == "article" { Task { await app.hub.open(article: id) } }
+                                if let target = source.target { app.follow(target) }
                             } label: {
-                                Text(source.title ?? source.id ?? "Source").font(Typo.ui(12.5, weight: .medium)).foregroundStyle(palette.accent).lineLimit(1)
+                                Text(source.title).font(Typo.ui(12.5, weight: .medium)).foregroundStyle(palette.accent).lineLimit(1)
                                     .padding(.horizontal, 10).frame(height: 26).background(palette.accent.opacity(0.10), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .disabled(source.target == nil)
                         }
                     }
                 }

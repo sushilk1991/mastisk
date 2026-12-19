@@ -136,6 +136,12 @@ public enum DeepLink: Sendable, Equatable {
 
     public static let scheme = "coreader"
 
+    public var bookID: String {
+        switch self {
+        case .book(let id), .annotation(let id, _), .location(let id, _): id
+        }
+    }
+
     public var url: URL {
         var c = URLComponents()
         c.scheme = Self.scheme

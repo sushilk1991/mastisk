@@ -409,6 +409,22 @@ final class AppModel {
         if let link { reader?.follow(link) }
     }
 
+    /// Opens the book a link points into, at the place it names.
+    func open(link: DeepLink) {
+        guard entry(link.bookID) != nil else { return show("That book is not in this library.", isError: true) }
+        open(link.bookID, at: link)
+    }
+
+    /// Where a link in an Ask answer, or one of its sources, leads. The hub is left behind
+    /// when a book opens. Answer text is untrusted: only the destinations `LinkTarget` knows.
+    func follow(_ target: LinkTarget) {
+        switch target {
+        case .book(let url): if let link = DeepLink(url: url) { open(link: link) }
+        case .web(let url), .mail(let url): NSWorkspace.shared.open(url)
+        case .article(let id): Task { await hub.open(article: id) }
+        }
+    }
+
     func closeReader() {
         reader?.close()
         withAnimation(.easeInOut(duration: 0.28)) { route = readerOpenedFromNotebook ? .notebook : .shelf }
@@ -465,14 +481,7 @@ final class AppModel {
             return
         }
         guard let link = DeepLink(url: url) else { return }
-        let bookID: String
-        switch link {
-        case .book(let id): bookID = id
-        case .annotation(let id, _): bookID = id
-        case .location(let id, _): bookID = id
-        }
-        guard entry(bookID) != nil else { return show("That book is not in this library.", isError: true) }
-        open(bookID, at: link)
+        open(link: link)
     }
 }
 
