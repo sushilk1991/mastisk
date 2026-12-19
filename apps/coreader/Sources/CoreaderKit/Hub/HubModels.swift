@@ -80,8 +80,15 @@ public struct HubDigest: Sendable, Equatable, Codable {
     public var threads: [Thread]
     /// Titles of what the agents have queued.
     public var queue: [String]
+    /// How many pages the ranker looked at and how many it put in `threads`.
+    public var meta: Meta?
 
-    enum CodingKeys: String, CodingKey { case isoDate = "iso_date", date, prevDate = "prev_date", nextDate = "next_date", summary, counters, threads, queue }
+    public struct Meta: Sendable, Equatable, Codable {
+        public var considered: Int?
+        public var selected: Int?
+    }
+
+    enum CodingKeys: String, CodingKey { case isoDate = "iso_date", date, prevDate = "prev_date", nextDate = "next_date", summary, counters, threads, queue, meta }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isoDate = try c.decode(String.self, forKey: .isoDate)
@@ -92,6 +99,7 @@ public struct HubDigest: Sendable, Equatable, Codable {
         counters = try c.list(.counters)
         threads = try c.list(.threads)
         queue = try c.list(.queue)
+        meta = try? c.decodeIfPresent(Meta.self, forKey: .meta)
     }
 }
 

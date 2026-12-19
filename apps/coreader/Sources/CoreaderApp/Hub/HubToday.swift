@@ -23,7 +23,7 @@ struct HubToday: View {
                         Text(digest.date ?? digest.isoDate)
                             .font(Typo.display(34)).foregroundStyle(palette.ink)
                             .padding(.bottom, 14)
-                        if let summary = digest.summary, !summary.isEmpty {
+                        if let summary = HubRows.digestIntro(digest) {
                             Text(summary)
                                 .font(Typo.serif(18, italic: true)).foregroundStyle(palette.secondary)
                                 .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
@@ -68,7 +68,7 @@ struct HubToday: View {
                             Text(HubText.plain(body)).font(Typo.ui(13.5)).foregroundStyle(palette.secondary)
                                 .lineSpacing(3).lineLimit(3).multilineTextAlignment(.leading)
                         }
-                        if let sources = thread.sources {
+                        if let sources = thread.sources, sources > 0 {
                             Text("\(sources) \(sources == 1 ? "source" : "sources")").font(Typo.ui(11.5)).foregroundStyle(palette.tertiary)
                         }
                     }
@@ -85,7 +85,7 @@ struct HubToday: View {
     private func aside(_ digest: HubDigest) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("At a glance").labelStyle(palette).padding(.bottom, 10)
-            ForEach(Array(digest.counters.enumerated()), id: \.offset) { _, counter in
+            ForEach(Array(HubRows.digestFigures(digest).enumerated()), id: \.offset) { _, counter in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(counter.value)").font(Typo.display(26)).foregroundStyle(palette.ink).monospacedDigit()
                         .frame(minWidth: 40, alignment: .trailing)

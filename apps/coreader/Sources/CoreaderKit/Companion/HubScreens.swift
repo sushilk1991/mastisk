@@ -168,9 +168,35 @@ public enum HubRows {
     public static func digestThreads(_ digest: HubDigest) -> [DigestThreadRow] {
         digest.threads.map { thread in
             var detail: [String] = []
+            // 0 is what Mastisk stores for a page written from other pages rather than from a
+            // source of its own: not "no evidence", so it is not shown.
             if let sources = thread.sources, sources > 0 { detail.append(sources == 1 ? "1 source" : "\(sources) sources") }
-            if !thread.links.isEmpty { detail.append(thread.links.prefix(2).joined(separator: ", ")) }
+            if !thread.links.isEmpty { detail.append("Related: " + thread.links.prefix(2).joined(separator: ", ")) }
             return DigestThreadRow(id: thread.articleID, title: thread.title, preview: clipped(thread.body ?? "", 160), detail: detail.joined(separator: " · "))
+        }
+    }
+
+    /// The line under the date. The server's own summary restates the figures shown as
+    /// tiles, so this keeps what they do not say: how many pages were picked from how many.
+    /// A quiet day keeps the server's "No agent activity" line.
+    public static func digestIntro(_ digest: HubDigest) -> String? {
+        if let considered = digest.meta?.considered, let selected = digest.meta?.selected, considered > 0, selected > 0 {
+            return "\(selected) of \(considered) updated pages picked for this digest."
+        }
+        let text = digest.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty || digest.counters.contains(where: { $0.value > 0 }) ? nil : text
+    }
+
+    /// The figures about the day. Mastisk's "Open questions" is a total over the whole
+    /// wiki, not part of this digest, so it is not among them; "New concepts" is a
+    /// seven-day count, and says so.
+    public static func digestFigures(_ digest: HubDigest) -> [HubDigest.Counter] {
+        digest.counters.compactMap { counter in
+            switch counter.label {
+            case "Open questions": nil
+            case "New concepts": HubDigest.Counter(label: "New concepts, 7 days", value: counter.value)
+            default: counter
+            }
         }
     }
 
@@ -239,7 +265,11 @@ public enum HubRows {
 
     fileprivate static func clipped(_ text: String, _ limit: Int) -> String {
         let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return flat.count <= limit ? flat : String(flat.prefix(limit)).trimmingCharacters(in: .whitespaces) + "…"
+        guard flat.count > limit else { return flat }
+        var cut = String(flat.prefix(limit))
+        // Never end mid-word: back up to the last space unless the cut already fell on one.
+        if flat[flat.index(flat.startIndex, offsetBy: limit)] != " ", let space = cut.lastIndex(of: " ") { cut = String(cut[..<space]) }
+        return cut.trimmingCharacters(in: .whitespaces) + "…"
     }
 
     fileprivate static func fold(_ text: String) -> String {

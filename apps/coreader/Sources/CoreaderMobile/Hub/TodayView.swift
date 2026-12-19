@@ -8,7 +8,7 @@ struct TodayView: View {
     @Environment(\.palette) private var palette
     /// The stat tiles wrap onto as many rows as the width and text size need, so none is
     /// ever cut off at the edge.
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 130
+    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 92
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,12 +17,13 @@ struct TodayView: View {
                 List {
                     Section {
                         if let date = digest.date { Text(date).font(Typo.display(20)).foregroundStyle(palette.ink) }
-                        if let summary = digest.summary, !summary.isEmpty {
-                            Text(summary).font(Typo.ui(14)).foregroundStyle(palette.secondary)
+                        if let intro = HubRows.digestIntro(digest) {
+                            Text(intro).font(Typo.ui(14)).foregroundStyle(palette.secondary)
                         }
-                        if !digest.counters.isEmpty {
+                        let figures = HubRows.digestFigures(digest)
+                        if !figures.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-                                ForEach(digest.counters, id: \.label) { counter in
+                                ForEach(figures, id: \.label) { counter in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("\(counter.value)").font(Typo.display(18, weight: .semibold)).foregroundStyle(palette.ink)
                                         Text(counter.label).font(Typo.ui(12)).foregroundStyle(palette.secondary)
@@ -43,8 +44,9 @@ struct TodayView: View {
                             NavigationLink(value: ArticleRoute(id: row.id, title: row.title)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink)
+                                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                                     if !row.preview.isEmpty { Text(row.preview).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(3) }
-                                    if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary) }
+                                    if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1) }
                                 }
                             }
                         }
