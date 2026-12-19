@@ -196,12 +196,16 @@ def context_for_ask(folder: Path, notes: str, terms: list[str], limit: int, book
         return ""
     best = best_passage(found, terms)
     parts: list[str] = [best] if best else []
+    used = len(best) if best else 0
     for quote in quotes(notes, terms):
+        if used >= limit:
+            break  # the budget is spent: finding more passages is wasted work
         if any(_norm(quote)[:80] in _norm(part) for part in parts):
             continue  # a neighbouring highlight's window already holds this one
         passage = passage_around(found, quote)
         if passage:
             parts.append(passage)
+            used += len(passage) + 2
     if book_link:
         # A PDF passage's label is its page: make it a link, so an answer that cites the
         # page it read lands there, not on whichever highlight the source card points to.

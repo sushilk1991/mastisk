@@ -1,6 +1,7 @@
 """Grounded chat over the whole Mastisk corpus, with optional live web research."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -95,6 +96,25 @@ class AskRequest(BaseModel):
     page_content: str | None = Field(default=None, max_length=20_000)
 
 
+def _retrieve(req: AskRequest, effective_req: AskRequest, extra_queries: list) -> list[dict]:
+    with connect() as conn:
+        sources = _wiki_sources(conn, effective_req, extra_queries=extra_queries)
+        # signals.article_id is an enforced FK; a stale or unknown id must not
+        # fail the question, so only record the signal for a real article.
+        if req.article_id and _article_exists(conn, req.article_id):
+            q.add_signal(
+                conn,
+                article_id=req.article_id,
+                kind="asked",
+                value={
+                    "q": req.question,
+                    "selection": req.selection,
+                    "mode": effective_req.mode,
+                },
+            )
+    return sources
+
+
 @router.post("/ask")
 async def ask(req: AskRequest) -> dict:
     """Answer one conversational turn from retrieved Mastisk and web sources.
@@ -117,25 +137,8 @@ async def ask(req: AskRequest) -> dict:
         update={"mode": "research" if research_requested else "wiki"},
     )
 
-    with connect() as conn:
-        sources = _wiki_sources(
-            conn,
-            effective_req,
-            extra_queries=plan["queries"],
-        )
-        # signals.article_id is an enforced FK; a stale or unknown id must not
-        # fail the question, so only record the signal for a real article.
-        if req.article_id and _article_exists(conn, req.article_id):
-            q.add_signal(
-                conn,
-                article_id=req.article_id,
-                kind="asked",
-                value={
-                    "q": req.question,
-                    "selection": req.selection,
-                    "mode": effective_req.mode,
-                },
-            )
+    # Retrieval reads files and parses books: keep it off the event loop.
+    sources = await asyncio.to_thread(_retrieve, req, effective_req, plan["queries"])
 
     web_available = False
     web_query = str(plan["web_query"] or "").strip()
@@ -739,13 +742,19 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
                 "excerpt": excerpt,
                 "snippet": excerpt,
                 "link_target": href,
-                "_content": _coreader_content(conn, row["id"], body, terms) if kind == "coreader" else body,
+                "_content": body,
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "source_dates": [str(row["id"])] if kind == "journal" else [],
             }))
         matched.sort(key=lambda item: item[0], reverse=True)
-        results.extend(row for _, row in matched[: _KIND_CAPS[kind]])
+        top = [row for _, row in matched[: _KIND_CAPS[kind]]]
+        if kind == "coreader":
+            # Only the books that made the cut get their text read: parsing every book
+            # that shares a word with the question would stall Ask on a big library.
+            for row in top:
+                row["_content"] = _coreader_content(conn, row["id"], row["_content"], terms)
+        results.extend(top)
     return results
 
 
