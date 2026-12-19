@@ -40,6 +40,7 @@ capture. Wait about a second after a command before capturing; opening a book ta
 | --- | --- |
 | `import /abs/a.epub\|/abs/b.pdf` | Add files (the file dialog cannot be driven) |
 | `link <url, arXiv id or DOI>` | Add a paper or save a web article |
+| `applebooks` | Open the Import from Apple Books sheet (`COREADER_APPLE_BOOKS` points it at a stand-in folder) |
 | `open <part of a title>` / `close` | Open a book / go back to the shelf |
 | `next`, `prev`, `goto 0.5` | Turn pages, jump to a fraction of the book |
 | `select <text on the visible page>` | Select that text, as dragging over it would |

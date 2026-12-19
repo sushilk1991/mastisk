@@ -488,6 +488,7 @@ extension AppModel {
         switch parts.first ?? "" {
         case "import": importer.importFiles(arg.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
         case "link": importer.importLink(arg)
+        case "applebooks": overlay = .appleBooks
         case "url": if let url = URL(string: arg) { handle(url: url) }
         case "open":
             if let entry = books.first(where: { $0.id == arg || $0.book.title.localizedCaseInsensitiveContains(arg) }) { open(entry.id) }
