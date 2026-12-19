@@ -1,5 +1,8 @@
 """Apple Books on the Mac that hosts the daemon, for the phone to browse and import from.
 
+Books come from the iCloud Books folder (~/Library/Mobile Documents/iCloud~com~apple~iBooks/
+Documents) and from Apple Books' catalog when it exists, merged by file path.
+
 The work is done by the ``coreader apple-books`` command (CoreaderKit's importer, the
 same as the Mac app's), run against the library folder that reading_library.py serves.
 Apple Books' own files are only read. The phone then syncs the new books like any other.
@@ -73,7 +76,8 @@ def _run(verb: str, ids: list[str], timeout: int) -> tuple[Any, str]:
 @router.get("")
 def list_books() -> dict[str, Any]:
     """Every EPUB and PDF in Apple Books: id, title, author, format, size (bytes),
-    imported (an earlier import of it is in the library), bookId."""
+    imported (an earlier import of it is in the library), downloaded (false: in iCloud, not on
+    this Mac yet; an import fetches it), bookId."""
     books, _ = _run("list", [], _LIST_TIMEOUT)
     return {"books": books}
 

@@ -2,7 +2,7 @@ import CoreaderKit
 import Observation
 import SwiftUI
 
-/// Pick books from the Apple Books library on the Mac that hosts Mastisk and copy them into
+/// Pick books from iCloud Books (and the Apple Books library) on the Mac that hosts Mastisk and copy them into
 /// the Coreader library. Apple Books itself is only read; the copies reach the phone through
 /// the normal library sync. Uses system styles only, so it follows whatever theme the app has.
 struct AppleBooksImportView: View {
@@ -30,10 +30,10 @@ struct AppleBooksImportView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView("Reading Apple Books on your Mac…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView("Reading iCloud Books on your Mac…").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             ContentUnavailableView {
-                Label("Apple Books isn't available", systemImage: "books.vertical")
+                Label("iCloud Books isn't available", systemImage: "books.vertical")
             } description: {
                 Text(message)
             } actions: {
@@ -47,9 +47,16 @@ struct AppleBooksImportView: View {
     private var visible: [HubAppleBook] { model.books(matching: query) }
 
     private var list: some View {
-        List(visible) { book in
-            AppleBookRow(book: book, state: model.state(of: book), isSelected: model.selection.contains(book.id)) {
-                model.toggle(book)
+        List {
+            Section {
+                ForEach(visible) { book in
+                    AppleBookRow(book: book, state: model.state(of: book), isSelected: model.selection.contains(book.id)) {
+                        model.toggle(book)
+                    }
+                }
+            } header: {
+                Text("These books come from iCloud Books on the Mac that runs Mastisk. Importing copies them into your library; Apple Books is not changed.")
+                    .textCase(nil).font(.footnote).padding(.bottom, 4)
             }
         }
         .listStyle(.plain)
@@ -93,6 +100,9 @@ private struct AppleBookRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(book.title).font(.body).lineLimit(2)
                     Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    if !book.downloaded, state == .available {
+                        Text("In iCloud, not downloaded").font(.footnote).foregroundStyle(.orange)
+                    }
                     if case .failed(let message) = state {
                         Text(message).font(.footnote).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                     }

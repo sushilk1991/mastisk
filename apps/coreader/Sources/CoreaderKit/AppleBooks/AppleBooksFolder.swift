@@ -228,17 +228,11 @@ public enum AppleBooksSource {
             catalog = nil
         }
 
+        // Not downloading the folder when iCloud has not filled it in: that would pull every book.
         var fromFolder: [AppleBooksEntry]?
         var folderError: AppleBooksError?
         do {
-            do {
-                fromFolder = try AppleBooksFolder.books(in: folder)
-            } catch AppleBooksError.unreadable where FileManager.default.fileExists(atPath: folder.path) {
-                // A folder iCloud has not filled in yet: ask for it, then look again.
-                await CloudDownload.brctlDownload(folder)
-                try await Task.sleep(for: .seconds(4))
-                fromFolder = try AppleBooksFolder.books(in: folder)
-            }
+            fromFolder = try AppleBooksFolder.books(in: folder)
         } catch let error as AppleBooksError {
             folderError = error
         }
