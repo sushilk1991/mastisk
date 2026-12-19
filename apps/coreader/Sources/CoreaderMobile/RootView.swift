@@ -18,7 +18,10 @@ struct RootView: View {
         }
         .fullScreenCover(item: $app.session) { session in
             ReaderScreen(model: session)
+                // A question about a selection opens over the book, which stays where it was.
+                .sheet(isPresented: $app.askSheet) { AskSheet().environment(\.palette, session.palette) }
         }
+        .onChange(of: sizeClass, initial: true) { _, new in app.usesSplitLayout = new == .regular }
         .sheet(item: $app.webPage) { SafariView(url: $0.url).ignoresSafeArea() }
         .sheet(item: $app.hubSheet) { sheet in
             switch sheet {

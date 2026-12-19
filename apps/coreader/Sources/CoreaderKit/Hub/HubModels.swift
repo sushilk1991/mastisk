@@ -446,22 +446,57 @@ public struct HubAnswer: Sendable, Equatable, Decodable {
     }
 }
 
+/// What an Ask thread is about: an article, a raw note, a Coreader book or a digest day.
+/// The server keeps it on the conversation (`scope` in `/api/ask/conversations`) and takes
+/// it back on each question as `article_id`, `note_id`, `book_slug` or `digest_date`.
+public struct HubAskScope: Sendable, Equatable, Hashable, Codable {
+    public enum Kind: String, Sendable, Codable { case article, note, book, digest }
+
+    public var kind: Kind
+    /// Article id, note id, the book's folder name, or `YYYY-MM-DD`.
+    public var id: String
+    /// What the chip shows: the title, or the start of the note.
+    public var label: String
+
+    public init(kind: Kind, id: String, label: String) {
+        self.kind = kind
+        self.id = id
+        self.label = label
+    }
+
+    public static func article(id: String, title: String) -> HubAskScope { .init(kind: .article, id: id, label: title) }
+    public static func note(id: Int, label: String) -> HubAskScope { .init(kind: .note, id: String(id), label: label) }
+    public static func digest(isoDate: String, label: String?) -> HubAskScope {
+        .init(kind: .digest, id: isoDate, label: label.map { "Digest \($0)" } ?? "Digest \(isoDate)")
+    }
+    /// A book of the Coreader library, named by its folder (the server's `slug`).
+    public static func book(_ entry: BookEntry) -> HubAskScope {
+        .init(kind: .book, id: entry.folder.lastPathComponent, label: entry.book.title)
+    }
+}
+
 /// `GET /api/ask/conversations`: routes/ask.py `list_ask_conversations`.
 public struct HubConversationSummary: Sendable, Equatable, Identifiable, Decodable {
     public var id: String
     public var title: String
-    /// "wiki" for what Ask asks; "research" conversations are another screen's.
+    /// "wiki" or "research" (live web); the Mac's Ask lists only the first.
     public var mode: String?
     public var updatedAt: Date?
     public var messageCount: Int
+    public var scope: HubAskScope?
+    /// The last message, for the list row.
+    public var preview: String
 
-    enum CodingKeys: String, CodingKey { case id, title, mode, updatedAt = "updated_at", messageCount = "message_count" }
-    public init(id: String, title: String, mode: String? = "wiki", updatedAt: Date? = nil, messageCount: Int = 2) {
+    enum CodingKeys: String, CodingKey { case id, title, mode, updatedAt = "updated_at", messageCount = "message_count", scope, preview }
+    public init(id: String, title: String, mode: String? = "wiki", updatedAt: Date? = nil, messageCount: Int = 2,
+                scope: HubAskScope? = nil, preview: String = "") {
         self.id = id
         self.title = title
         self.mode = mode
         self.updatedAt = updatedAt
         self.messageCount = messageCount
+        self.scope = scope
+        self.preview = preview
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -470,6 +505,9 @@ public struct HubConversationSummary: Sendable, Equatable, Identifiable, Decodab
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         updatedAt = HubDate.parse(try c.decodeIfPresent(String.self, forKey: .updatedAt))
         messageCount = try c.decodeIfPresent(Int.self, forKey: .messageCount) ?? 0
+        // A scope kind this build does not know is no scope, not a failed list.
+        scope = try? c.decodeIfPresent(HubAskScope.self, forKey: .scope)
+        preview = try c.decodeIfPresent(String.self, forKey: .preview) ?? ""
     }
 }
 
@@ -498,10 +536,22 @@ public struct HubConversation: Sendable, Equatable, Decodable {
 
     public var id: String
     public var messages: [Message]
+    public var mode: String?
+    public var scope: HubAskScope?
 
-    public init(id: String, messages: [Message]) {
+    enum CodingKeys: String, CodingKey { case id, messages, mode, scope }
+    public init(id: String, messages: [Message], mode: String? = nil, scope: HubAskScope? = nil) {
         self.id = id
         self.messages = messages
+        self.mode = mode
+        self.scope = scope
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        messages = try c.decode([Message].self, forKey: .messages)
+        mode = try c.decodeIfPresent(String.self, forKey: .mode)
+        scope = try? c.decodeIfPresent(HubAskScope.self, forKey: .scope)
     }
 }
 

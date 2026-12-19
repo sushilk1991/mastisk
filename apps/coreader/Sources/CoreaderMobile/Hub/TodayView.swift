@@ -18,6 +18,12 @@ struct TodayView: View {
                 List {
                     Section {
                         if let date = digest.date { Text(date).font(Typo.display(20)).foregroundStyle(palette.ink) }
+                        Button {
+                            app.ask(scope: .digest(isoDate: digest.isoDate, label: digest.date))
+                        } label: {
+                            Label("Ask about this digest", systemImage: "sparkles").frame(minHeight: 44, alignment: .leading)
+                        }
+                        .accessibilityIdentifier("ask-about-digest")
                         let figures = HubRows.digestFigures(digest)
                         if !figures.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
@@ -107,6 +113,14 @@ struct ArticleScreen: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    app.ask(scope: .article(id: route.id, title: snapshot?.value.title ?? route.title))
+                } label: { Label("Ask about this", systemImage: "sparkles") }
+                    .accessibilityIdentifier("ask-about-article")
+            }
+        }
         .task { await load() }
     }
 

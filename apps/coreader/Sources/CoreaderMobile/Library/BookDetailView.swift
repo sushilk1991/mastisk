@@ -52,6 +52,13 @@ struct BookDetailView: View {
                 .controlSize(.large)
                 .accessibilityIdentifier("read-button")
 
+                Button { app.ask(scope: .book(entry)) } label: {
+                    Label("Ask about this book", systemImage: "sparkles").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("ask-about-book")
+
                 fileRow(entry)
 
                 VStack(alignment: .leading, spacing: 8) {
