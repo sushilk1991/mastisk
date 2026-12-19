@@ -91,13 +91,13 @@ public enum ProgressText {
         Int((Book.clampedFraction(progress) * 100).rounded())
     }
 
-    /// "Not started", "42%", "p. 130 of 310 · 42%" or "Finished".
+    /// "Not started", "42%", "42% · p. 130" or "Finished". Short enough for a phone shelf card.
     public static func line(for book: Book) -> String {
         if book.status == .read { return "Finished" }
         if book.progress <= 0, book.location == nil { return "Not started" }
         let percent = "\(percent(book.progress))%"
         if book.format == .pdf, let page = book.location?.page, let count = book.pageCount, count > 0 {
-            return "p. \(min(page + 1, count)) of \(count) · \(percent)"
+            return "\(percent) · p. \(min(page + 1, count))"
         }
         return percent
     }

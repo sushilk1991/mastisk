@@ -134,6 +134,40 @@ private final class LockedFlag: @unchecked Sendable {
         #expect(try fx.fingerprint() == before)
     }
 
+    @Test func cleansAuthorNames() {
+        let clean = AppleBooksCatalog.cleanAuthors
+        #expect(clean("Herman Melville") == ["Herman Melville"])
+        #expect(clean("Ada Lovelace & Alan Turing; Grace Hopper") == ["Ada Lovelace", "Alan Turing", "Grace Hopper"])
+        // Publisher ids and placeholders are not names.
+        #expect(clean("0014813").isEmpty)
+        #expect(clean("12-34 / 56.").isEmpty)
+        #expect(clean("UnknownAuthor").isEmpty && clean("Unknown Author").isEmpty && clean("unknown").isEmpty && clean("UNKNOWN AUTHOR").isEmpty)
+        #expect(clean("").isEmpty && clean(" & ; ").isEmpty)
+        // Control, replacement and private-use characters go; the name around them stays.
+        #expect(clean("\u{1}\u{FFFD}UnknownAuthor").isEmpty)
+        #expect(clean("Oscar\u{0}\u{E000} Levin\u{FFFD}") == ["Oscar Levin"])
+        #expect(clean("Eli\tMaor") == ["Eli Maor"])
+        #expect(clean("Unknown & Eli Maor & 0007855") == ["Eli Maor"])
+        #expect(clean("宮崎 駿") == ["宮崎 駿"])
+    }
+
+    @Test func catalogAndImportCarryCleanAuthorsAndAPlainSummary() async throws {
+        let fx = try BooksFixture()
+        try fx.exec("""
+            UPDATE ZBKLIBRARYASSET SET ZAUTHOR = '0014813 & \u{FFFD}UnknownAuthor',
+              ZBOOKDESCRIPTION = '<p>Tiny Changes, Remarkable Results</p><p>No matter your goals&#8212;every day.</p>' WHERE ZASSETID = 'A1'
+            """)
+        let moby = try fx.entry("A1")
+        #expect(moby.authors.isEmpty)
+        #expect(moby.summary == "Tiny Changes, Remarkable Results\n\nNo matter your goals—every day.")
+        #expect(try fx.entry("A2").summary == nil)
+
+        let library = LibraryStore(root: fx.temp.url.appendingPathComponent("Coreader"))
+        let book = try await AppleBooksImporter(library: library).importBook(moby).entry.book
+        #expect(book.authors.isEmpty)
+        #expect(book.summary == moby.summary)
+    }
+
     @Test func locatesTheCatalogInBooksFolder() throws {
         let fx = try BooksFixture()
         #expect(try AppleBooksCatalog.locateDatabase(in: fx.catalogDir) == fx.database)

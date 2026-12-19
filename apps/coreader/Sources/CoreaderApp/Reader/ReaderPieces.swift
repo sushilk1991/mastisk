@@ -562,12 +562,12 @@ struct AppearancePopover: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pages").labelStyle(palette)
-                Picker("Page turn", selection: $app.settings.pageTurn) {
+                Picker("Page turn", selection: isPDF ? $app.settings.pdfPageTurn : $app.settings.pageTurn) {
                     ForEach(PageTurn.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Toggle("Two pages side by side when there is room", isOn: $app.settings.twoPages)
+                Toggle("Two pages side by side when there is room", isOn: isPDF ? $app.settings.pdfTwoPages : $app.settings.twoPages)
                     .toggleStyle(.checkbox).font(Typo.ui(12))
             }
         }

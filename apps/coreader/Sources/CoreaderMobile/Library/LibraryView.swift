@@ -5,8 +5,8 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var filter = ShelfFilter()
-    /// The card width grows with the text size, so large text gets wider cards, not squeezed ones.
-    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 104
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var shelfWidth: CGFloat = 0
 
     var body: some View {
         @Bindable var app = app
@@ -24,6 +24,8 @@ struct LibraryView: View {
         }
     }
 
+    private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact) }
+
     private var books: [BookEntry] { filter.apply(to: app.books) }
 
     private var shelf: some View {
@@ -40,16 +42,18 @@ struct LibraryView: View {
             if books.isEmpty {
                 emptyState
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth), spacing: 16, alignment: .top)], spacing: 20) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.cardWidth), spacing: grid.spacing, alignment: .top), count: grid.columns),
+                          spacing: 20) {
                     ForEach(books) { entry in
-                        NavigationLink(value: entry.id) { BookCard(entry: entry, width: cardWidth) }
+                        NavigationLink(value: entry.id) { BookCard(entry: entry, width: grid.cardWidth) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("book-\(entry.id)")
                     }
                 }
-                .padding(16)
+                .padding(ShelfGrid.margin)
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { shelfWidth = $0 }
         .background(palette.page)
         .searchable(text: $filter.query, prompt: "Title, author or tag")
         .refreshable { await app.sync(); await app.reloadBooks() }
@@ -86,6 +90,22 @@ struct LibraryView: View {
     }
 }
 
+/// Three covers across a phone (two on the smallest), about 110 to 130 pt wide, so a title
+/// gets two readable lines and the progress line fits. An iPad gets as many as fit.
+struct ShelfGrid {
+    static let margin: CGFloat = 16
+    let spacing: CGFloat = 14
+    let columns: Int
+    let cardWidth: CGFloat
+
+    init(width: CGFloat, isPhone: Bool) {
+        let usable = max(width - 2 * Self.margin, 0)
+        let fit = Int((usable + spacing) / ((isPhone ? 110 : 150) + spacing))
+        columns = isPhone ? min(max(fit, 2), 3) : max(fit, 3)
+        cardWidth = max(((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns)).rounded(.down), 60)
+    }
+}
+
 private struct BookCard: View {
     let entry: BookEntry
     let width: CGFloat
@@ -111,10 +131,11 @@ private struct BookCard: View {
                 .font(Typo.display(13, weight: .semibold))
                 .foregroundStyle(palette.ink)
                 .lines(2)
+            // Never cut: the line is short, and wraps rather than truncates at large text sizes.
             Text(ProgressText.line(for: entry.book))
                 .font(Typo.ui(12))
                 .foregroundStyle(palette.secondary)
-                .lines(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)

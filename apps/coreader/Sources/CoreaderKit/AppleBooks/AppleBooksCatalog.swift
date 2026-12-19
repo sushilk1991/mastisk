@@ -23,6 +23,8 @@ public struct AppleBooksEntry: Sendable, Equatable, Identifiable {
     public var year: Int?
     public var language: String?
     public var pageCount: Int?
+    /// Plain text; Books stores the publisher's HTML.
+    public var summary: String?
 
     /// Apple Books' own link to the book. Stored on the imported book, it is what tells a
     /// later import that this book is already here, and "Open Source Page" opens it in Books.
@@ -124,7 +126,8 @@ public enum AppleBooksCatalog {
         func column(_ name: String) -> String { present.contains(name) ? name : "NULL" }
         let sql = """
             SELECT ZASSETID, ZTITLE, \(column("ZAUTHOR")), ZPATH, ZCONTENTTYPE, \(column("ZFILESIZE")),
-                   \(column("ZREADINGPROGRESS")), \(column("ZYEAR")), \(column("ZLANGUAGE")), \(column("ZPAGECOUNT"))
+                   \(column("ZREADINGPROGRESS")), \(column("ZYEAR")), \(column("ZLANGUAGE")), \(column("ZPAGECOUNT")),
+                   \(column("ZBOOKDESCRIPTION"))
             FROM ZBKLIBRARYASSET
             WHERE ZCONTENTTYPE IN (1, 3)
               AND COALESCE(\(column("ZISHIDDEN")), 0) = 0 AND COALESCE(\(column("ZISSAMPLE")), 0) = 0
@@ -150,8 +153,7 @@ public enum AppleBooksCatalog {
             guard step == SQLITE_ROW else { throw AppleBooksError.unreadable(String(cString: sqlite3_errmsg(db))) }
             guard let id = text(0), let path = text(3), let format = number(4).flatMap({ $0 == 1 ? AppleBooksFormat.epub : $0 == 3 ? .pdf : nil }) else { continue }
             let title = (text(1) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let authors = (text(2) ?? "").split(whereSeparator: { $0 == "&" || $0 == ";" })
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let authors = cleanAuthors(text(2) ?? "")
             let url = URL(fileURLWithPath: path)
             books.append(AppleBooksEntry(
                 id: id,
@@ -163,10 +165,29 @@ public enum AppleBooksCatalog {
                 progress: sqlite3_column_type(stmt, 6) == SQLITE_NULL ? nil : min(1, max(0, sqlite3_column_double(stmt, 6))),
                 year: number(7).flatMap { (1000...2999).contains($0) ? Int($0) : nil },
                 language: text(8)?.nonEmpty,
-                pageCount: number(9).flatMap { $0 > 0 ? Int($0) : nil }
+                pageCount: number(9).flatMap { $0 > 0 ? Int($0) : nil },
+                summary: text(10).map(PlainText.from)?.nonEmpty
             ))
         }
         return books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// Books' author field is free text: names joined by "&" or ";", sometimes with a
+    /// publisher's numeric id, "UnknownAuthor" or stray control bytes in place of a name.
+    /// Only real names are kept; a book with none shows no author.
+    public static func cleanAuthors(_ raw: String) -> [String] {
+        raw.split(whereSeparator: { $0 == "&" || $0 == ";" }).compactMap { part in
+            let kept = String.UnicodeScalarView(part.unicodeScalars.map { $0.properties.isWhitespace ? " " : $0 }.filter { scalar in
+                switch scalar.properties.generalCategory {
+                case .control, .privateUse, .surrogate, .unassigned: false
+                default: scalar != "\u{FFFD}"
+                }
+            })
+            let name = String(kept).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard name.contains(where: \.isLetter) else { return nil }
+            guard !["unknown", "unknownauthor"].contains(name.lowercased().filter { !$0.isWhitespace }) else { return nil }
+            return name
+        }
     }
 
     private static func columns(of table: String, in db: OpaquePointer) throws -> Set<String> {

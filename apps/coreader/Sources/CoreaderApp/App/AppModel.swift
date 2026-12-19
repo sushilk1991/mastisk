@@ -522,7 +522,7 @@ extension AppModel {
             openNotebook()
             DebugHooks.log("notebook notes=\(notebook.notes.count) showing=\(query.apply(to: notebook.notes).count)")
         case "theme": if let t = ReaderTheme(rawValue: arg) { settings.followsSystemAppearance = false; settings.theme = t }
-        case "turn": if let t = PageTurn(rawValue: arg) { settings.pageTurn = t }
+        case "turn": if let t = PageTurn(rawValue: arg) { settings.pageTurn = t; settings.pdfPageTurn = t }
         case "focus": reader?.toggleFocus()
         case "snip": reader?.isSnipping.toggle()
         case "sniprect":

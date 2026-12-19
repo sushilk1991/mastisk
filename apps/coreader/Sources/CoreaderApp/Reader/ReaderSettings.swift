@@ -59,7 +59,20 @@ struct ReaderSettings: Codable, Equatable {
     var justify = true
     var twoPages = true
     var pageTurn: PageTurn = .turn
+    /// A PDF has its own page layout: a paper is read down one column, where a book's
+    /// two-page spread shrinks it. Optional so settings saved before these existed still load.
+    var pdfPageTurnChoice: PageTurn?
+    var pdfTwoPagesChoice: Bool?
     var maxLineWidth: Double = 640
+
+    var pdfPageTurn: PageTurn {
+        get { pdfPageTurnChoice ?? .scroll }
+        set { pdfPageTurnChoice = newValue }
+    }
+    var pdfTwoPages: Bool {
+        get { pdfTwoPagesChoice ?? false }
+        set { pdfTwoPagesChoice = newValue }
+    }
 
     static let key = "reader.settings.v1"
 

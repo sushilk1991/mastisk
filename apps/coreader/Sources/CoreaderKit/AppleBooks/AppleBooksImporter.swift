@@ -42,7 +42,7 @@ public struct AppleBooksImporter: Sendable {
             file = book.path
         }
 
-        let metadata = ImportMetadata(title: book.title, authors: book.authors, year: book.year, language: book.language,
+        let metadata = ImportMetadata(title: book.title, authors: book.authors, summary: book.summary, year: book.year, language: book.language,
                                       pageCount: book.pageCount, sourceURL: book.sourceURL)
         return try library.importFileReportingDuplicate(at: file, metadata: metadata)
     }

@@ -57,7 +57,7 @@ import Testing
         b.format = .pdf
         b.pageCount = 310
         b.location = Locator.pdfPage(129, of: 310)
-        #expect(ProgressText.line(for: b) == "p. 130 of 310 · 43%")
+        #expect(ProgressText.line(for: b) == "43% · p. 130")
         b.status = .read
         #expect(ProgressText.line(for: b) == "Finished")
         #expect(ProgressText.percent(.nan) == 0 && ProgressText.percent(3) == 100)

@@ -254,7 +254,7 @@ final class ImportService {
         app.update(entry.id) { book in
             if !info.title.isEmpty, Self.isPlaceholder(book.title, sourceName: sourceName, entry: entry) { book.title = info.title }
             if book.authors.isEmpty { book.authors = info.authors }
-            if book.summary == nil, !info.summary.isEmpty { book.summary = info.summary.strippingHTML }
+            if book.summary == nil, !info.summary.isEmpty { book.summary = PlainText.from(info.summary) }
             if book.publisher == nil, !info.publisher.isEmpty { book.publisher = info.publisher }
             if book.language == nil, !info.language.isEmpty { book.language = info.language }
             if book.year == nil, let y = Int(info.published.prefix(4)) { book.year = y }
@@ -346,15 +346,6 @@ final class ImportService {
         } catch {
             DebugHooks.log("cover generation failed: \(error)")
         }
-    }
-}
-
-extension String {
-    var strippingHTML: String {
-        replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

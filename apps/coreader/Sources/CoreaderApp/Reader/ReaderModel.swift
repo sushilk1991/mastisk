@@ -263,7 +263,7 @@ final class ReaderModel {
         if let responder = window.firstResponder as? NSTextView, responder.isEditable { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option])
         guard flags.isEmpty else { return false }
-        let scrolling = app.settings.pageTurn == .scroll
+        let scrolling = (pdf != nil ? app.settings.pdfPageTurn : app.settings.pageTurn) == .scroll
         switch event.keyCode {
         case 124: nextPage(); return true                                   // right arrow
         case 123: previousPage(); return true                               // left arrow

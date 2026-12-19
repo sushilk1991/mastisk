@@ -93,7 +93,8 @@ struct BookDetail: View {
                     }
                     .padding(.top, 22)
 
-                    if let summary = book.summary, !summary.isEmpty {
+                    // Books imported before descriptions were cleaned at import still hold entities.
+                    if let summary = book.summary.map(PlainText.from), !summary.isEmpty {
                         ScrollView {
                             Text(summary)
                                 .font(Typo.serif(14))

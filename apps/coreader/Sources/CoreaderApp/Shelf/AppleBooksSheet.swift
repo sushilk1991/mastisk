@@ -182,10 +182,14 @@ private struct AppleBooksRow: View {
                     .foregroundStyle(selected ? palette.accent : palette.rule)
                     .opacity(inLibrary || result != nil ? 0.35 : 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title).font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.ink).lineLimit(1)
-                    Text(book.authors.isEmpty ? "Unknown author" : book.authors.joined(separator: ", "))
-                        .font(Typo.ui(11.5)).foregroundStyle(palette.secondary).lineLimit(1)
+                    Text(book.title).font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.ink)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                    if !book.authors.isEmpty {
+                        Text(book.authors.joined(separator: ", "))
+                            .font(Typo.ui(11.5)).foregroundStyle(palette.secondary).lineLimit(1)
+                    }
                 }
+                .help(([book.title] + book.authors).joined(separator: "\n"))
                 Spacer(minLength: 12)
                 status
             }
@@ -194,7 +198,7 @@ private struct AppleBooksRow: View {
             .background(selected ? palette.selection.opacity(0.35) : .clear)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(book.title), \(book.authors.joined(separator: ", "))")
+        .accessibilityLabel(([book.title] + book.authors).joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

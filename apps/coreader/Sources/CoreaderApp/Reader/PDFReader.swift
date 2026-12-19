@@ -37,6 +37,8 @@ final class PDFReaderController: NSObject {
         super.init()
         view.controller = self
         view.autoScales = true
+        // Fit-to-width would blow a paper up to fill a huge window; past this the margins grow instead.
+        view.maxScaleFactor = 1.6
         view.displaysPageBreaks = true
         view.pageShadowsEnabled = false
         view.wantsLayer = true
@@ -173,8 +175,8 @@ final class PDFReaderController: NSObject {
     }
 
     private func applyLayout() {
-        let scrolls = settings.pageTurn == .scroll
-        let mode: PDFDisplayMode = scrolls ? .singlePageContinuous : (settings.twoPages && availableWidth >= 1040 ? .twoUp : .singlePage)
+        let scrolls = settings.pdfPageTurn == .scroll
+        let mode: PDFDisplayMode = scrolls ? .singlePageContinuous : (settings.pdfTwoPages && availableWidth >= 1040 ? .twoUp : .singlePage)
         guard view.displayMode != mode else { return }
         let page = view.currentPage
         view.displayMode = mode
@@ -198,7 +200,7 @@ final class PDFReaderController: NSObject {
         guard let document, document.pageCount > 0 else { return }
         let clamped = min(max(index, 0), document.pageCount - 1)
         guard let page = document.page(at: clamped) else { return }
-        if animated, settings.pageTurn != .none, settings.pageTurn != .scroll,
+        if animated, settings.pdfPageTurn != .none, settings.pdfPageTurn != .scroll,
            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let transition = CATransition()
             transition.type = .push
