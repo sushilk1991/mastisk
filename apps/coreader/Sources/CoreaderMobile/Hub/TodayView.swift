@@ -28,6 +28,12 @@ struct TodayView: View {
                             }
                         }
                     }
+                    Section {
+                        NavigationLink(value: AppRoute.section(.insights)) {
+                            ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)
+                        }
+                        .accessibilityIdentifier("today-insights")
+                    }
                     Section(HubRows.digestThreadsHeader(digest)) {
                         let rows = HubRows.digestThreads(digest)
                         if rows.isEmpty { Text("Nothing surfaced today.").foregroundStyle(palette.secondary) }
@@ -89,6 +95,7 @@ struct ArticleScreen: View {
                     ForEach(Array(MarkdownBlocks.parse(snapshot.value.bodyMarkdown).enumerated()), id: \.offset) { _, block in
                         MarkdownBlockView(block: block)
                     }
+                    linked(snapshot.value)
                     ForEach(Array(snapshot.value.sourceList.enumerated()), id: \.offset) { _, source in
                         if let title = source.title ?? source.url {
                             if let link = source.url.flatMap(URL.init(string:)), WebReaderController.mayOpen(link) {
@@ -108,6 +115,36 @@ struct ArticleScreen: View {
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+    }
+
+    /// The pages this one links to (Mastisk's `related`), and a way into the graph at this page.
+    @ViewBuilder private func linked(_ article: HubArticle) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !article.related.isEmpty {
+                Text("Linked").sectionLabel(palette)
+                ForEach(article.related, id: \.id) { page in
+                    NavigationLink(value: AppRoute.article(ArticleRoute(id: page.id, title: page.label ?? page.id))) {
+                        HStack {
+                            Text(page.label ?? page.id).font(Typo.ui(15)).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider()
+                }
+            }
+            Button {
+                app.graphFocusID = article.id
+                app.show(.graph)
+            } label: {
+                Label("Show in graph", systemImage: AppSection.graph.symbol).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("show-in-graph")
+        }
+        .padding(.top, 8)
     }
 
     private func load() async {

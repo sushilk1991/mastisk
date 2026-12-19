@@ -18,6 +18,7 @@ struct SectionRouter: View {
         case .articles: HubPage(.articles) { screens, openSync in ArticlesView(model: screens.articles, openSync: openSync) }
         case .notes: HubPage(.notes) { screens, openSync in HubNotesView(model: screens.notes, openSync: openSync) }
         case .graph: GraphScreen()
+        case .insights: InsightsScreen()
         case .capture: CaptureView()
         case .settings: SettingsView()
         case .more: MoreView()

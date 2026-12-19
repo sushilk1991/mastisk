@@ -78,6 +78,8 @@ struct BookDetailView: View {
                     }
                 }
 
+                related(entry)
+
                 if let errorText {
                     Text(errorText).font(Typo.ui(13)).foregroundStyle(palette.danger)
                 }
@@ -86,6 +88,38 @@ struct BookDetailView: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
+        // The notes graph is built once and shared with the Graph screen; this only asks for
+        // it when nothing has built it yet.
+        .task { if let writer = app.writer { await app.graphStore.loadBooks(writer, tick: app.libraryTick, refresh: false) } }
+    }
+
+    /// Books that share ideas with this one: a tag or phrase both touch, or highlights that
+    /// echo each other (`GraphData.relatedBooks`).
+    @ViewBuilder
+    private func related(_ entry: BookEntry) -> some View {
+        if let graph = app.graphStore.books.data {
+            let books = graph.relatedBooks(to: entry.id).filter { app.entry(id: graph.nodes[$0.book].id) != nil }
+            if !books.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Related").sectionLabel(palette)
+                    ForEach(books, id: \.book) { match in
+                        let id = graph.nodes[match.book].id
+                        NavigationLink(value: AppRoute.book(id)) {
+                            HStack {
+                                Text(graph.nodes[match.book].title).font(Typo.ui(15)).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+                .accessibilityIdentifier("related-books")
+            }
+        }
     }
 
     private func statusBinding(_ entry: BookEntry) -> Binding<ReadingStatus> {

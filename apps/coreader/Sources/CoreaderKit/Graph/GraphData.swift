@@ -177,3 +177,38 @@ public extension GraphData {
                   })
     }
 }
+
+// MARK: Related books
+
+public extension GraphData {
+    /// Other books that share ideas with `bookID`, closest first: each concept the two
+    /// both touch (a tag, or a phrase in their highlights) counts 2, each passage in one
+    /// that echoes a passage in the other counts 1. Only meaningful for a graph made from
+    /// `init(_ noteGraph:)`; anything else returns nothing.
+    func relatedBooks(to bookID: String, limit: Int = 5) -> [(book: Int, score: Int)] {
+        func kind(_ name: String) -> Int? { kinds.first { $0.name == name }?.id }
+        guard let bookKind = kind("Books"), let passageKind = kind("Passages"), let conceptKind = kind("Concepts"),
+              let start = index(of: bookID), nodes[start].kind == bookKind else { return [] }
+
+        func book(of passage: Int) -> Int? { neighbours(of: passage).first { nodes[$0].kind == bookKind } }
+        let passages = neighbours(of: start).filter { nodes[$0].kind == passageKind }
+        var concepts = Set(neighbours(of: start).filter { nodes[$0].kind == conceptKind })
+        for passage in passages { concepts.formUnion(neighbours(of: passage).filter { nodes[$0].kind == conceptKind }) }
+
+        var score: [Int: Int] = [:]
+        for concept in concepts {
+            var books = Set<Int>()
+            for other in neighbours(of: concept) {
+                if nodes[other].kind == bookKind { books.insert(other) } else if let owner = book(of: other) { books.insert(owner) }
+            }
+            for owner in books where owner != start { score[owner, default: 0] += 2 }
+        }
+        for passage in passages {
+            for echo in neighbours(of: passage) where nodes[echo].kind == passageKind {
+                if let owner = book(of: echo), owner != start { score[owner, default: 0] += 1 }
+            }
+        }
+        return score.sorted { ($0.value, nodes[$1.key].title) > ($1.value, nodes[$0.key].title) }
+            .prefix(limit).map { (book: $0.key, score: $0.value) }
+    }
+}

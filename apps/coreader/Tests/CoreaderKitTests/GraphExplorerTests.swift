@@ -80,6 +80,22 @@ private let compact = """
         #expect(graph.edgeCount == 2 && Set(graph.neighbours(of: 1)) == [0, 2])
     }
 
+    @Test func relatedBooksShareConceptsOrEchoPassages() {
+        func book(_ id: String) -> NoteGraph.Node { .init(id: id, kind: .book, label: id, bookID: id) }
+        func passage(_ id: String, _ owner: String) -> NoteGraph.Node { .init(id: id, kind: .annotation, label: id, bookID: owner) }
+        let local = NoteGraph(
+            nodes: [book("a"), book("b"), book("c"), book("d"), passage("a1", "a"), passage("b1", "b"), passage("c1", "c"), passage("d1", "d"),
+                    .init(id: "concept:habit", kind: .concept, label: "habit")],
+            edges: [.init(from: "a1", to: "a", kind: .inBook), .init(from: "b1", to: "b", kind: .inBook),
+                    .init(from: "c1", to: "c", kind: .inBook), .init(from: "d1", to: "d", kind: .inBook),
+                    .init(from: "a1", to: "concept:habit", kind: .mentions), .init(from: "b1", to: "concept:habit", kind: .mentions),
+                    .init(from: "a1", to: "c1", kind: .similar, strength: 0.7)])
+        let graph = GraphData(local)
+        let related = graph.relatedBooks(to: "a").map { (graph.nodes[$0.book].id, $0.score) }
+        #expect(related.map(\.0) == ["b", "c"] && related.map(\.1) == [2, 1], "d shares nothing")
+        #expect(graph.relatedBooks(to: "d").isEmpty && graph.relatedBooks(to: "nope").isEmpty && graph.relatedBooks(to: "a1").isEmpty)
+    }
+
     @Test func layoutByIndexMatchesLayoutByID() {
         let local = NoteGraph(nodes: (0..<5).map { .init(id: "n\($0)", kind: .annotation, label: "n") },
                               edges: [.init(from: "n0", to: "n1", kind: .similar, strength: 0.8), .init(from: "n1", to: "n2", kind: .mentions)])
