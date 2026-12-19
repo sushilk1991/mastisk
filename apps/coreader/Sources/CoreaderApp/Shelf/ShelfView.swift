@@ -166,8 +166,19 @@ struct ShelfView: View {
                 ChromeButton(symbol: "text.quote", help: "Notebook: all your notes (⇧⌘N)") { app.openNotebook() }
                 ChromeButton(symbol: "brain", help: "Mastisk hub: digest, articles, notes and tasks (⇧⌘H)", badge: app.hub.waitingCount, badgeNoun: "waiting to send") { app.openHub() }
                 ChromeButton(symbol: "rectangle.stack", help: "Daily review (⇧⌘R)", badge: app.review.due.count, badgeNoun: "due") { app.overlay = .review }
-                ChromeButton(symbol: "point.3.connected.trianglepath.dotted", help: "Notes graph (⇧⌘G)") { app.overlay = .graph }
-                ChromeButton(symbol: "gearshape", help: "Settings (⌘,)") { app.overlay = .settings }
+                Menu {
+                    Button { app.overlay = .graph } label: { Label("Notes Graph", systemImage: "point.3.connected.trianglepath.dotted") }
+                    Button { app.overlay = .settings } label: { Label("Settings…", systemImage: "gearshape") }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(palette.secondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("More: notes graph, settings")
+                .accessibilityLabel("More")
 
                 Menu {
                     Button("Add Files…") { app.importer.chooseFiles() }
@@ -216,55 +227,84 @@ struct ShelfView: View {
 
             Spacer()
 
-            HStack(spacing: 4) {
-                FilterChip(title: "All", isOn: shelf.kind == nil) { shelf.kind = nil }
-                FilterChip(title: "Books", isOn: shelf.kind == .book) { shelf.kind = .book }
-                FilterChip(title: "Papers", isOn: shelf.kind == .paper) { shelf.kind = .paper }
-                FilterChip(title: "Articles", isOn: shelf.kind == .article) { shelf.kind = .article }
+            if let kind = shelf.kind {
+                ActiveFilter(title: kind.shelfTitle) { shelf.kind = nil }
             }
-
-            Rectangle().fill(palette.rule).frame(width: 0.5, height: 16).padding(.horizontal, 4)
-
-            HStack(spacing: 2) {
-                ForEach(1...5, id: \.self) { n in
-                    Button {
-                        shelf.stars = shelf.stars == n ? nil : n
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("\(n)").font(Typo.ui(12, weight: .medium).monospacedDigit())
-                            Image(systemName: "star.fill").font(.system(size: 9))
-                        }
-                        .foregroundStyle(shelf.stars == n ? Color(hex: 0xB07A16) : palette.secondary)
-                        .padding(.horizontal, 7)
-                        .frame(height: 24)
-                        .background(shelf.stars == n ? Color(hex: 0xD99A2B).opacity(0.18) : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Show \(n)-star books")
-                    .accessibilityLabel(n == 1 ? "1 star" : "\(n) stars")
-                    .accessibilityAddTraits(shelf.stars == n ? .isSelected : [])
-                }
+            if let stars = shelf.stars {
+                ActiveFilter(title: "\(stars) \(stars == 1 ? "star" : "stars")") { shelf.stars = nil }
             }
-
-            Rectangle().fill(palette.rule).frame(width: 0.5, height: 16).padding(.horizontal, 4)
 
             Menu {
-                Picker("Sort by", selection: $shelf.sort) {
-                    ForEach(ShelfSort.allCases) { Text($0.title).tag($0) }
+                Section("Show") {
+                    Picker("Show", selection: $shelf.kind) {
+                        Text("All").tag(BookKind?.none)
+                        Text("Books").tag(BookKind?.some(.book))
+                        Text("Papers").tag(BookKind?.some(.paper))
+                        Text("Articles").tag(BookKind?.some(.article))
+                    }
+                    .pickerStyle(.inline).labelsHidden()
                 }
-                .pickerStyle(.inline)
+                Section("Rating") {
+                    Picker("Rating", selection: $shelf.stars) {
+                        Text("Any rating").tag(Int?.none)
+                        ForEach(1...5, id: \.self) { Text(String(repeating: "\u{2605}", count: $0)).tag(Int?.some($0)) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
+                Section("Sort by") {
+                    Picker("Sort by", selection: $shelf.sort) {
+                        ForEach(ShelfSort.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.arrow.down").font(.system(size: 10, weight: .medium))
-                    Text(shelf.sort.title).font(Typo.ui(12))
+                HStack(spacing: 5) {
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 11, weight: .medium))
+                    Text("Filter & Sort").font(Typo.ui(12.5))
                 }
-                .foregroundStyle(palette.secondary)
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(palette.ink.opacity(0.07), in: Capsule())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .help("Filter by type or rating, and choose the order")
+        }
+    }
+}
+
+/// A filter that is on, shown beside the menu so it is never a hidden state; the x clears it.
+private struct ActiveFilter: View {
+    let title: String
+    let clear: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: clear) {
+            HStack(spacing: 4) {
+                Text(title).font(Typo.ui(12, weight: .medium))
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(palette.accent)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(palette.accent.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Remove this filter")
+        .accessibilityLabel("Filter: \(title). Remove")
+    }
+}
+
+private extension BookKind {
+    var shelfTitle: String {
+        switch self {
+        case .book: "Books"
+        case .paper: "Papers"
+        case .article: "Articles"
         }
     }
 }
@@ -408,18 +448,17 @@ private struct BookCell: View {
                     ProgressView().controlSize(.mini)
                     Text(status).font(Typo.ui(10.5)).foregroundStyle(palette.tertiary).lineLimit(1)
                 } else {
-                    // Always there, so rating a book never depends on finding a hover state.
+                    // A rated book always shows its stars; an unrated one shows none until the pointer
+                    // arrives (the context menu rates too), so a shelf of unrated books is not a wall of empty stars.
                     // The five star buttons are half the cost of building a cell, so until
                     // the pointer arrives the rating is a picture. A click that somehow
                     // lands on the picture brings the buttons in.
                     if hovering {
                         StarRating(rating: book.rating, size: 10) { app.setRating($0, for: entry.id) }
-                    } else {
-                        Button { hovering = true } label: {
-                            StarPicture(rating: book.rating ?? 0, size: 10).opacity(book.rating == nil ? 0.55 : 1)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityRepresentation { StarRating(rating: book.rating, size: 10) { app.setRating($0, for: entry.id) } }
+                    } else if let rating = book.rating {
+                        Button { hovering = true } label: { StarPicture(rating: rating, size: 10) }
+                            .buttonStyle(.plain)
+                            .accessibilityRepresentation { StarRating(rating: book.rating, size: 10) { app.setRating($0, for: entry.id) } }
                     }
                 }
                 Spacer(minLength: 0)
