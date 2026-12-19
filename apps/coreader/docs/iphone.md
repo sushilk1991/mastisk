@@ -18,7 +18,8 @@ target.
 | Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
-| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
+| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask (below). Capture (+) and the Sync screen are sheets from each page's toolbar. |
+| Ask | Thread list (history by day, search, swipe to delete, New thread) and the thread (scope chip that can be cleared, Research toggle, pending timer: the API does not stream, numbered source cards with `[Sn]` links, Copy and Share per answer). iPad: list and thread side by side. A thread can be about an article, a note, a book or a digest day (`HubAskScope`; the server keeps it on the conversation). "Ask about this" is on the article, note sheet, book page and Today; each calls `app.ask(scope:selection:)`, which opens the newest thread about that scope (with a New thread button) or an empty one, and carries a `selection` with the next question. Over an open book it is a sheet, so the reading place stays. |
 | Graph | Placeholder. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
@@ -81,7 +82,7 @@ as `<NAME>`). Compiled out of Release builds; read from the launch environment o
 | `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
 | `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
 | `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`. |
-| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `status:<title part>=reading\|read\|to-read`, `sync`. |
+| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `ask:<title part>[\|<selection>]`, `status:<title part>=reading\|read\|to-read`, `sync`. |
 | `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
 
 Plain-http loopback needs `NSAllowsLocalNetworking`. A build-phase script adds it to the built

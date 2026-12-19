@@ -123,4 +123,8 @@ struct AskScopeTests {
         #expect(AskThreads.groups(all, query: "DEEP work", now: now, calendar: calendar).flatMap(\.threads).map(\.id) == ["3"])
         #expect(AskThreads.groups(all, query: "zzz", now: now, calendar: calendar).isEmpty)
     }
+
+    @Test func previewsLoseMarkdownAndCitations() {
+        #expect(AskThreads.previewText("**TL;DR:** It is *rare* [S1].\n\n- a `b` [S2, S3]\n## Head [x](http://y)") == "TL;DR: It is rare. a b Head x")
+    }
 }

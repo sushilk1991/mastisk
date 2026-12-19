@@ -119,7 +119,7 @@ private struct AskThreadList: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(thread.title).font(Typo.ui(16, weight: .semibold)).foregroundStyle(palette.ink).lines(2)
                 if !thread.preview.isEmpty {
-                    Text(thread.preview).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(2)
+                    Text(AskThreads.previewText(thread.preview)).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(2)
                 }
                 HStack(spacing: 8) {
                     if let scope = thread.scope {
@@ -207,7 +207,7 @@ struct AskThreadView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: session.transcript.turns.count) { _, _ in
-                    if let last = session.transcript.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    if let last = session.transcript.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .top) } }
                 }
             }
             composer(session)
@@ -249,7 +249,7 @@ struct AskThreadView: View {
                 }
                 if let notice = session.notice { Text(notice).font(Typo.ui(12)).foregroundStyle(palette.danger) }
             }
-            .padding(.horizontal, 16).padding(.top, 8)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

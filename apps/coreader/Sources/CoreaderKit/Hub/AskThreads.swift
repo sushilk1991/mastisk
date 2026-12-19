@@ -57,6 +57,15 @@ public enum AskThreads {
         }
     }
 
+    /// An answer's opening for a list row: Markdown marks and `[S3]` citations removed, one line.
+    public static func previewText(_ markdown: String) -> String {
+        var text = markdown.replacingOccurrences(of: #"\s*\[S\d+(?:,\s*S\d+)*\]"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?m)^\s*(#{1,6}|[-*>]|\d+\.)\s+"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"[*_`]{1,3}"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     private static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
