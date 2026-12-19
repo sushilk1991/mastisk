@@ -594,7 +594,9 @@ export class Paginator extends HTMLElement {
         }, 700)
         this.addEventListener('load', ({ detail: { doc } }) => {
             let isPointerSelecting = false
-            doc.addEventListener('pointerdown', () => isPointerSelecting = true)
+            // A finger drags a selection handle; the page must stay put (only a mouse drag
+            // past the edge turns it).
+            doc.addEventListener('pointerdown', e => isPointerSelecting = e.pointerType !== 'touch')
             doc.addEventListener('pointerup', () => isPointerSelecting = false)
             let isKeyboardSelecting = false
             doc.addEventListener('keydown', () => isKeyboardSelecting = true)

@@ -199,6 +199,12 @@ class Reader {
             clearTimeout(this.#selectionTimer)
             this.#selectionTimer = setTimeout(() => this.#reportSelection(doc, index), 120)
         })
+        // While text is selected a touch drag moves a selection handle: it must not scroll
+        // the page (foliate's paginator turns the page from touchmove).
+        doc.defaultView.addEventListener('touchmove', e => {
+            const sel = doc.getSelection()
+            if (sel && !sel.isCollapsed) e.stopPropagation()
+        }, { capture: true, passive: false })
         doc.addEventListener('contextmenu', e => {
             e.preventDefault()
             const img = e.target.closest?.('img, image, svg')

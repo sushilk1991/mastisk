@@ -180,6 +180,7 @@ final class AppModel {
             }
         }
         if report.libraryChanged || !booksLoaded { await reloadBooks() }
+        if report.libraryChanged { await session?.libraryChanged() }
     }
 
     func refreshPending() async {

@@ -102,6 +102,19 @@ final class ReaderModel: Identifiable {
     private var currentLocator: Locator
     private var saveTask: Task<Void, Never>?
     private var started = false
+    /// The person turned a page (or followed a link) since the book opened or the position
+    /// was last written. Only then is the position theirs to write: a reader that was open
+    /// but not moved must never overwrite a newer position from another device.
+    private var navigated = false
+    private var sawFirstRelocation = false
+    /// Page reports before this come from layout (opening, font size, a move sync made),
+    /// not from the person.
+    private var quietUntil = Date.distantPast
+    /// `book.json`'s position as last read or written, to tell when sync brought a new one.
+    private var diskLocation: Locator?
+    /// Bumped by every change this reader makes to `annotations`, so a reload that raced
+    /// with one is read again rather than undoing it.
+    private var edits = 0
     /// A link by fraction only (`coreader://open?book=…&at=0.4`) has no CFI to restore: go
     /// there once the book has first been shown.
     private var pendingFraction: Double?
@@ -151,6 +164,7 @@ final class ReaderModel: Identifiable {
         do {
             entry = try await writer.updateBook(entry) { $0.markingOpened(now: Date()) }
             onBookChanged(entry)
+            diskLocation = entry.book.location
         } catch {
             message = error.localizedDescription
         }
@@ -178,6 +192,11 @@ final class ReaderModel: Identifiable {
         default: break
         }
         currentLocator = start ?? currentLocator
+        // Following a link to a place is the person navigating.
+        switch link {
+        case .location?, .annotation?: navigated = true
+        default: break
+        }
         let byFraction = start.flatMap { $0.cfi == nil && $0.page == nil && $0.fraction > 0 ? $0.fraction : nil }
         if let web {
             pendingFraction = byFraction
@@ -215,6 +234,12 @@ final class ReaderModel: Identifiable {
                 pendingFraction = nil
                 web?.go(toFraction: target)
             }
+            // Selecting text makes the page report where it is, too: that is not a page turn.
+            // A different page leaves the selection behind, so drop it.
+            if selection != nil, cfi != currentLocator.cfi {
+                web?.clearSelection()
+                selection = nil
+            }
             relocated(Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter, pageLabel: page)
         case .selection(let text, let cfi, let chapter, let fraction, let anchorY):
             selection = SelectionDraft(text: text, locator: Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter)
@@ -238,6 +263,7 @@ final class ReaderModel: Identifiable {
         case .openFailed(let reason):
             phase = .failed(reason)
         case .relocated(let page, let count):
+            selection = nil
             relocated(Locator.pdfPage(page, of: count), chapter: "", pageLabel: "Page \(page + 1) of \(count)")
         case .selection(let draft, let anchorY):
             selection = draft
@@ -273,7 +299,13 @@ final class ReaderModel: Identifiable {
         fraction = Book.clampedFraction(locator.fraction)
         self.chapter = chapter
         self.pageLabel = pageLabel
-        selection = nil
+        if !sawFirstRelocation {
+            sawFirstRelocation = true
+            quietUntil = Date().addingTimeInterval(1.5)
+        } else if Date() >= quietUntil {
+            navigated = true
+        }
+        guard navigated else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
@@ -284,13 +316,53 @@ final class ReaderModel: Identifiable {
 
     /// Writes the reading position to `book.json` as it is now.
     func persist() async {
-        guard phase == .ready else { return }
+        guard phase == .ready, navigated else { return }
+        navigated = false
         do {
             entry = try await writer.recordPosition(currentLocator, in: entry)
+            diskLocation = entry.book.location
             onBookChanged(entry)
         } catch {
+            navigated = true
             message = error.localizedDescription
         }
+    }
+
+    // MARK: Sync
+
+    /// Files in the library changed under the open book (a sync brought what another device
+    /// wrote): show its notes and highlights as they are now, and, if the person has not
+    /// moved since opening, go to the position the other device left.
+    func libraryChanged() async {
+        guard phase == .ready else { return }
+        for _ in 0..<3 {
+            let seen = edits
+            guard let fresh = try? await writer.annotations(of: entry) else { break }
+            if seen == edits { adopt(fresh); break }
+        }
+        guard let book = try? await writer.currentBook(entry) else { return }
+        let before = diskLocation
+        diskLocation = book.location
+        entry = BookEntry(book: book, folder: entry.folder)
+        onBookChanged(entry)
+        guard !navigated, let place = book.location, !Self.sameSpot(place, before), !Self.sameSpot(place, currentLocator) else { return }
+        quietUntil = Date().addingTimeInterval(1.5)
+        currentLocator = place
+        fraction = Book.clampedFraction(place.fraction)
+        if let cfi = place.cfi { web?.go(toCFI: cfi) } else if let page = place.page { pdf?.go(toPage: page) } else { web?.go(toFraction: place.fraction) }
+    }
+
+    private func adopt(_ fresh: [Annotation]) {
+        let ids = Set(fresh.map(\.id))
+        for gone in annotations where !ids.contains(gone.id) { forget(gone.id) }
+        for annotation in fresh where !annotations.contains(annotation) { upsert(annotation) }
+    }
+
+    private static func sameSpot(_ a: Locator, _ b: Locator?) -> Bool {
+        guard let b else { return false }
+        if let x = a.cfi, let y = b.cfi { return x == y }
+        if let x = a.page, let y = b.page { return x == y }
+        return abs(a.fraction - b.fraction) < 1e-6
     }
 
     /// Called when the reader closes: the pending save must not be lost.
@@ -369,6 +441,7 @@ final class ReaderModel: Identifiable {
     }
 
     private func upsert(_ annotation: Annotation) {
+        edits += 1
         if let index = annotations.firstIndex(where: { $0.id == annotation.id }) {
             annotations[index] = annotation
         } else {
@@ -380,6 +453,7 @@ final class ReaderModel: Identifiable {
     }
 
     private func forget(_ id: String) {
+        edits += 1
         annotations.removeAll { $0.id == id }
         web?.removeAnnotation(id: id)
         pdf?.remove(id: id)

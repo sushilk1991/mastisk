@@ -154,6 +154,8 @@ final class WebReaderController: NSObject {
             onEvent(.annotationTapped(id: s("id")))
         case "tap":
             onEvent(.tap(x: d("x")))
+        case "log":
+            NSLog("web[%@]: %@", s("level"), s("message"))
         case "externalLink":
             if let url = URL(string: s("href")), Self.mayOpen(url) { onEvent(.externalLink(url)) }
         default:
