@@ -11,12 +11,14 @@ const post = (type, payload = {}) => {
 window.addEventListener('error', e => post('log', { level: 'error', message: `${e.message} @ ${e.filename}:${e.lineno}` }))
 window.addEventListener('unhandledrejection', e => post('log', { level: 'error', message: String(e.reason?.stack ?? e.reason) }))
 
+// Opaque: Overlayer.highlight fades the fill itself (reader.html sets its opacity), and the
+// same colour draws the underline of a highlight that has a note, so each colour stays its own.
 const HIGHLIGHT = {
-    yellow: 'rgba(255, 212, 0, 0.42)',
-    green: 'rgba(110, 200, 110, 0.40)',
-    blue: 'rgba(90, 170, 255, 0.38)',
-    pink: 'rgba(255, 120, 170, 0.38)',
-    purple: 'rgba(170, 130, 255, 0.38)',
+    yellow: '#ffd400',
+    green: '#4cc46a',
+    blue: '#3d9bff',
+    pink: '#ff5c9d',
+    purple: '#9b6bff',
 }
 
 const pick = x => {
@@ -140,8 +142,15 @@ class Reader {
             })
             view.addEventListener('draw-annotation', e => {
                 const { draw, annotation } = e.detail
-                draw(Overlayer.highlight, { color: HIGHLIGHT[annotation.color] ?? HIGHLIGHT.yellow })
-                if (annotation.hasNote) draw(Overlayer.underline, { color: this.settings?.accent ?? '#b3402a', width: 1.5 })
+                const color = HIGHLIGHT[annotation.color] ?? HIGHLIGHT.yellow
+                // One draw call: the overlayer keeps a single drawing per annotation, so a second
+                // call (the underline of a note) replaced the fill and left only the underline.
+                draw((rects, options) => {
+                    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+                    g.append(Overlayer.highlight(rects, options))
+                    if (annotation.hasNote) g.append(Overlayer.underline(rects, { ...options, width: 2 }))
+                    return g
+                }, { color })
             })
             view.addEventListener('show-annotation', e => {
                 const a = this.annotations.get(e.detail.value)
