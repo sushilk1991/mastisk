@@ -15,7 +15,7 @@ scripts/dev_run.sh --stop
 `dev_start.sh` isolates the instance completely: library (`COREADER_LIBRARY`), caches (`COREADER_CACHES`),
 Application Support and preferences (`COREADER_SUPPORT`: the hub's outbox, conflict backups, `defaults.plist`),
 and the web view's storage all live under `$COREADER_DEV_STATE`. While `COREADER_SUPPORT` is set the app never
-looks at the machine's real Mastisk: it probes only the address in `COREADER_MASTISK_LOCAL` (nothing when unset),
+looks at the machine's real Mastisk: it probes only the address in `COREADER_MASTISK_LOCAL` (nothing when unset; in the Mastisk library mode the hub uses `COREADER_MASTISK_LIBRARY` instead),
 does not use the remembered address or Tailscale, and does not run the `mastisk` command, so "Connect" cannot
 repoint a real Mastisk at the scratch library. `~/.local/bin` and agent skill folders are redirected too.
 Do not start the Debug binary by hand without these variables: it would share the installed app's preferences.
@@ -48,6 +48,8 @@ capture. Wait about a second after a command before capturing; opening a book ta
 | `notebook`, `notebook close`, `notebook book=<title> kind=highlights\|notes\|images color=green sort=book\|newest\|oldest text=<words>` | Open the notebook (all notes), optionally filtered |
 | `cover <part of a title>`, `cover all` | Design a new cover (slow: an image model runs) |
 | `onboard done` / `onboard reset` | Skip or show the first-run screen |
+| `pdfpage /abs/out.png` | Draw the open PDF's current page with PDFKit itself (highlights included) and log its annotations. The window capture does not show PDF highlights; use this |
+| `offline on\|off` | Debug build, Mastisk library mode: cut or restore the connection to the library server, keeping the same address and mirror. `COREADER_MASTISK_OFFLINE=1` starts it cut |
 | `dump` | Write a line of state to `$COREADER_DEV_STATE/debug.log` |
 | `active` | What happens when the window comes to the front: reload the shelf from disk, merge iCloud conflicts (logs `conflicts: checked N books, … merged M`), refresh the hub if it is showing |
 
@@ -107,7 +109,7 @@ checks add `COREADER_OFFSCREEN=1 COREADER_DEBUG_LOG=<file> COREADER_COMMANDS=<fi
 Sample files: `build/samples/alice.epub`, `build/samples/alice.azw3`, `build/samples/attention.pdf`.
 The scratch library is `$COREADER_DEV_STATE/library` (plain folders and Markdown you can inspect).
 
-Limits: the capture is drawn by the app itself, so text selection tint inside a PDF and
+Limits: the capture is drawn by the app itself, so PDF highlights (see `pdfpage`), text selection tint inside a PDF and
 window shadows are not shown, and a small smudge can appear where a floating bar overlaps
 book text. The system file dialog and native menus cannot be captured or driven: use the
 shortcuts above and press `key escape` if one opens.

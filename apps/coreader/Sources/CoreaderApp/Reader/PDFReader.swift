@@ -311,6 +311,20 @@ final class PDFReaderController: NSObject {
 
     func update(_ a: Annotation) { add(a) }
 
+    /// Development: writes the current page drawn by PDFKit itself, annotations included,
+    /// and logs what the page holds. The window capture goes through `cacheDisplay`, which
+    /// is not a faithful picture of what PDFKit puts on screen.
+    func debugRenderPage(to path: String) {
+        guard let document, let page = view.currentPage else { return }
+        let size = page.bounds(for: .mediaBox).size
+        let image = page.thumbnail(of: CGSize(width: size.width * 2, height: size.height * 2), for: .mediaBox)
+        if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+        let kinds = page.annotations.map { "\($0.type ?? "?")@\(Int($0.bounds.minX)),\(Int($0.bounds.minY)) \(Int($0.bounds.width))x\(Int($0.bounds.height))" }
+        DebugHooks.log("pdfpage index=\(document.index(for: page)) displaysAnnotations=\(page.displaysAnnotations) annotations=\(page.annotations.count) marks=\(marks.count) \(kinds.prefix(8))")
+    }
+
     func remove(id: String) {
         for mark in marks[id] ?? [] { mark.page?.removeAnnotation(mark) }
         marks[id] = nil

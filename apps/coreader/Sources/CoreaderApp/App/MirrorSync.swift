@@ -38,10 +38,26 @@ final class MirrorSync {
         host = MastiskMirror.displayName(of: server)
         writer = LibraryWriter(library: library)
         engine = RemoteLibrarySync(
-            transport: transport ?? URLSessionHubTransport(baseURL: server), writer: writer,
+            transport: transport ?? Self.defaultTransport(for: server), writer: writer,
             stateFile: MastiskMirror.stateFile(for: server, support: support),
             backupRoot: support.appendingPathComponent("ConflictBackups", isDirectory: true))
     }
+
+    private static func defaultTransport(for server: URL) -> any HubTransport {
+        let real = URLSessionHubTransport(baseURL: server)
+        #if DEBUG
+        let cut = CuttableTransport(real)
+        cuttable = cut
+        return cut
+        #else
+        return real
+        #endif
+    }
+
+    #if DEBUG
+    /// Development: the transport the `offline` command cuts (same address, same mirror folder).
+    nonisolated(unsafe) static var cuttable: CuttableTransport?
+    #endif
 
     /// First run now, then one every 30 s until `stop()`.
     func start() {
@@ -121,3 +137,23 @@ final class MirrorSync {
         return "Could not download “\(title)” from \(host): \(error.localizedDescription)"
     }
 }
+
+#if DEBUG
+/// Development: a connection that can be cut without changing the address, so the same mirror
+/// can be seen offline. `COREADER_MASTISK_OFFLINE=1` starts it cut; the `offline on|off`
+/// command flips it.
+final class CuttableTransport: HubTransport, @unchecked Sendable {
+    private let real: any HubTransport
+    private let lock = NSLock()
+    private var cut = ProcessInfo.processInfo.environment["COREADER_MASTISK_OFFLINE"] == "1"
+
+    init(_ real: any HubTransport) { self.real = real }
+
+    func setCut(_ value: Bool) { lock.withLock { cut = value } }
+
+    func send(_ request: HubRequest) async throws -> HubResponse {
+        if lock.withLock({ cut }) { throw HubError.unreachable("connection cut for testing") }
+        return try await real.send(request)
+    }
+}
+#endif
