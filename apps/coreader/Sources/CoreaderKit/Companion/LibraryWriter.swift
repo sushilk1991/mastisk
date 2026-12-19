@@ -59,6 +59,12 @@ public actor LibraryWriter {
         resolver.resolveAll(in: library, backupRoot: backupRoot)
     }
 
+    /// Runs `work` in this writer's turn, so it reads and writes library files between two
+    /// of the screens' writes, never across one. For sync, which writes files it received.
+    public func perform<T: Sendable>(_ work: @Sendable (LibraryStore) throws -> T) rethrows -> T {
+        try work(library)
+    }
+
     // MARK: Books
 
     public func books() throws -> [BookEntry] {

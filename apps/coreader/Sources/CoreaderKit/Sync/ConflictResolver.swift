@@ -200,7 +200,7 @@ public struct ConflictResolver: Sendable {
 
     /// `<stamp>-<nn>-<file name>`, the first `nn` not taken, so two resolutions in the same
     /// second never overwrite each other.
-    private static func writeBackup(_ data: Data, name: String, stamp: String, in folder: URL) throws -> URL {
+    static func writeBackup(_ data: Data, name: String, stamp: String, in folder: URL) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         var n = 0
@@ -215,7 +215,7 @@ public struct ConflictResolver: Sendable {
     }
 
     /// UTC and fixed-width, so names sort by time.
-    private static func timestamp(_ date: Date) -> String {
+    static func timestamp(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)

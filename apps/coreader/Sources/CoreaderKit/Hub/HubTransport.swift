@@ -3,7 +3,7 @@ import Foundation
 /// One HTTP call to Mastisk. The path is already percent-encoded (use `segment(_:)` for ids)
 /// and the body is already JSON, so a request is plain data that tests can compare.
 public struct HubRequest: Sendable, Equatable {
-    public enum Method: String, Sendable { case get = "GET", post = "POST", patch = "PATCH", delete = "DELETE" }
+    public enum Method: String, Sendable { case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE" }
 
     public var method: Method
     public var path: String
@@ -48,11 +48,16 @@ public struct HubRequest: Sendable, Equatable {
 public struct HubResponse: Sendable, Equatable {
     public var status: Int
     public var body: Data
+    /// Response headers, names lower-cased. Empty when the transport does not report them.
+    public var headers: [String: String]
 
-    public init(status: Int, body: Data = Data()) {
+    public init(status: Int, body: Data = Data(), headers: [String: String] = [:]) {
         self.status = status
         self.body = body
+        self.headers = headers
     }
+
+    public func header(_ name: String) -> String? { headers[name.lowercased()] }
 
     public var isSuccess: Bool { (200..<300).contains(status) }
 }
@@ -125,7 +130,9 @@ public final class URLSessionHubTransport: HubTransport {
         do {
             let (data, response) = try await session.data(for: urlRequest)
             guard let http = response as? HTTPURLResponse else { throw HubError.unreachable("not an HTTP answer") }
-            return HubResponse(status: http.statusCode, body: data)
+            var headers: [String: String] = [:]
+            for (name, value) in http.allHeaderFields { headers["\(name)".lowercased()] = "\(value)" }
+            return HubResponse(status: http.statusCode, body: data, headers: headers)
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch let error as URLError {
