@@ -52,9 +52,29 @@ import Testing
         #expect(MarkdownBlocks.inline("(see https://example.com/page).") == "(see [https://example.com/page](https://example.com/page)).")
         #expect(MarkdownBlocks.inline("https://en.wikipedia.org/wiki/Foo_(bar)") == "[https://en.wikipedia.org/wiki/Foo\\_(bar)](https://en.wikipedia.org/wiki/Foo_%28bar%29)")
         // Already links, and code, stay as written.
-        for kept in ["[a](https://example.com)", "[https://example.com](https://example.com)", "<https://example.com>", "`https://example.com`", "[see https://example.com](https://example.com)", "https://"] {
+        for kept in ["[a](https://example.com)", "[https://example.com](https://example.com)", "<https://example.com>", "`not an address`", "`see https://example.com`", "`let x = 1`", "`coreader://`", "[see https://example.com](https://example.com)", "https://"] {
             #expect(MarkdownBlocks.inline(kept) == kept)
         }
+    }
+
+    @Test func aCodeSpanThatIsOneAddressBecomesALink() throws {
+        let deep = "coreader://open?book=deep-work&a=0a1b2c3d4e5f"
+        #expect(MarkdownBlocks.inline("Open `\(deep)` for the passage.") == "Open [Open in Coreader](\(deep)) for the passage.")
+        #expect(MarkdownBlocks.inline("`https://example.com/x`") == "[https://example.com/x](https://example.com/x)")
+        #expect(MarkdownBlocks.inline("`mailto:a@b.c` and `\(deep)`, `code`") == "`mailto:a@b.c` and [Open in Coreader](\(deep)), `code`")
+        // A CFI carries brackets, which would end a Markdown link early.
+        let cfi = "coreader://open?book=b&cfi=epubcfi(/6/4[ch1]!/4/2)"
+        let text = MarkdownBlocks.inline("`\(cfi)`")
+        let attributed = try AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        let url = try #require(attributed.runs.compactMap(\.link).first)
+        guard case .book(let target)? = LinkTarget.parse(url.absoluteString), case .location(_, let locator)? = DeepLink(url: target) else { Issue.record("not a book link: \(url)"); return }
+        #expect(locator.cfi == "epubcfi(/6/4[ch1]!/4/2)")
+    }
+
+    @Test func wholeAnswersAreAutolinkedOutsideFences() {
+        let deep = "coreader://open?book=b&a=0a1b2c3d4e5f"
+        let answer = "See `\(deep)`.\n```\n`\(deep)`\n```\nBare \(deep)"
+        #expect(MarkdownBlocks.autolinkedMarkdown(answer) == "See [Open in Coreader](\(deep)).\n```\n`\(deep)`\n```\nBare [Open in Coreader](\(deep))")
     }
 
     @Test func autolinkedAddressesAreFollowedThroughLinkTarget() throws {

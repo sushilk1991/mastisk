@@ -83,13 +83,42 @@ public enum MarkdownBlocks {
     private static let markdownLink = try! NSRegularExpression(pattern: #"\[[^\]]*\]\([^)]*\)"#)
 
     /// A model answer often prints an address as plain text, and Markdown only links what is
-    /// written as a link. Leaves alone what already is one (`[x](url)`, `<url>`), and code.
+    /// written as a link. Leaves alone what already is one (`[x](url)`, `<url>`), and code,
+    /// except a code span that is nothing but one address: models put addresses in backticks.
     static func autolinked(_ text: String) -> String {
         let parts = text.split(separator: "`", omittingEmptySubsequences: false)
-        return parts.enumerated().map { index, part in
+        var result = ""
+        var previousWasLink = false
+        for (index, part) in parts.enumerated() {
             // Odd parts sit between two backticks; an unclosed last one is not code.
-            index % 2 == 1 && index < parts.count - 1 ? String(part) : linkURLs(in: String(part))
-        }.joined(separator: "`")
+            let isCode = index % 2 == 1 && index < parts.count - 1
+            let link = isCode ? linkedCodeSpan(String(part)) : nil
+            // A span that became a link takes both of its backticks with it.
+            if index > 0, link == nil, !previousWasLink { result += "`" }
+            result += link ?? (isCode ? String(part) : linkURLs(in: String(part)))
+            previousWasLink = link != nil
+        }
+        return result
+    }
+
+    /// Autolinks a whole Markdown answer for a renderer that does not do it itself, leaving
+    /// fenced code as written.
+    public static func autolinkedMarkdown(_ markdown: String) -> String {
+        var fenced = false
+        return markdown.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle(); return String(line) }
+            return fenced ? String(line) : autolinked(String(line))
+        }.joined(separator: "\n")
+    }
+
+    private static let wholeURL = try! NSRegularExpression(pattern: #"^(?:coreader|https?)://[^\s`]+$"#, options: [.caseInsensitive])
+
+    /// `` `coreader://open?...` `` as a link, when the span holds one address and nothing else.
+    private static func linkedCodeSpan(_ content: String) -> String? {
+        let url = content.trimmingCharacters(in: .whitespaces)
+        let whole = NSRange(location: 0, length: (url as NSString).length)
+        guard wholeURL.firstMatch(in: url, range: whole) != nil, LinkTarget.parse(url) != nil else { return nil }
+        return "[\(label(for: url))](\(destination(url)))"
     }
 
     private static func linkURLs(in text: String) -> String {
@@ -128,6 +157,7 @@ public enum MarkdownBlocks {
 
     private static func destination(_ url: String) -> String {
         url.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
+            .replacingOccurrences(of: "[", with: "%5B").replacingOccurrences(of: "]", with: "%5D")
     }
 
     private static func headingParts(_ line: String) -> (level: Int, text: String)? {

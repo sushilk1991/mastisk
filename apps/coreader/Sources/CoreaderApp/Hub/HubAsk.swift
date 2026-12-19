@@ -75,7 +75,7 @@ private struct ExchangeView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(exchange.question).font(Typo.display(22)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
             if let answer = exchange.answer {
-                MarkdownText(text: HubText.wikiLinks(answer.answer, titles: app.hub.articles?.value ?? []), baseSize: 15.5, prose: true)
+                MarkdownText(text: MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(answer.answer, titles: app.hub.articles?.value ?? [])), baseSize: 15.5, prose: true)
                     .environment(\.openURL, OpenURLAction { url in
                         // A model wrote this from web pages: a link goes only where `LinkTarget` allows.
                         if url.scheme == HubText.articleScheme { Task { await app.hub.open(article: url.lastPathComponent) }; return .handled }
