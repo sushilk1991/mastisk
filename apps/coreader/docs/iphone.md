@@ -12,7 +12,7 @@ shows the same Mastisk. Everything here was compiled and its logic unit-tested, 
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
 | Mastisk | Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), Tasks (list, add, check), Ask. Plus Capture (+) and a Sync screen (pending and refused changes, Retry / Discard). |
-| Settings | Library (server, last sync, changes waiting, Sync now), Mastisk address (+ Test connection). |
+| Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
 ## How it finds things
 
