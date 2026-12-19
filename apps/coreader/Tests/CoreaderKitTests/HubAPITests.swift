@@ -37,6 +37,27 @@ import Testing
         #expect(article.sourceList.first?.url == "https://example.com/p")
     }
 
+    @Test func appleBooksListAndImport() async throws {
+        let list = try await Self.api("/api/library/apple-books", .json("""
+            {"books": [{"id": "A1", "title": "Moby-Dick", "author": "Herman Melville", "format": "epub", "size": 4200, "imported": false, "bookId": null},
+                       {"id": "A2", "title": "A Paper", "author": "", "format": "pdf", "size": null, "imported": true, "bookId": "b2"}]}
+            """)).0.appleBooks()
+        #expect(list.map(\.id) == ["A1", "A2"] && list[0].size == 4200 && list[1].size == nil)
+        #expect(list.map(\.imported) == [false, true] && list[1].bookId == "b2")
+
+        let (api, server) = Self.api(.post, "/api/library/apple-books/import", .json("""
+            {"results": [{"id": "A1", "title": "Moby-Dick", "status": "imported", "bookId": "b1", "slug": "moby-dick"},
+                         {"id": "A3", "status": "failed", "error": "copy-protected"}]}
+            """))
+        let results = try await api.importAppleBooks(ids: ["A1", "A3"])
+        #expect(results.map(\.succeeded) == [true, false] && results[1].error == "copy-protected" && results[1].title == nil)
+        let sent = try #require(server.requests(.post, "/api/library/apple-books/import").first)
+        #expect(String(decoding: sent.body ?? Data(), as: UTF8.self).contains("\"ids\":[\"A1\",\"A3\"]"))
+
+        let unavailable = Self.api("/api/library/apple-books", .json(503, #"{"detail": "Apple Books has no library on this Mac."}"#)).0
+        await #expect(throws: HubError.http(status: 503, message: "Apple Books has no library on this Mac.")) { try await unavailable.appleBooks() }
+    }
+
     @Test func searchNotesTasksAndTheRest() async throws {
         let results = try await Self.api("/api/search", .json(HubJSON.search)).0.search("skill")
         #expect(results.map(\.id) == ["article:agent-skill-composition", "note:12"])

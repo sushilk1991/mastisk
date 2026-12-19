@@ -425,6 +425,9 @@ class CoreaderSettings(_Section):
     # The Coreader library folder (the one that contains ``Books/``). Empty
     # follows Coreader's own config.json, then its default locations.
     library_root: str = ""
+    # The ``coreader`` command that lists and imports Apple Books books. Empty
+    # finds it on PATH, then in the installed Coreader.app.
+    cli: str = ""
 
 
 class YoutubeBookmarksSettings(_Section):

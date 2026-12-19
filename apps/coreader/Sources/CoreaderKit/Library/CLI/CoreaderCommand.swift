@@ -106,6 +106,17 @@ public struct CoreaderCommand: Sendable {
         return output
     }
 
+    /// `run`, plus `apple-books`, which waits on iCloud downloads and so cannot be synchronous.
+    /// `appleBooksCatalog` is Books' `BKLibrary` folder; tests pass a stand-in.
+    public func runAsync(_ arguments: [String], appleBooksCatalog: URL? = nil) async -> Output {
+        #if os(macOS)
+        if arguments.first == "apple-books", !arguments.contains("--help"), !arguments.contains("-h") {
+            return await runAppleBooks(Array(arguments.dropFirst()), catalogDirectory: appleBooksCatalog ?? AppleBooksCatalog.containerDocuments)
+        }
+        #endif
+        return run(arguments)
+    }
+
     // MARK: - Commands
 
     private func path(_ args: [String], _ out: inout Output) throws {

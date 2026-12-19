@@ -27,6 +27,7 @@ class CoreaderConfig:
     library_root: Path
     # Which rule chose library_root: "config.toml", "coreader-config" or "default".
     root_source: str
+    cli: str = ""
 
     @property
     def books_dir(self) -> Path:
@@ -53,7 +54,7 @@ def load_config() -> CoreaderConfig:
         root, source = app_root, "coreader-config"
     else:
         root, source = default_library_root(), "default"
-    return CoreaderConfig(enabled=section.enabled, library_root=root, root_source=source)
+    return CoreaderConfig(enabled=section.enabled, library_root=root, root_source=source, cli=section.cli.strip())
 
 
 def _read_section() -> CoreaderSettings:

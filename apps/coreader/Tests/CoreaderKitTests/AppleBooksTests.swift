@@ -285,6 +285,100 @@ private final class LockedFlag: @unchecked Sendable {
     }
 }
 
+/// `coreader apple-books list|import`, as the daemon runs them.
+@Suite struct AppleBooksCommandTests {
+    private func run(_ fx: BooksFixture, library: LibraryStore, _ args: String...) async -> CoreaderCommand.Output {
+        await CoreaderCommand(library: library).runAsync(["apple-books"] + args, appleBooksCatalog: fx.catalogDir)
+    }
+
+    private func records(_ output: CoreaderCommand.Output) throws -> [[String: Any]] {
+        try #require(JSONSerialization.jsonObject(with: Data(output.stdout.utf8)) as? [[String: Any]])
+    }
+
+    @Test func listsEPUBsAndPDFsAndMarksTheOnesAlreadyImported() async throws {
+        let fx = try BooksFixture()
+        let library = LibraryStore(root: fx.temp.url.appendingPathComponent("Coreader"))
+
+        var listing = try records(await run(fx, library: library, "list", "--json"))
+        // Sorted by title: "A Paper", then "Moby-Dick".
+        #expect(listing.map { $0["id"] as? String } == ["A2", "A1"])
+        #expect(listing[1]["title"] as? String == "Moby-Dick")
+        #expect(listing[1]["author"] as? String == "Herman Melville")
+        #expect(listing[1]["format"] as? String == "epub")
+        #expect(listing[1]["size"] as? Int == 4200)
+        #expect(listing[0]["author"] as? String == "Ada Lovelace, Alan Turing")
+        #expect(listing.allSatisfy { $0["imported"] as? Bool == false })
+
+        let imported = await run(fx, library: library, "import", "A1", "--json")
+        listing = try records(await run(fx, library: library, "list", "--json"))
+        #expect(listing.map { $0["imported"] as? Bool } == [false, true])
+        #expect(listing[1]["bookId"] as? String == (try records(imported))[0]["bookId"] as? String)
+        #expect(try await run(fx, library: library, "list").stdout.contains("A1\tepub\t4200\timported\tMoby-Dick\tHerman Melville\n"))
+    }
+
+    @Test func importsIntoTheGivenLibraryAndLeavesBooksAlone() async throws {
+        let fx = try BooksFixture()
+        let configured = LibraryStore(root: fx.temp.url.appendingPathComponent("Configured"))
+        let chosen = fx.temp.url.appendingPathComponent("Chosen")
+        let before = try fx.fingerprint()
+
+        let first = await run(fx, library: configured, "import", "A1", "A2", "--library", chosen.path, "--json")
+        #expect(first.exitCode == 0)
+        let rows = try records(first)
+        #expect(rows.map { $0["status"] as? String } == ["imported", "imported"])
+        #expect(rows[0]["title"] as? String == "Moby-Dick")
+        #expect(try LibraryStore(root: chosen).allBooks().count == 2)
+        #expect(try configured.allBooks().isEmpty)
+
+        let again = try records(await run(fx, library: configured, "import", "A1", "--library", chosen.path, "--json"))
+        #expect(again[0]["status"] as? String == "exists")
+        #expect(again[0]["bookId"] as? String == rows[0]["bookId"] as? String)
+        #expect(try LibraryStore(root: chosen).allBooks().count == 2)
+        #expect(try fx.fingerprint() == before)
+    }
+
+    @Test func aFailedBookDoesNotStopTheOthersAndSetsTheExitCode() async throws {
+        let fx = try BooksFixture()
+        let library = LibraryStore(root: fx.temp.url.appendingPathComponent("Coreader"))
+        try Data("<sinf/>".utf8).write(to: fx.epubDir.appendingPathComponent("META-INF/sinf.xml"))
+
+        let out = await run(fx, library: library, "import", "A1", "nope", "A2", "--json")
+        #expect(out.exitCode == 1)
+        let rows = try records(out)
+        #expect(rows.map { $0["status"] as? String } == ["failed", "failed", "imported"])
+        #expect((rows[0]["error"] as? String)?.contains("copy-protected") == true)
+        #expect(rows[1]["error"] as? String == "No book with this id in Apple Books.")
+        #expect(rows[1]["title"] == nil)
+        #expect(try library.allBooks().map(\.book.title) == ["A Paper"])
+    }
+
+    @Test func misuseAndAMissingLibraryAreErrorsNotJSON() async throws {
+        let fx = try BooksFixture()
+        let library = LibraryStore(root: fx.temp.url.appendingPathComponent("Coreader"))
+
+        let none = await run(fx, library: library, "import")
+        #expect(none.exitCode == 2)
+        #expect(await run(fx, library: library, "sync").exitCode == 2)
+        #expect(await run(fx, library: library, "list", "--bogus").exitCode == 2)
+
+        let empty = fx.temp.url.appendingPathComponent("nothing")
+        let missing = await CoreaderCommand(library: library).runAsync(["apple-books", "list", "--json"], appleBooksCatalog: empty)
+        #expect(missing.exitCode == 1)
+        #expect(missing.stdout.isEmpty)
+        #expect(missing.stderr.contains("Apple Books has no library on this Mac."))
+    }
+
+    @Test func helpIsAvailableThroughTheSyncEntryPointToo() async throws {
+        let library = LibraryStore(root: TempDirectory().url)
+        for output in [CoreaderCommand(library: library).run(["apple-books", "--help"]),
+                       await CoreaderCommand(library: library).runAsync(["apple-books", "--help"])] {
+            #expect(output.exitCode == 0)
+            #expect(output.stdout.contains("coreader apple-books import"))
+        }
+        #expect(CoreaderCommand(library: library).run([]).stdout.contains("apple-books"))
+    }
+}
+
 #endif
 
 #endif
