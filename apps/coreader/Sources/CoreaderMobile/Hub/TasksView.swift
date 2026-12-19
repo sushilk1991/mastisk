@@ -15,6 +15,7 @@ struct TasksView: View {
     @State private var problem: String?
     @State private var editing: HubTaskRow?
     @State private var showsLogbook = false
+    @State private var showsAllInbox = false
     @FocusState private var typing: Bool
 
     private var today: String { TodoDay.string(Date()) }
@@ -129,8 +130,12 @@ struct TasksView: View {
         }
     }
 
-    private func inboxSection(_ rows: [HubInboxRow]) -> some View {
-        Section {
+    /// The Inbox shows its first few lines, so the days are never pushed off the screen by it.
+    private static let inboxShown = 2
+
+    private func inboxSection(_ all: [HubInboxRow]) -> some View {
+        let rows = showsAllInbox ? all : Array(all.prefix(Self.inboxShown))
+        return Section {
             ForEach(rows) { row in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(row.text).font(Typo.ui(16)).foregroundStyle(palette.ink).lines(3)
@@ -153,21 +158,24 @@ struct TasksView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("inbox-row")
             }
+            if all.count > Self.inboxShown {
+                Button(showsAllInbox ? "Show fewer" : "Show \(all.count - Self.inboxShown) more") { withAnimation { showsAllInbox.toggle() } }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("inbox-more")
+            }
         } header: {
-            Text("Inbox").accessibilityIdentifier("tasks-header-inbox")
-        } footer: {
-            Text("Mastisk was not sure what these are. One tap files each.")
+            Text("Inbox · Mastisk was not sure, one tap files each").accessibilityIdentifier("tasks-header-inbox")
         }
     }
 
     static func guess(_ item: HubTriageItem) -> String {
         switch item.kind {
-        case "task": "Mastisk filed this as a to-do but was not sure."
-        case "journal": "Mastisk added this to your journal but was not sure."
-        case "project_update": "Mastisk logged this on a project but was not sure."
-        case "content": "Mastisk saved this as a content idea but was not sure."
-        default: ["note", "inbox"].contains(item.detectedType) ? "Kept as a note. Mastisk could not tell what it is."
-                                                              : "Kept as a note. It looked like \(item.detectedType.replacingOccurrences(of: "_", with: " "))."
+        case "task": "Filed as a to-do, not sure."
+        case "journal": "Added to the journal, not sure."
+        case "project_update": "Logged on a project, not sure."
+        case "content": "Saved as a content idea, not sure."
+        default: ["note", "inbox"].contains(item.detectedType) ? "Kept as a note. What is it?"
+                                                              : "Kept as a note. Looked like \(item.detectedType.replacingOccurrences(of: "_", with: " "))."
         }
     }
 

@@ -98,12 +98,13 @@ struct CaptureView: View {
                 .frame(minHeight: 130)
                 .padding(8)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
+            // Identifiers go on the text itself: on the Label they would be copied onto its icon too.
             Label {
                 Text(hint).font(Typo.ui(13)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("capture-hint")
             } icon: {
-                Image(systemName: "arrow.turn.down.right").foregroundStyle(palette.tertiary)
+                Image(systemName: "arrow.turn.down.right").foregroundStyle(palette.tertiary).accessibilityHidden(true)
             }
-            .accessibilityIdentifier("capture-hint")
             VStack(alignment: .leading, spacing: 6) {
                 Text("Save as").sectionLabel(palette)
                 Picker("Save as", selection: $picked) {
@@ -150,11 +151,11 @@ struct CaptureView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label {
                     Text(receipt.headline).font(Typo.ui(17, weight: .semibold)).foregroundStyle(palette.ink)
+                        .accessibilityIdentifier("capture-receipt-headline")
                 } icon: {
                     Image(systemName: receipt.isUnsure ? "questionmark.circle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(receipt.isUnsure ? palette.secondary : palette.positive)
+                        .foregroundStyle(receipt.isUnsure ? palette.secondary : palette.positive).accessibilityHidden(true)
                 }
-                .accessibilityIdentifier("capture-receipt-headline")
                 Text(receipt.detail).font(Typo.ui(14)).foregroundStyle(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("capture-receipt-detail")
                 actions(receipt)
@@ -190,8 +191,8 @@ struct CaptureView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label {
                     Text("Queued. It will send when connected.").font(Typo.ui(17, weight: .semibold)).foregroundStyle(palette.ink)
-                } icon: { Image(systemName: "clock.fill").foregroundStyle(palette.secondary) }
-                    .accessibilityIdentifier("capture-receipt-headline")
+                        .accessibilityIdentifier("capture-receipt-headline")
+                } icon: { Image(systemName: "clock.fill").foregroundStyle(palette.secondary).accessibilityHidden(true) }
                 Text("“\(HubRows.clipped(queuedText, 80))” is saved on this phone. Once Mastisk can be reached it is sent, and you can see here and in Inbox on the To-dos page what it became.")
                     .font(Typo.ui(14)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("capture-receipt-detail")
@@ -210,8 +211,8 @@ struct CaptureView: View {
                 Label {
                     Text("Now it is \(kind == .task ? "a to-do" : kind == .note ? "a note" : "a journal line")")
                         .font(Typo.ui(17, weight: .semibold)).foregroundStyle(palette.ink)
-                } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.positive) }
-                    .accessibilityIdentifier("capture-receipt-headline")
+                        .accessibilityIdentifier("capture-receipt-headline")
+                } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.positive).accessibilityHidden(true) }
                 if kind != .note { Text("The first copy stays where it was filed, as plain text.").font(Typo.ui(14)).foregroundStyle(palette.secondary) }
                 HStack {
                     Button { open(kind == .task ? .todos : kind == .note ? .notes : .journal(day: today)) } label: { Label("Open", systemImage: "arrow.up.right.square") }
@@ -234,6 +235,7 @@ struct CaptureView: View {
                         Image(systemName: "clock").foregroundStyle(palette.secondary).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.text).font(Typo.ui(15)).foregroundStyle(palette.ink).lines(2)
+                                .accessibilityIdentifier("capture-waiting-row")
                             Text(waitingDetail(row)).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                         }
                         Spacer(minLength: 0)
@@ -242,10 +244,8 @@ struct CaptureView: View {
                             .accessibilityIdentifier("capture-discard")
                     }
                 }
-                .accessibilityIdentifier("capture-waiting-row")
             }
         }
-        .accessibilityIdentifier("capture-waiting")
     }
 
     private func waitingDetail(_ row: HubInboxRow) -> String {
