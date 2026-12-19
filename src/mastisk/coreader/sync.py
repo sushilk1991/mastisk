@@ -47,6 +47,31 @@ def deep_link(book_id: object) -> str:
 _PASSAGE_LINK = re.compile(r"\]\((coreader://open\?[^)\s]*[?&]a=[^)\s]+)\)")
 
 
+_BLOCK_START = re.compile(r"^<!-- coreader \{", re.M)
+
+
+def relevant_notes(notes: str, terms: list[str], limit: int) -> str:
+    """The notes cut to `limit` characters, keeping the head (title, front matter) and
+    then the annotation blocks that mention the most terms, in book order. A long book's
+    notes would otherwise reach the model only as their first few highlights."""
+    if len(notes) <= limit:
+        return notes
+    starts = [m.start() for m in _BLOCK_START.finditer(notes)]
+    if not starts:
+        return notes[:limit]
+    head = notes[: starts[0]][: limit // 4]
+    blocks = [notes[a:b] for a, b in zip(starts, starts[1:] + [len(notes)], strict=True)]
+    lowered = [block.casefold() for block in blocks]
+    score = [sum(text.count(t.casefold()) for t in terms) for text in lowered]
+    budget = limit - len(head)
+    chosen: set[int] = set()
+    for index in sorted(range(len(blocks)), key=lambda i: (-score[i], i)):
+        if len(blocks[index]) <= budget:
+            chosen.add(index)
+            budget -= len(blocks[index])
+    return head + "".join(blocks[i] for i in sorted(chosen))
+
+
 def passage_link(notes: str, offset: int) -> str | None:
     """The link to the annotation whose block contains `offset`, if there is one."""
     match = _PASSAGE_LINK.search(notes, max(0, offset))

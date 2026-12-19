@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from mastisk.coreader.sync import deep_link as coreader_deep_link
-from mastisk.coreader.sync import passage_link
+from mastisk.coreader.sync import passage_link, relevant_notes
 from mastisk.coreader.sync import read_notes as read_coreader_notes
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
@@ -556,7 +556,7 @@ def _wiki_sources(
             key = (kind, str(hit["id"]))
             if key in seen or counts[kind] >= _KIND_CAPS.get(kind, 2):
                 continue
-            source = _hydrate_hit(conn, hit)
+            source = _hydrate_hit(conn, hit, query_text)
             if source is None:
                 continue
             seen.add(key)
@@ -637,7 +637,7 @@ def _overview_source(conn: sqlite3.Connection) -> dict:
     }
 
 
-def _hydrate_hit(conn: sqlite3.Connection, hit: dict) -> dict | None:
+def _hydrate_hit(conn: sqlite3.Connection, hit: dict, query_text: str = "") -> dict | None:
     kind = str(hit["kind"])
     if kind == "article":
         # Recheck after search so a newly rejected draft cannot be hydrated as evidence.
@@ -676,6 +676,8 @@ def _hydrate_hit(conn: sqlite3.Connection, hit: dict) -> dict | None:
         }
     if kind in _FILE_MIRRORS:
         body = str(hit.get("_content") or _personal_record_body(conn, kind, hit["id"]))
+        if kind == "coreader":
+            body = relevant_notes(body, q._palette_terms(query_text), 8_000)
         return {
             **_base_hit_source(hit),
             "content": body or "\n".join(
@@ -729,7 +731,7 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
                 "excerpt": excerpt,
                 "snippet": excerpt,
                 "link_target": href,
-                "_content": body,
+                "_content": relevant_notes(body, terms, 8_000) if kind == "coreader" else body,
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "source_dates": [str(row["id"])] if kind == "journal" else [],
@@ -948,6 +950,8 @@ def _render_sources(sources: list[dict]) -> tuple[list[dict], str]:
             "profile": 5_000,
             "web": 4_000,
             "web_page": 6_000,
+            # Already cut to the highlights that match the question (relevant_notes).
+            "coreader": 8_000,
         }.get(str(source["kind"]), 1_500)
         content = content[: min(per_source_limit, remaining)]
         # The 40-char floor drops retrieval noise; text the user handed us

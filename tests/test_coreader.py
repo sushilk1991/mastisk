@@ -366,6 +366,52 @@ def test_ask_source_lands_on_the_matching_highlight(db, data_tmp, library, monke
     assert passage_link(DEEP_WORK_NOTES, DEEP_WORK_NOTES.index("Clarity about")) is None
 
 
+def _block(i: int, text: str) -> str:
+    return (
+        f'<!-- coreader {{"id":"b{i}","kind":"highlight"}} -->\n> {text}\n\n'
+        f"[p. {i}](coreader://open?book=long&a=b{i})\n\n"
+    )
+
+
+def test_relevant_notes_keeps_the_head_and_the_matching_blocks() -> None:
+    from mastisk.coreader.sync import relevant_notes
+
+    head = "---\ntitle: Long Book\n---\n# Long Book\n\n"
+    filler = "".join(_block(i, "filler sentence about nothing in particular " * 4) for i in range(200))
+    notes = head + filler + _block(999, "Recurrence is replaced by attention.")
+
+    cut = relevant_notes(notes, ["recurrence"], 2_000)
+
+    assert len(cut) <= 2_000
+    assert cut.startswith(head)
+    assert "Recurrence is replaced by attention." in cut
+    assert "a=b999" in cut
+    assert relevant_notes("short", ["x"], 2_000) == "short"
+
+
+def test_ask_sees_a_highlight_deep_in_a_long_notes_file(db, data_tmp, library, monkeypatch) -> None:
+    from mastisk.app import create_app
+    from mastisk.coreader.sync import scan_coreader
+
+    filler = "".join(_block(i, "filler sentence about nothing in particular " * 4) for i in range(300))
+    notes = library / "Books" / "deep-work" / "notes.md"
+    notes.write_text(DEEP_WORK_NOTES + filler + _block(999, "Shallow work is zebra-striped."), encoding="utf-8")
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+    prompts: list[str] = []
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        prompts.append(prompt)
+        return "ok [S1]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    response = TestClient(create_app()).post("/api/ask", json={"question": "zebra-striped", "mode": "wiki"})
+
+    assert response.status_code == 200
+    assert "Shallow work is zebra-striped." in prompts[0]
+    assert "a=b999" in response.text
+
+
 def test_api_reports_state_and_rescans(db, data_tmp, library) -> None:
     from mastisk.app import create_app
 
