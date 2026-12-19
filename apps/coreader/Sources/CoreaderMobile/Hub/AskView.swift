@@ -25,19 +25,31 @@ private extension HubAskScope.Kind {
 
 /// The Ask section: the thread list and, at regular width, the open thread beside it.
 /// On the phone the list is the root and a thread is pushed (`AppRoute.askThread`).
+/// Two columns need room for a readable thread: an iPad in portrait, with the sidebar open,
+/// does not have it and pushes threads like the phone does.
 struct AskView: View {
     let openSync: () -> Void
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        if sizeClass == .regular {
-            HStack(spacing: 0) {
-                AskThreadList(openSync: openSync).frame(width: 340)
-                Divider()
-                AskThreadView()
+        GeometryReader { proxy in
+            let split = proxy.size.width >= 720
+            Group {
+                if split {
+                    HStack(spacing: 0) {
+                        AskThreadList(split: true, openSync: openSync).frame(width: 330)
+                        Divider()
+                        AskThreadView()
+                    }
+                } else {
+                    AskThreadList(split: false, openSync: openSync)
+                }
             }
-        } else {
-            AskThreadList(openSync: openSync)
+            .onChange(of: split, initial: true) { _, now in
+                app.usesSplitLayout = now
+                // A thread pushed while the columns were not showing is the right column now.
+                if now { app.paths[.ask] = [] }
+            }
         }
     }
 }
@@ -46,10 +58,10 @@ struct AskView: View {
 
 /// Every thread, newest first and grouped by day; search, swipe to delete, New thread.
 private struct AskThreadList: View {
+    let split: Bool
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var query = ""
 
     private var session: AskSession? { app.screens?.ask }
@@ -72,7 +84,7 @@ private struct AskThreadList: View {
         .task {
             await session?.refresh()
             // The wide layout always has a thread beside the list: the newest, unless one is already open.
-            if sizeClass == .regular, let session, session.transcript.turns.isEmpty, session.transcript.conversationID == nil,
+            if split, let session, session.transcript.turns.isEmpty, session.transcript.conversationID == nil,
                session.scope == nil, let latest = session.conversations.first {
                 await session.open(latest.id)
             }
@@ -111,9 +123,9 @@ private struct AskThreadList: View {
     }
 
     private func row(_ thread: HubConversationSummary, _ session: AskSession) -> some View {
-        let selected = sizeClass == .regular && session.transcript.conversationID == thread.id
+        let selected = split && session.transcript.conversationID == thread.id
         return Button {
-            if sizeClass != .regular { app.paths[.ask] = [.askThread] }
+            if !split { app.paths[.ask] = [.askThread] }
             Task { await session.open(thread.id) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -147,7 +159,7 @@ private struct AskThreadList: View {
     private func newThread() {
         guard let session else { return }
         session.startNew()
-        if sizeClass != .regular { app.paths[.ask] = [.askThread] }
+        if !split { app.paths[.ask] = [.askThread] }
     }
 }
 

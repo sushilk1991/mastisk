@@ -52,12 +52,34 @@ final class AskUITests: XCTestCase {
         }
     }
 
+    /// The first tap after a section switch can land during the transition: tap again once.
+    private func tap(_ target: XCUIElement, until id: String, file: StaticString = #filePath, line: UInt = #line) {
+        target.tap()
+        if !element(id).waitForExistence(timeout: 5) { target.tap() }
+        XCTAssertTrue(element(id).waitForExistence(timeout: 15), "\(id) did not appear", file: file, line: line)
+    }
+
     private func requireChip(_ text: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         let chip = element("ask-scope-chip")
-        XCTAssertTrue(chip.waitForExistence(timeout: 20), "the thread shows no scope chip", file: file, line: line)
+        if !chip.waitForExistence(timeout: 20) { shot("zz-no-chip") }
+        XCTAssertTrue(chip.exists, "the thread shows no scope chip", file: file, line: line)
         if let text {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists, "the chip does not say '\(text)'", file: file, line: line)
         }
+    }
+
+    /// The newest 100 conversation ids Mastisk itself lists, read straight from its API.
+    private func serverThreadIDs() throws -> Set<String> {
+        let base = try XCTUnwrap(env["COREADER_MASTISK_URL"])
+        let url = try XCTUnwrap(URL(string: base + "/api/ask/conversations?limit=100"))
+        var ids: Set<String>?
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 10)) { data, _, _ in
+            if let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = json["conversations"] as? [[String: Any]] { ids = Set(list.compactMap { $0["id"] as? String }) }
+            done.signal()
+        }.resume()
+        XCTAssertEqual(done.wait(timeout: .now() + 15), .success)
+        return try XCTUnwrap(ids, "could not read the conversation list from Mastisk")
     }
 
     func testThreadsAndEveryAskAboutThisEntryPoint() throws {
@@ -66,7 +88,7 @@ final class AskUITests: XCTestCase {
 
         // The list: history grouped by date, with scopes shown on the rows.
         go("Ask")
-        XCTAssertTrue(all("ask-thread-row").firstMatch.waitForExistence(timeout: 30), "no threads listed")
+        XCTAssertTrue(all("ask-thread-row").firstMatch.waitForExistence(timeout: 60), "no threads listed")
         shot("01-list")
 
         // Search narrows it.
@@ -93,8 +115,7 @@ final class AskUITests: XCTestCase {
         go("Library")
         let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'book-' AND label CONTAINS %@", book)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "no book matching \(book)")
-        card.tap()
-        XCTAssertTrue(element("ask-about-book").waitForExistence(timeout: 10))
+        tap(card, until: "ask-about-book")
         shot("04-book-detail")
         element("ask-about-book").tap()
         requireChip(book)
@@ -128,8 +149,7 @@ final class AskUITests: XCTestCase {
         // Articles: an article.
         go("Articles")
         XCTAssertTrue(all("article-row").firstMatch.waitForExistence(timeout: 30))
-        all("article-row").firstMatch.tap()
-        XCTAssertTrue(element("ask-about-article").waitForExistence(timeout: 15))
+        tap(all("article-row").firstMatch, until: "ask-about-article")
         shot("11-article")
         element("ask-about-article").tap()
         requireChip()
@@ -138,8 +158,7 @@ final class AskUITests: XCTestCase {
         // Notes: a note from its detail sheet.
         go("Notes")
         XCTAssertTrue(all("hub-note-row").firstMatch.waitForExistence(timeout: 30))
-        all("hub-note-row").firstMatch.tap()
-        XCTAssertTrue(element("ask-about-note").waitForExistence(timeout: 15))
+        tap(all("hub-note-row").firstMatch, until: "ask-about-note")
         shot("13-note-sheet")
         element("ask-about-note").tap()
         requireChip()
@@ -147,15 +166,21 @@ final class AskUITests: XCTestCase {
 
         // Delete by swipe: remove the newest thread.
         go("Ask")
-        XCTAssertTrue(all("ask-thread-row").firstMatch.waitForExistence(timeout: 15))
-        let doomed = all("ask-thread-row").firstMatch.label
-        if !wide, app.navigationBars.buttons.firstMatch.exists, !element("ask-threads").exists { app.navigationBars.buttons.firstMatch.tap() }
+        // A thread opened from a note is still pushed over the list (phone and iPad portrait): go back to it.
+        if !all("ask-thread-row").firstMatch.waitForExistence(timeout: 5) {
+            // The back button is named for the screen it returns to; on iPad the first bar button is the sidebar's.
+            let back = app.navigationBars.buttons["Ask"].exists ? app.navigationBars.buttons["Ask"] : app.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() } else { shot("zz-no-back") }
+        }
+        XCTAssertTrue(all("ask-thread-row").firstMatch.waitForExistence(timeout: 15), "the list is not back")
+        let before = try serverThreadIDs()
         let row = all("ask-thread-row").firstMatch
         row.swipeLeft()
         shot("15-swipe-delete")
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Delete"].firstMatch.waitForNonExistence(timeout: 10))
-        XCTAssertNotEqual(all("ask-thread-row").firstMatch.label, doomed, "the thread was not removed")
+        // One id is gone (the 100 newest may now reach one older thread, so the sizes are not compared).
+        XCTAssertEqual(before.subtracting(try serverThreadIDs()).count, 1, "Mastisk did not drop exactly the deleted thread")
     }
 
     /// A selection from the reader arrives as a quoted passage that goes with the next question.

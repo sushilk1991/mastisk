@@ -30,7 +30,7 @@ final class AppModel {
     var session: ReaderModel?
     /// The Ask thread shown over the reader (a question about a selection).
     var askSheet = false
-    /// Regular width: Ask shows its list and thread side by side, so nothing is pushed for a thread.
+    /// Set by the Ask screen while it shows its list and thread side by side, so no thread is pushed.
     var usesSplitLayout = false
 
     // Library
@@ -299,7 +299,13 @@ final class AppModel {
             askSheet = true
         } else {
             askSheet = false
-            show(.ask, pushing: usesSplitLayout ? [] : [.askThread])
+            show(.ask)
+            // A stack that is only now being built drops a destination pushed in the same
+            // moment; once the Ask screen is up it also knows whether it shows two columns.
+            Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !usesSplitLayout, section == .ask { paths[.ask] = [.askThread] }
+            }
         }
     }
 
