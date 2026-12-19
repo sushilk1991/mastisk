@@ -96,7 +96,9 @@ private final class RunCounter: @unchecked Sendable {
         let runs = RunCounter()
         let scheduler = SyncScheduler(debounce: .seconds(60), interval: .milliseconds(60)) { runs.bump() }
         await scheduler.setActive(true)
-        try await Task.sleep(for: .milliseconds(400))
+        // Wait for the runs rather than a fixed sleep: parallel tests starve the timer.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while runs.count < 3 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         #expect(runs.count >= 3)
         await scheduler.setActive(false)
         try await Task.sleep(for: .milliseconds(100))
