@@ -1335,7 +1335,7 @@ def _coreader_link(row: dict, terms: list[str]) -> str:
     from mastisk.coreader.sync import deep_link, passage_link
 
     text = str(row.get("search_text") or "")
-    return passage_link(text, _first_match(text, terms)) or deep_link(row["id"])
+    return passage_link(text, terms) or deep_link(row["id"])
 
 
 def _excerpt_around(value: object, terms: list[str], *, width: int = 240) -> str:

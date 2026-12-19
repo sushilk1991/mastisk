@@ -72,10 +72,27 @@ def relevant_notes(notes: str, terms: list[str], limit: int) -> str:
     return head + "".join(blocks[i] for i in sorted(chosen))
 
 
-def passage_link(notes: str, offset: int) -> str | None:
-    """The link to the annotation whose block contains `offset`, if there is one."""
-    match = _PASSAGE_LINK.search(notes, max(0, offset))
-    return match.group(1) if match else None
+def passage_link(notes: str, terms: list[str]) -> str | None:
+    """The link to the annotation whose block mentions the most terms (the earliest on a
+    tie), so a source lands on the highlight that answered, not the book's first one."""
+    starts = [m.start() for m in _BLOCK_START.finditer(notes)]
+    if not starts:
+        # Hand-written notes without block markers: the first link after the first match.
+        lowered = notes.casefold()
+        hits = [i for t in terms if (i := lowered.find(t.casefold())) >= 0]
+        match = _PASSAGE_LINK.search(notes, min(hits)) if hits else None
+        return match.group(1) if match else None
+    best: tuple[int, str] | None = None
+    for a, b in zip(starts, starts[1:] + [len(notes)], strict=True):
+        block = notes[a:b]
+        link = _PASSAGE_LINK.search(block)
+        if not link:
+            continue
+        lowered = block.casefold()
+        score = sum(lowered.count(t.casefold()) for t in terms)
+        if score and (best is None or score > best[0]):
+            best = (score, link.group(1))
+    return best[1] if best else None
 
 
 def scan_coreader() -> dict[str, Any]:

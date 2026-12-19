@@ -363,7 +363,7 @@ def test_ask_source_lands_on_the_matching_highlight(db, data_tmp, library, monke
     assert response.status_code == 200
     assert "coreader://open?book=7F3A9C2E-1B44-4D0A-9E55-0A1B2C3D4E5F&a=a1" in response.text
     # After the last linked block there is no passage to land on.
-    assert passage_link(DEEP_WORK_NOTES, DEEP_WORK_NOTES.index("Clarity about")) is None
+    assert passage_link(DEEP_WORK_NOTES, ["clarity"]) is None
 
 
 def _block(i: int, text: str) -> str:
@@ -374,7 +374,7 @@ def _block(i: int, text: str) -> str:
 
 
 def test_relevant_notes_keeps_the_head_and_the_matching_blocks() -> None:
-    from mastisk.coreader.sync import relevant_notes
+    from mastisk.coreader.sync import passage_link, relevant_notes
 
     head = "---\ntitle: Long Book\n---\n# Long Book\n\n"
     filler = "".join(_block(i, "filler sentence about nothing in particular " * 4) for i in range(200))
@@ -387,6 +387,7 @@ def test_relevant_notes_keeps_the_head_and_the_matching_blocks() -> None:
     assert "Recurrence is replaced by attention." in cut
     assert "a=b999" in cut
     assert relevant_notes("short", ["x"], 2_000) == "short"
+    assert passage_link(notes, ["recurrence", "attention"]) == "coreader://open?book=long&a=b999"
 
 
 def test_ask_sees_a_highlight_deep_in_a_long_notes_file(db, data_tmp, library, monkeypatch) -> None:

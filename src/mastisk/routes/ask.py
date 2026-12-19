@@ -723,7 +723,7 @@ def _search_personal_files(conn: sqlite3.Connection, text: str) -> list[dict]:
                 title = f"Journal {title}"
             if kind == "coreader":
                 # Land on the highlight that matched, not just the book.
-                href = passage_link(body, first) or coreader_deep_link(row["id"])
+                href = passage_link(body, terms) or coreader_deep_link(row["id"])
             matched.append((score, {
                 "kind": kind,
                 "id": str(row["id"]),
