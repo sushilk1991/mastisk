@@ -142,22 +142,7 @@ import Testing
         HubTaskRow(task: HubTask(uid: uid, text: text, checked: checked, due: due, priority: priority), isPending: pending)
     }
 
-    @Test func tasksSortByDueThenPriorityAndDoneGoLast() {
-        let rows = [task("a", "No date"), task("b", "Later", due: "2026-12-20"), task("c", "Soon low", due: "2026-12-16", priority: "low"),
-                    task("d", "Soon high", due: "2026-12-16", priority: "high"), task("e", "Finished", due: "2026-12-01", checked: true)]
-        let sections = TaskSections(rows, today: "2026-12-15")
-        #expect(sections.open.map(\.task.uid) == ["d", "c", "b", "a"] && sections.done.map(\.task.uid) == ["e"])
-    }
-
-    @Test func queuedTasksGetTheirOwnGroup() {
-        let rows = [task("pending-1", "Only here", pending: true), task("a", "From Mastisk"), task("b", "Done there", checked: true),
-                    task("c", "Checked here", checked: true, pending: true)]
-        let sections = TaskSections(rows, today: "2026-12-15")
-        #expect(sections.queued.map(\.task.uid) == ["c", "pending-1"] || sections.queued.map(\.task.uid) == ["pending-1", "c"])
-        #expect(sections.open.map(\.task.uid) == ["a"] && sections.done.map(\.task.uid) == ["b"] && sections.hasDownloaded)
-        // Only queued tasks: nothing has come from Mastisk, and the screen can say exactly that.
-        let onlyQueued = TaskSections([task("pending-1", "Only here", pending: true)], today: "2026-12-15")
-        #expect(!onlyQueued.hasDownloaded && onlyQueued.queued.count == 1 && onlyQueued.open.isEmpty)
+    @Test func queuedNotesAreSeparatedFromDownloadedOnes() {
         let groups = HubRows.noteGroups([HubNoteRow(id: "p", text: "x", note: nil, isPending: true),
                                          HubNoteRow(id: "n", text: "y", note: nil, isPending: false)])
         #expect(groups.queued.map(\.id) == ["p"] && groups.downloaded.map(\.id) == ["n"])
@@ -167,26 +152,6 @@ import Testing
         #expect(HubRows.emptyListText(noun: "tasks", downloaded: 0, hasFetched: false, hint: "Add one above.") == "No tasks have been downloaded from Mastisk yet.")
         #expect(HubRows.emptyListText(noun: "tasks", downloaded: 0, hasFetched: true, hint: "Add one above.") == "No tasks yet. Add one above.")
         #expect(HubRows.emptyListText(noun: "tasks", downloaded: 2, hasFetched: true, hint: "x") == nil)
-    }
-
-    @Test func taskDetailsAndOverdue() {
-        let late = task("a", "x", due: "2026-12-10", priority: "high")
-        #expect(TaskSections.isOverdue(late.task, today: "2026-12-15"))
-        #expect(!TaskSections.isOverdue(task("b", "x", due: "2026-12-10", checked: true).task, today: "2026-12-15"))
-        #expect(TaskSections.detail(of: late, today: "2026-12-15") == "Overdue 2026-12-10 · high")
-        #expect(TaskSections.detail(of: task("c", "x", due: "2026-12-15", pending: true), today: "2026-12-15") == "Due today")
-        #expect(TaskSections.detail(of: task("d", "x"), today: "2026-12-15") == "")
-    }
-
-    @Test func aTaskMadeOfflineCannotBeToggledYet() {
-        #expect(!TaskSections.canToggle(task("pending-abc", "x", pending: true)) && TaskSections.canToggle(task("t-1", "x")))
-    }
-
-    @Test func dayStringUsesThePersonsCalendar() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
-        // 22:00 UTC on the 15th is already the 16th in India.
-        #expect(TaskSections.day(date("2026-12-15T22:00:00Z"), calendar: cal) == "2026-12-16")
     }
 
     @Test func noteRowsWithoutASummaryReadAsWordsNotAsSlugs() {

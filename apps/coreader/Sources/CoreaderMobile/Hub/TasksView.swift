@@ -2,91 +2,220 @@ import CoreaderKit
 import CoreaderUI
 import SwiftUI
 
+/// To-dos by date, the way Things lays them out: the Inbox of what Mastisk was unsure about,
+/// Today (overdue first), Upcoming by day, Anytime, Someday and the Logbook.
 struct TasksView: View {
     let model: HubListModel<[HubTaskRow]>
+    let inbox: HubListModel<[HubInboxRow]>
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var newTask = ""
+    @State private var newDue: String?
     @State private var problem: String?
+    @State private var editing: HubTaskRow?
+    @State private var showsLogbook = false
     @FocusState private var typing: Bool
+
+    private var today: String { TodoDay.string(Date()) }
+    private var writer: TodoWriter { TodoWriter(app: app) }
 
     var body: some View {
         VStack(spacing: 0) {
             HubBannerStack(banners: model.state.banners(status: app.hubStatus, showsPending: false), openSync: openSync)
-            Card(padding: 12) {
-                HStack {
-                    TextField("Add a task", text: $newTask, prompt: Text("Add a task").foregroundStyle(palette.secondary))
-                        .focused($typing)
-                        .submitLabel(.done)
-                        .onSubmit { Task { await add() } }
-                        .accessibilityIdentifier("new-task-field")
-                    Button { Task { await add() } } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
-                        .disabled(CaptureText.cleaned(newTask) == nil)
-                        .accessibilityLabel("Add task")
-                        .accessibilityIdentifier("add-task-button")
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            quickAdd
             HubListState(model: model) { rows in
-                let sections = TaskSections(rows, today: TaskSections.day(Date()))
-                let today = TaskSections.day(Date())
+                let agenda = TodoAgenda(rows, today: today)
+                let inboxRows = inbox.state.value ?? []
                 List {
-                    // Changes made on this phone come first and say so: they are not part of
-                    // what Mastisk has sent, and are never mistaken for missing from it.
-                    if !sections.queued.isEmpty {
+                    if !inboxRows.isEmpty { inboxSection(inboxRows) }
+                    if !agenda.queued.isEmpty {
                         Section {
-                            ForEach(sections.queued) { taskRow($0, today: today) }
+                            ForEach(agenda.queued) { row in TodoRowView(row: row, today: today, showsDay: true, onEdit: nil, onToggle: {}) }
                         } header: {
                             Text("Waiting to send (saved on this phone)").accessibilityIdentifier("tasks-queued-header")
                         }
                     }
-                    Section {
-                        ForEach(sections.open) { row in taskRow(row, today: today) }
-                        if let empty = emptyText(sections) {
-                            Text(empty).foregroundStyle(palette.secondary).accessibilityIdentifier("tasks-empty")
-                        }
-                    } header: {
-                        if !sections.queued.isEmpty { Text("From Mastisk") }
+                    if !agenda.today.isEmpty { section("Today", agenda.today, showsDay: true, id: "today") }
+                    ForEach(agenda.upcoming) { group in section(group.title, group.rows, showsDay: false, id: "day-\(group.day)") }
+                    if !agenda.anytime.isEmpty { section("Anytime", agenda.anytime, showsDay: false, id: "anytime") }
+                    if !agenda.someday.isEmpty { section("Someday", agenda.someday, showsDay: false, id: "someday") }
+                    if let empty = emptyText(agenda, inbox: inboxRows) {
+                        Section { Text(empty).foregroundStyle(palette.secondary).accessibilityIdentifier("tasks-empty") }
                     }
-                    if !sections.done.isEmpty {
-                        Section("Done") { ForEach(sections.done) { taskRow($0, today: today) } }
-                    }
+                    if !agenda.done.isEmpty { logbook(agenda.done) }
                 }
+                .listStyle(.insetGrouped)
                 .accessibilityIdentifier("tasks-list")
-                .listStyle(.plain)
                 .pageBackground(palette)
-                .refreshable {
-                    await model.reload()
-                    await app.refreshStatus()
-                }
+                .refreshable { await reload() }
             }
             if let problem { Text(problem).font(Typo.ui(13)).foregroundStyle(palette.danger).padding() }
         }
-        .task { await model.loadIfStale() }
+        .task {
+            await model.loadIfStale()
+            await inbox.loadIfStale()
+        }
+        .sheet(item: $editing) { row in TaskEditSheet(row: row).environment(\.palette, palette) }
     }
 
-    private func emptyText(_ sections: TaskSections) -> String? {
-        let downloaded = sections.open.count + sections.done.count
-        if let text = HubRows.emptyListText(noun: "tasks", downloaded: downloaded, hasFetched: model.state.fetchedAt != nil,
+    // MARK: Quick add
+
+    private var quickAdd: some View {
+        let parsed = QuickDate.parse(newTask, today: today)
+        let day = newDue ?? parsed?.day
+        return Card(padding: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    TextField("New to-do", text: $newTask, prompt: Text("New to-do, try “call Sam tomorrow”").foregroundStyle(palette.secondary))
+                        .focused($typing)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await add(parsed) } }
+                        .accessibilityIdentifier("new-task-field")
+                    DueDateButton(due: $newDue, placeholder: "Date")
+                    Button { Task { await add(parsed) } } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
+                        .disabled(CaptureText.cleaned(newTask) == nil)
+                        .accessibilityLabel("Add to-do")
+                        .accessibilityIdentifier("add-task-button")
+                }
+                if let day, CaptureText.cleaned(newTask) != nil {
+                    Text(newDue == nil ? "Reads “\(parsed?.phrase ?? "")” as \(TodoDay.title(day, today: today))" : "Due \(TodoDay.title(day, today: today))")
+                        .font(Typo.ui(12)).foregroundStyle(palette.secondary).accessibilityIdentifier("new-task-date")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func add(_ parsed: QuickDate?) async {
+        guard let text = CaptureText.cleaned(newTask) else { return }
+        let draft = HubTaskDraft(text: parsed?.title ?? text, due: newDue ?? parsed?.day)
+        newTask = ""
+        newDue = nil
+        problem = await writer.run { try await $0.addTask(draft) }
+    }
+
+    // MARK: Sections
+
+    private func section(_ title: String, _ rows: [HubTaskRow], showsDay: Bool, id: String) -> some View {
+        Section {
+            ForEach(rows) { row in
+                TodoRowView(row: row, today: today, showsDay: showsDay, onEdit: { editing = row }, onToggle: { Task { problem = await writer.toggle(row) } })
+                    .modifier(TodoSwipes(row: row, writer: writer, problem: $problem, edit: { editing = row }))
+            }
+        } header: {
+            Text(title).accessibilityIdentifier("tasks-header-\(id)")
+        }
+    }
+
+    private func logbook(_ rows: [HubTaskRow]) -> some View {
+        Section {
+            if showsLogbook {
+                ForEach(rows.prefix(50)) { row in
+                    TodoRowView(row: row, today: today, showsDay: true, onEdit: { editing = row }, onToggle: { Task { problem = await writer.toggle(row) } })
+                }
+            }
+        } header: {
+            Button { withAnimation { showsLogbook.toggle() } } label: {
+                HStack {
+                    Text("Logbook · \(rows.count) done")
+                    Image(systemName: showsLogbook ? "chevron.down" : "chevron.right").accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+            .accessibilityValue(showsLogbook ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("tasks-logbook")
+        }
+    }
+
+    private func inboxSection(_ rows: [HubInboxRow]) -> some View {
+        Section {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(row.text).font(Typo.ui(16)).foregroundStyle(palette.ink).lines(3)
+                    if row.isPending {
+                        Label("Waiting to send. Mastisk decides what it is once it arrives.", systemImage: "clock")
+                            .font(Typo.ui(12)).foregroundStyle(palette.secondary)
+                    } else if let item = row.item {
+                        Text(Self.guess(item)).font(Typo.ui(12)).foregroundStyle(palette.secondary)
+                        HStack(spacing: 8) {
+                            ForEach(HubCaptureKind.allCases) { kind in
+                                Button(kind.title) { Task { problem = await file(item, as: kind) } }
+                                    .buttonStyle(.bordered).controlSize(.small).frame(minHeight: 44)
+                                    .accessibilityLabel("File as \(kind.title)")
+                                    .accessibilityIdentifier("inbox-\(kind.rawValue)")
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("inbox-row")
+            }
+        } header: {
+            Text("Inbox").accessibilityIdentifier("tasks-header-inbox")
+        } footer: {
+            Text("Mastisk was not sure what these are. One tap files each.")
+        }
+    }
+
+    static func guess(_ item: HubTriageItem) -> String {
+        switch item.kind {
+        case "task": "Mastisk filed this as a to-do but was not sure."
+        case "journal": "Mastisk added this to your journal but was not sure."
+        case "project_update": "Mastisk logged this on a project but was not sure."
+        case "content": "Mastisk saved this as a content idea but was not sure."
+        default: ["note", "inbox"].contains(item.detectedType) ? "Kept as a note. Mastisk could not tell what it is."
+                                                              : "Kept as a note. It looked like \(item.detectedType.replacingOccurrences(of: "_", with: " "))."
+        }
+    }
+
+    private func file(_ item: HubTriageItem, as kind: HubCaptureKind) async -> String? {
+        let message = await writer.run { try await $0.reclassify(itemID: item.id, to: HubTriageTarget(rawValue: kind.rawValue) ?? .dismiss) }
+        await inbox.showCurrent()
+        return message
+    }
+
+    private func emptyText(_ agenda: TodoAgenda, inbox: [HubInboxRow]) -> String? {
+        let downloaded = agenda.today.count + agenda.upcoming.reduce(0) { $0 + $1.rows.count } + agenda.anytime.count + agenda.someday.count + agenda.done.count
+        if let text = HubRows.emptyListText(noun: "to-dos", downloaded: downloaded, hasFetched: model.state.fetchedAt != nil,
                                             hint: "Add one above.") { return text }
-        return sections.open.isEmpty ? "Nothing open." : nil
+        return agenda.isEmptyOfOpen && inbox.isEmpty ? "Nothing open. Enjoy it." : nil
     }
 
-    private func taskRow(_ row: HubTaskRow, today: String) -> some View {
+    private func reload() async {
+        await model.reload()
+        await inbox.reload()
+        await app.refreshStatus()
+    }
+}
+
+// MARK: Row, swipes, writes
+
+/// One to-do: check, words, and the small print (day, time, priority, tags, reminder).
+struct TodoRowView: View {
+    let row: HubTaskRow
+    let today: String
+    let showsDay: Bool
+    /// nil: it cannot be changed yet (not in Mastisk).
+    let onEdit: (() -> Void)?
+    let onToggle: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
         HStack(spacing: 4) {
-            Button { Task { await toggle(row) } } label: {
+            Button(action: onToggle) {
                 Image(systemName: row.task.checked ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(row.task.checked ? palette.accent : palette.secondary)
                     .tapTarget()
             }
             .buttonStyle(.plain)
-            .disabled(!TaskSections.canToggle(row))
+            .disabled(!TodoAgenda.canChange(row))
             .accessibilityLabel(row.task.text)
             .accessibilityValue(row.task.checked ? "Done" : "Not done")
-            .accessibilityHint(TaskSections.canToggle(row) ? "Double tap to \(row.task.checked ? "reopen" : "mark done")" : "Waiting to send; it can be changed once it is in Mastisk")
+            .accessibilityHint(TodoAgenda.canChange(row) ? "Double tap to \(row.task.checked ? "reopen" : "mark done")" : "Waiting to send; it can be changed once it is in Mastisk")
             .accessibilityAddTraits(.isToggle)
             .accessibilityIdentifier("task-check")
             VStack(alignment: .leading, spacing: 2) {
@@ -95,36 +224,105 @@ struct TasksView: View {
                     .strikethrough(row.task.checked)
                     .foregroundStyle(row.task.checked ? palette.secondary : palette.ink)
                     .accessibilityHidden(true)
-                let detail = TaskSections.detail(of: row, today: today)
+                let detail = TodoAgenda.detail(of: row, today: today, showsDay: showsDay)
                 if !detail.isEmpty {
                     Text(detail).font(Typo.ui(12))
-                        .foregroundStyle(TaskSections.isOverdue(row.task, today: today) ? palette.danger : palette.tertiary)
+                        .foregroundStyle(TodoAgenda.isOverdue(row.task, today: today) ? palette.danger : palette.tertiary)
+                        .accessibilityIdentifier("task-detail")
                 }
             }
+            Spacer(minLength: 0)
+            if row.reminder != nil { Image(systemName: "bell.fill").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true) }
+            if row.isPending && TodoAgenda.canChange(row) {
+                Image(systemName: "clock").font(.caption).foregroundStyle(palette.tertiary).accessibilityLabel("Waiting to send")
+            }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { onEdit?() }
+        .accessibilityAction(named: "Edit") { onEdit?() }
     }
+}
 
-    private func toggle(_ row: HubTaskRow) async {
-        guard let hub = app.hub else { return }
-        await report { try await hub.setTaskChecked(uid: row.task.uid, !row.task.checked) }
+/// Swipe right to finish, left to move it to tomorrow, park it, or pick another day.
+private struct TodoSwipes: ViewModifier {
+    let row: HubTaskRow
+    let writer: TodoWriter
+    @Binding var problem: String?
+    let edit: () -> Void
+
+    func body(content: Content) -> some View {
+        let today = TodoDay.string(Date())
+        let someday = TodoAgenda.isSomeday(row)
+        content
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if TodoAgenda.canChange(row) {
+                    Button { Task { problem = await writer.toggle(row) } } label: {
+                        Label(row.task.checked ? "Reopen" : "Done", systemImage: row.task.checked ? "arrow.uturn.backward" : "checkmark")
+                    }
+                    .tint(.green)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if TodoAgenda.canChange(row) {
+                    Button { Task { problem = await writer.setDay(row, TodoDay.adding(1, to: today)) } } label: { Label("Tomorrow", systemImage: "sunrise") }
+                        .tint(.orange)
+                    Button { Task { problem = await writer.setSomeday(row, !someday) } } label: {
+                        Label(someday ? "Anytime" : "Someday", systemImage: someday ? "tray" : "moon.zzz")
+                    }
+                    .tint(.gray)
+                    Button(action: edit) { Label("Date…", systemImage: "calendar") }.tint(.blue)
+                }
+            }
+            .contextMenu {
+                if TodoAgenda.canChange(row) {
+                    Button { Task { problem = await writer.setDay(row, today) } } label: { Label("Today", systemImage: "sun.max") }
+                    Button { Task { problem = await writer.setDay(row, TodoDay.adding(1, to: today)) } } label: { Label("Tomorrow", systemImage: "sunrise") }
+                    Button { Task { problem = await writer.setDay(row, nil) } } label: { Label("No date", systemImage: "xmark.circle") }
+                    Button { Task { problem = await writer.setSomeday(row, !someday) } } label: { Label(someday ? "Anytime" : "Someday", systemImage: "moon.zzz") }
+                    Button(action: edit) { Label("Edit", systemImage: "pencil") }
+                }
+            }
     }
+}
 
-    private func add() async {
-        guard let hub = app.hub, let text = CaptureText.cleaned(newTask) else { return }
-        newTask = ""
-        await report { try await hub.addTask(HubTaskDraft(text: text)) }
-    }
+/// Writes to Mastisk (or the queue) and redraws; returns what to tell the person on a refusal.
+@MainActor
+struct TodoWriter {
+    let app: AppModel
 
-    /// Runs a write, shows a refusal, and redraws from the store (which already has the
-    /// change, pending or done).
-    private func report(_ write: () async throws -> HubWriteOutcome) async {
+    func run(_ write: (HubStore) async throws -> HubWriteOutcome) async -> String? {
+        guard let hub = app.hub else { return nil }
+        var message: String?
         do {
-            let outcome = try await write()
-            if case .rejected = outcome { problem = CaptureText.message(for: outcome).text } else { problem = nil }
+            let outcome = try await write(hub)
+            if case .rejected = outcome { message = CaptureText.message(for: outcome).text }
         } catch {
-            problem = error.localizedDescription
+            message = error.localizedDescription
         }
-        await model.showCurrent()
+        await app.screens?.showCurrent()
         await app.refreshStatus()
+        return message
+    }
+
+    func toggle(_ row: HubTaskRow) async -> String? {
+        await run { try await $0.setTaskChecked(uid: row.task.uid, !row.task.checked) }
+    }
+
+    /// Moves it to `day`, keeping a time of day it had; nil removes the date.
+    func setDay(_ row: HubTaskRow, _ day: String?) async -> String? {
+        let patch = HubTaskPatch(due: day.map { .set(Self.due(day: $0, keepingTimeOf: row.task.due)) } ?? .clear)
+        return await run { try await $0.patchTask(uid: row.task.uid, patch) }
+    }
+
+    func setSomeday(_ row: HubTaskRow, _ parked: Bool) async -> String? {
+        var tags = row.task.tags.filter { $0.lowercased() != TodoAgenda.somedayTag }
+        if parked { tags.append(TodoAgenda.somedayTag) }
+        let patch = HubTaskPatch(tags: tags, due: parked ? .clear : nil)
+        return await run { try await $0.patchTask(uid: row.task.uid, patch) }
+    }
+
+    static func due(day: String, keepingTimeOf old: String?) -> String {
+        guard let old, let time = TodoDay.time(of: old) else { return day }
+        return "\(day)T\(time):00"
     }
 }

@@ -343,14 +343,20 @@ public enum HubFieldChange<Value: Sendable & Equatable & Codable>: Sendable, Equ
 /// Body of `PATCH /api/tasks/{uid}`: routes/tasks.py `TaskPatch`. Checking a task is not
 /// here; that is `MastiskAPI.setChecked`.
 public struct HubTaskPatch: Sendable, Equatable, Codable {
+    /// New wording; nil leaves it alone (it cannot be cleared).
+    public var text: String?
+    /// All the tags the task should have after the change; nil leaves them alone, empty clears.
+    public var tags: [String]?
     public var due: HubFieldChange<String>?
     public var scheduled: HubFieldChange<String>?
     public var recurrence: HubFieldChange<String>?
     public var priority: HubFieldChange<String>?
     public var stalenessDays: HubFieldChange<Int>?
 
-    public init(due: HubFieldChange<String>? = nil, scheduled: HubFieldChange<String>? = nil, recurrence: HubFieldChange<String>? = nil,
-                priority: HubFieldChange<String>? = nil, stalenessDays: HubFieldChange<Int>? = nil) {
+    public init(text: String? = nil, tags: [String]? = nil, due: HubFieldChange<String>? = nil, scheduled: HubFieldChange<String>? = nil,
+                recurrence: HubFieldChange<String>? = nil, priority: HubFieldChange<String>? = nil, stalenessDays: HubFieldChange<Int>? = nil) {
+        self.text = text
+        self.tags = tags
         self.due = due
         self.scheduled = scheduled
         self.recurrence = recurrence
@@ -358,10 +364,12 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
         self.stalenessDays = stalenessDays
     }
 
-    enum CodingKeys: String, CodingKey { case due, scheduled, recurrence, priority, stalenessDays = "staleness_days" }
+    enum CodingKeys: String, CodingKey { case text, tags, due, scheduled, recurrence, priority, stalenessDays = "staleness_days" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags)
         func field<V: Sendable & Equatable & Codable>(_ key: CodingKeys) throws -> HubFieldChange<V>? {
             guard c.contains(key) else { return nil }
             return try c.decodeNil(forKey: key) ? .clear : .set(try c.decode(V.self, forKey: key))
@@ -375,6 +383,8 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(text, forKey: .text)
+        try c.encodeIfPresent(tags, forKey: .tags)
         func put<V: Sendable & Equatable & Codable>(_ change: HubFieldChange<V>?, _ key: CodingKeys) throws {
             switch change {
             case nil: break
@@ -394,14 +404,46 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
 
 // MARK: Capture
 
+/// What a capture is filed as, when the person chooses; nil lets Mastisk decide.
+public enum HubCaptureKind: String, Sendable, Codable, CaseIterable, Identifiable {
+    case task, note, journal
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .task: "To-do"
+        case .note: "Note"
+        case .journal: "Journal"
+        }
+    }
+}
+
 /// `POST /api/quick-capture` answer: routes/capture.py. The server files a capture as a
 /// note, task, journal line and more; `id` is a note id, task uid, date or slug.
 public struct HubCaptureResult: Sendable, Equatable, Decodable {
     public var id: String?
+    /// "task", "journal", "note", "inbox" (the router was not sure), or another file type
+    /// ("person", "quote", "project_update"...).
     public var type: String?
     public var destination: String?
     public var needsTriage: Bool?
-    enum CodingKeys: String, CodingKey { case id, type, destination, needsTriage = "needs_triage" }
+    /// The text as it was filed.
+    public var body: String?
+    /// A to-do's due date or datetime.
+    public var due: String?
+    /// Names this item for `POST /api/triage/{id}/reclassify`, which works right after filing.
+    public var triageID: String?
+    enum CodingKeys: String, CodingKey { case id, type, destination, needsTriage = "needs_triage", body, due, triageID = "triage_id" }
+
+    public init(id: String? = nil, type: String? = nil, destination: String? = nil, needsTriage: Bool? = nil,
+                body: String? = nil, due: String? = nil, triageID: String? = nil) {
+        self.id = id
+        self.type = type
+        self.destination = destination
+        self.needsTriage = needsTriage
+        self.body = body
+        self.due = due
+        self.triageID = triageID
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -413,7 +455,68 @@ public struct HubCaptureResult: Sendable, Equatable, Decodable {
         type = try c.decodeIfPresent(String.self, forKey: .type)
         destination = try c.decodeIfPresent(String.self, forKey: .destination)
         needsTriage = try c.decodeIfPresent(Bool.self, forKey: .needsTriage)
+        body = try c.decodeIfPresent(String.self, forKey: .body)
+        due = try c.decodeIfPresent(String.self, forKey: .due)
+        triageID = try c.decodeIfPresent(String.self, forKey: .triageID)
     }
+}
+
+/// `POST /api/quick-capture/preview` answer: what the server can say without asking a model.
+public struct HubCapturePreview: Sendable, Equatable, Decodable {
+    /// Set only when a command phrase ("remind me to", "log that") fixes the kind: "task",
+    /// "journal", "project_update", "quote", "inventory", "content" or "routine_done".
+    public var kind: String?
+    /// The date or datetime the text resolves to (a to-do's due date if it becomes one).
+    public var due: String?
+    public init(kind: String? = nil, due: String? = nil) {
+        self.kind = kind
+        self.due = due
+    }
+}
+
+/// A reminder from `GET /api/reminders`: reminders.py. A to-do's own is `entityType == "task"`.
+public struct HubReminder: Sendable, Equatable, Codable, Identifiable {
+    public var id: Int
+    public var entityType: String?
+    public var entityID: String?
+    /// ISO 8601 with offset, UTC.
+    public var fireAt: String
+    /// "task_due" (made from the due time) or "custom" (set by hand).
+    public var kind: String
+    public var status: String
+    public init(id: Int, entityType: String? = nil, entityID: String? = nil, fireAt: String, kind: String = "custom", status: String = "pending") {
+        self.id = id
+        self.entityType = entityType
+        self.entityID = entityID
+        self.fireAt = fireAt
+        self.kind = kind
+        self.status = status
+    }
+    enum CodingKeys: String, CodingKey { case id, entityType = "entity_type", entityID = "entity_id", fireAt = "fire_at", kind, status }
+}
+
+/// One capture the router was unsure about, from `GET /api/triage`: capture/triage.py.
+public struct HubTriageItem: Sendable, Equatable, Codable, Identifiable {
+    /// "task:<uid>", "note:<id>", "journal:<date>:<line>", "content:<slug>"...
+    public var id: String
+    /// What it is stored as: "task", "note", "journal", "project_update", "content".
+    public var kind: String
+    /// What the router guessed: "task", "inbox", "quote"...
+    public var detectedType: String
+    public var originalText: String
+    enum CodingKeys: String, CodingKey { case id, kind, detectedType = "detected_type", originalText = "original_text" }
+    public init(id: String, kind: String, detectedType: String, originalText: String) {
+        self.id = id
+        self.kind = kind
+        self.detectedType = detectedType
+        self.originalText = originalText
+    }
+}
+
+/// Where `POST /api/triage/{id}/reclassify` can file an item. `dismiss` keeps it as it is
+/// and stops asking.
+public enum HubTriageTarget: String, Sendable, Codable, CaseIterable {
+    case task, note, journal, dismiss
 }
 
 // MARK: Ask

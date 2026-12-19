@@ -27,7 +27,39 @@ public struct HubTaskRow: Sendable, Equatable, Identifiable {
     public var task: HubTask
     /// A change to this task is queued.
     public var isPending: Bool
+    /// When Mastisk will remind the person of it (a hand-set one wins over the one made from
+    /// the due time); nil when none is pending.
+    public var reminder: HubReminder?
     public var id: String { task.uid }
+    public init(task: HubTask, isPending: Bool, reminder: HubReminder? = nil) {
+        self.task = task
+        self.isPending = isPending
+        self.reminder = reminder
+    }
+}
+
+/// A line of the Inbox at the top of To-dos: something Mastisk was unsure about, or a
+/// capture still waiting on this phone to be sent (Mastisk decides what that is once it arrives).
+public struct HubInboxRow: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var text: String
+    /// Mastisk's unsure item; nil while the capture is pending.
+    public var item: HubTriageItem?
+    /// The operation id of a capture waiting to be sent.
+    public var pendingOperationID: String?
+    /// What the person asked for, if they chose a kind or a date.
+    public var requestedKind: HubCaptureKind?
+    public var requestedDue: String?
+    public var isPending: Bool { pendingOperationID != nil }
+}
+
+/// What a capture came to.
+public enum HubCaptureOutcome: Sendable, Equatable {
+    /// Mastisk filed it. The result is empty when the answer was lost (a sync sent it first).
+    case filed(HubCaptureResult)
+    /// Saved on this phone and sent when Mastisk can be reached.
+    case queued(operationID: String)
+    case rejected(status: Int, message: String)
 }
 
 /// What happened to a write.
@@ -140,10 +172,22 @@ public actor HubStore {
         let found: HubSnapshot<[HubTask]>? = cached("tasks")
         return await overlaid(found, taskRows)
     }
-    /// Every task, done ones included: a screen filters on `task.checked`.
+    /// Every task, done ones included: a screen filters on `task.checked`. Reminders come
+    /// with them; tasks still load when the reminders cannot.
     public func refreshTasks() async throws -> HubSnapshot<[HubTaskRow]> {
         let fetched = try await refreshed("tasks") { try await api.tasks() }
+        if !fetched.isOffline { _ = try? await refreshed("reminders") { try await api.reminders() } }
         return await overlaid(fetched, taskRows)!
+    }
+
+    public func cachedInbox() async -> HubSnapshot<[HubInboxRow]>? {
+        let found: HubSnapshot<[HubTriageItem]>? = cached("triage")
+        return await overlaid(found, inboxRows)
+    }
+    /// What Mastisk was unsure about, with captures still waiting on this phone on top.
+    public func refreshInbox() async throws -> HubSnapshot<[HubInboxRow]> {
+        let fetched = try await refreshed("triage") { try await api.triage() }
+        return await overlaid(fetched, inboxRows)!
     }
 
     // MARK: Writes
@@ -153,7 +197,34 @@ public actor HubStore {
     }
 
     public func quickCapture(_ text: String) async throws -> HubWriteOutcome {
-        try await submit(.quickCapture(text: text, ts: Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .current).format(now())))
+        try await submit(.quickCapture(text: text, ts: captureTimestamp()))
+    }
+
+    /// Files a capture. With a `kind` (and, for a to-do, a `due` day or time) Mastisk obeys; with
+    /// neither it decides, and may park it in the Inbox when unsure.
+    public func capture(_ text: String, as kind: HubCaptureKind?, due: String?) async throws -> HubCaptureOutcome {
+        let ts = captureTimestamp()
+        let operation = HubOperation(kind == nil && due == nil ? .quickCapture(text: text, ts: ts)
+                                                             : .captureAs(text: text, ts: ts, kind: kind, due: due), createdAt: now())
+        switch try await submit(operation) {
+        case .done: return .filed(await outbox.takeCaptureResult(id: operation.id) ?? HubCaptureResult())
+        case .queued(let id): return .queued(operationID: id)
+        case .rejected(let status, let message): return .rejected(status: status, message: message)
+        }
+    }
+
+    /// Files an Inbox item (or a capture just made) as `target`.
+    public func reclassify(itemID: String, to target: HubTriageTarget) async throws -> HubWriteOutcome {
+        try await submit(.reclassify(itemID: itemID, target: target))
+    }
+
+    /// Sets, moves or (with nil) removes the reminder of a to-do.
+    public func setTaskReminder(uid: String, title: String, fireAt: String?) async throws -> HubWriteOutcome {
+        try await submit(.setTaskReminder(uid: uid, title: title, fireAt: fireAt))
+    }
+
+    private func captureTimestamp() -> String {
+        Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .current).format(now())
     }
 
     public func addTask(_ draft: HubTaskDraft) async throws -> HubWriteOutcome {
@@ -187,6 +258,7 @@ public actor HubStore {
         _ = try? await refreshDigest()
         _ = try? await refreshNotes()
         _ = try? await refreshTasks()
+        _ = try? await refreshInbox()
         _ = try? await refreshArticles()
         return await status()
     }
@@ -208,11 +280,14 @@ public actor HubStore {
     /// When the server is already known to be down the send is skipped, so a write does not
     /// wait out a timeout before the person sees it as queued.
     private func submit(_ kind: HubOperation.Kind) async throws -> HubWriteOutcome {
-        let operation = HubOperation(kind, createdAt: now())
+        try await submit(HubOperation(kind, createdAt: now()))
+    }
+
+    private func submit(_ operation: HubOperation) async throws -> HubWriteOutcome {
         try await outbox.enqueue(operation)
         if reachable != false {
             let result = await flush()
-            if result.sent > 0 { await refreshLists(touchedBy: kind) }
+            if result.sent > 0 { await refreshLists(touchedBy: operation.kind) }
         }
         if let failure = await outbox.failed.first(where: { $0.id == operation.id }) {
             return .rejected(status: failure.status, message: failure.message)
@@ -243,8 +318,9 @@ public actor HubStore {
     private func refreshLists(touchedBy kind: HubOperation.Kind) async {
         switch kind {
         case .createNote, .deleteNote: _ = try? await refreshNotes()
-        case .quickCapture: _ = try? await refreshNotes(); _ = try? await refreshTasks()
-        case .createTask, .setTaskChecked, .patchTask: _ = try? await refreshTasks()
+        case .quickCapture, .captureAs, .reclassify:
+            _ = try? await refreshNotes(); _ = try? await refreshTasks(); _ = try? await refreshInbox()
+        case .createTask, .setTaskChecked, .patchTask, .setTaskReminder: _ = try? await refreshTasks()
         case .pinArticle: break
         }
     }
@@ -313,7 +389,13 @@ public actor HubStore {
     /// Queued check/uncheck and edits applied in order to the tasks they name, and tasks
     /// created offline on top.
     private func taskRows(_ tasks: [HubTask], _ queue: [HubOperation]) -> [HubTaskRow] {
-        var rows = tasks.map { HubTaskRow(task: $0, isPending: false) }
+        let reminders: [HubReminder] = cached("reminders")?.value ?? []
+        var rows = tasks.map { task in
+            let own = reminders.filter { $0.entityType == "task" && $0.entityID == task.uid && $0.status == "pending" }
+            // A reminder set by hand beats the one made from the due time.
+            let chosen = own.first { $0.kind == "custom" } ?? own.min { $0.fireAt < $1.fireAt }
+            return HubTaskRow(task: task, isPending: false, reminder: chosen)
+        }
         var created: [HubTaskRow] = []
         func edit(_ uid: String, _ change: (inout HubTask) -> Void) {
             guard let index = rows.firstIndex(where: { $0.task.uid == uid }) else { return }
@@ -337,14 +419,39 @@ public actor HubStore {
                 edit(uid) { $0.checked = checked; $0.status = checked ? "done" : "open" }
             case .patchTask(let uid, let patch):
                 edit(uid) { task in
+                    if let text = patch.text { task.text = text }
+                    if let tags = patch.tags { task.tags = tags }
                     apply(patch.due) { task.due = $0 }
                     apply(patch.scheduled) { task.scheduled = $0 }
                     apply(patch.recurrence) { task.recurrence = $0 }
                     apply(patch.priority) { task.priority = $0 }
                 }
+            case .setTaskReminder(let uid, _, let fireAt):
+                guard let index = rows.firstIndex(where: { $0.task.uid == uid }) else { break }
+                rows[index].reminder = fireAt.map { HubReminder(id: -1, entityType: "task", entityID: uid, fireAt: $0) }
+                rows[index].isPending = true
             default: break
             }
         }
         return created + rows
+    }
+
+    /// Captures waiting to be sent first (newest on top), then what Mastisk was unsure about,
+    /// minus what the person has already filed (queued).
+    private func inboxRows(_ items: [HubTriageItem], _ queue: [HubOperation]) -> [HubInboxRow] {
+        var pending: [HubInboxRow] = []
+        var filed: Set<String> = []
+        for operation in queue {
+            switch operation.kind {
+            case .quickCapture(let text, _):
+                pending.insert(HubInboxRow(id: "pending-\(operation.id)", text: text, pendingOperationID: operation.id), at: 0)
+            case .captureAs(let text, _, let kind, let due):
+                pending.insert(HubInboxRow(id: "pending-\(operation.id)", text: text, pendingOperationID: operation.id,
+                                           requestedKind: kind, requestedDue: due), at: 0)
+            case .reclassify(let itemID, _): filed.insert(itemID)
+            default: break
+            }
+        }
+        return pending + items.filter { !filed.contains($0.id) }.map { HubInboxRow(id: $0.id, text: $0.originalText, item: $0) }
     }
 }
