@@ -6,12 +6,20 @@ shows the same Mastisk. Everything here was compiled and its logic unit-tested, 
 
 ## What it does
 
-| Tab | Does |
+Navigation is one `AppSection` list (`Sources/CoreaderMobile/Shell/AppSection.swift`). iPhone (compact
+width): tabs Library, Notebook, Today, Ask and More; More lists the rest (Graph, To-dos, Articles, Notes,
+Capture, Settings). iPad (regular width): a sidebar with every section. `SectionRouter.swift` is the one
+place that says what a section shows; roots never make their own `NavigationStack` (the shell does,
+`AppModel.paths` holds the pushed `AppRoute`s). Colours, type and shared components are the `CoreaderUI`
+target.
+
+| Section | Does |
 | --- | --- |
 | Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
-| Mastisk | Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), Tasks (list, add, check), Ask. Plus Capture (+) and a Sync screen (pending and refused changes, Retry / Discard). |
+| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
+| Graph | Placeholder. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
 ## How it finds things

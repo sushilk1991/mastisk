@@ -81,12 +81,18 @@ final class CoreaderMobileUITests: XCTestCase {
         button.tap()
     }
 
+    /// Opens a Mastisk section: Today and Ask have a tab, the rest are under More.
     private func hubSection(_ name: String) {
-        let control = element("hub-section")
-        XCTAssertTrue(control.waitForExistence(timeout: 15), "the Mastisk section picker is missing")
-        let segment = app.segmentedControls.firstMatch.buttons[name]
-        XCTAssertTrue(segment.waitForExistence(timeout: 5), "section \(name) is missing")
-        segment.tap()
+        if ["Today", "Ask"].contains(name) { return tab(name) }
+        openFromMore(name == "Tasks" ? "todos" : name.lowercased())
+    }
+
+    /// A section without a tab: More, then its row.
+    private func openFromMore(_ id: String) {
+        tab("More")
+        let row = element("more-\(id)")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "More has no row for \(id)")
+        row.tap()
     }
 
     private func openBook(titled title: String) {
@@ -250,7 +256,7 @@ final class CoreaderMobileUITests: XCTestCase {
 
     func testTabBarNavigation() throws {
         try launch()
-        for name in ["Library", "Notebook", "Mastisk", "Settings"] {
+        for name in ["Library", "Notebook", "Today", "Ask", "More"] {
             tab(name)
             XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10), "\(name) tab did not show its title")
         }
@@ -371,7 +377,6 @@ final class CoreaderMobileUITests: XCTestCase {
     func testArticlesLastRowClearsTheTabBar() throws {
         let url = try requireMastisk()
         try launch(mastisk: url)
-        tab("Mastisk")
         hubSection("Articles")
         let rows = all("article-row")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "no articles were listed")
@@ -420,7 +425,6 @@ final class CoreaderMobileUITests: XCTestCase {
     func testAddAndCheckATask() throws {
         let url = try requireMastisk()
         try launch(mastisk: url)
-        tab("Mastisk")
         hubSection("Tasks")
         let field = element("new-task-field")
         XCTAssertTrue(field.waitForExistence(timeout: 30), "the task field is missing")
@@ -460,7 +464,6 @@ final class CoreaderMobileUITests: XCTestCase {
         // A restart must not re-send or duplicate anything.
         app.terminate()
         try launch(mastisk: url)
-        tab("Mastisk")
         hubSection("Tasks")
         XCTAssertTrue(rows().firstMatch.waitForExistence(timeout: 30), "after a restart the task is not listed")
         poll(15, "after a restart the task does not read Done") { rows().firstMatch.value as? String == "Done" }
@@ -558,7 +561,6 @@ final class CoreaderMobileUITests: XCTestCase {
     func testMastiskScreensHaveNamedControls() throws {
         let url = try requireMastisk()
         try launch(mastisk: url)
-        tab("Mastisk")
         for section in ["Today", "Articles", "Notes", "Tasks", "Ask"] {
             hubSection(section)
             XCTAssertTrue(element("capture-button").waitForExistence(timeout: 30), "\(section): the capture button is missing")
@@ -573,7 +575,7 @@ final class CoreaderMobileUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls.firstMatch.exists, "the capture sheet has no kind picker")
         tryKeyboardDonePill()
         element("capture-cancel").tap()
-        tab("Settings")
+        openFromMore("settings")
         assertButtonsAreAccessible("settings")
     }
 
@@ -613,7 +615,7 @@ final class CoreaderMobileUITests: XCTestCase {
         let url = try requireMastisk()
         // A fresh server has no notes, so this test makes its own.
         try launch(mastisk: url, actions: "note:UITest note \(Int(Date().timeIntervalSince1970))", largestText: true)
-        tab("Mastisk")
+        hubSection("Today")
         let window = app.windows.firstMatch.frame
 
         assertStatsReachable()
