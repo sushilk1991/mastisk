@@ -17,9 +17,6 @@ struct TodayView: View {
                 List {
                     Section {
                         if let date = digest.date { Text(date).font(Typo.display(20)).foregroundStyle(palette.ink) }
-                        if let intro = HubRows.digestIntro(digest) {
-                            Text(intro).font(Typo.ui(14)).foregroundStyle(palette.secondary)
-                        }
                         let figures = HubRows.digestFigures(digest)
                         if !figures.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
@@ -37,7 +34,7 @@ struct TodayView: View {
                             }
                         }
                     }
-                    Section("Threads") {
+                    Section(HubRows.digestThreadsHeader(digest)) {
                         let rows = HubRows.digestThreads(digest)
                         if rows.isEmpty { Text("Nothing surfaced today.").foregroundStyle(palette.secondary) }
                         ForEach(rows) { row in

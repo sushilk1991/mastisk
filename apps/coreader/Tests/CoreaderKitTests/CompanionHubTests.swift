@@ -224,23 +224,24 @@ import Testing
     @Test func digestThreadsBecomeRows() throws {
         let digest = try JSONDecoder().decode(HubDigest.self, from: Data(HubJSON.digest.utf8))
         let rows = HubRows.digestThreads(digest)
-        #expect(rows.map(\.id) == ["agent-skill-composition"] && rows[0].detail == "3 sources · Related: Prompt caching, Tool use")
+        #expect(rows.map(\.id) == ["agent-skill-composition"] && rows[0].detail == "3 sources · Related: Prompt caching")
         // Not counting the wiki-wide open questions; the summary's figures are not repeated.
         #expect(HubRows.digestFigures(digest).map(\.label) == ["Sources read"])
         #expect(HubRows.digestIntro(digest) == "1 of 9 updated pages picked for this digest.")
+        #expect(HubRows.digestThreadsHeader(digest) == "Threads, 1 of 9 updated pages")
     }
 
     @Test func aThreadWithoutItsOwnSourcesShowsNoCount() throws {
         let json = HubJSON.digest.replacingOccurrences(of: #""sources": 3"#, with: #""sources": 0"#)
         let rows = HubRows.digestThreads(try JSONDecoder().decode(HubDigest.self, from: Data(json.utf8)))
-        #expect(rows[0].detail == "Related: Prompt caching, Tool use")
+        #expect(rows[0].detail == "Related: Prompt caching")
     }
 
     @Test func aLongPreviewEndsOnAWholeWord() throws {
         let body = String(repeating: "wordy ", count: 40)
         let json = HubJSON.digest.replacingOccurrences(of: "How skills stack.", with: body)
         let rows = HubRows.digestThreads(try JSONDecoder().decode(HubDigest.self, from: Data(json.utf8)))
-        #expect(rows[0].preview.hasSuffix("wordy…") && rows[0].preview.count < 165)
+        #expect(rows[0].preview.hasSuffix("wordy…") && rows[0].preview.count < 115)
     }
 
     // MARK: sync screen, capture, ask

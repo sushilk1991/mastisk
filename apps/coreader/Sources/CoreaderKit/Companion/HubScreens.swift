@@ -171,8 +171,8 @@ public enum HubRows {
             // 0 is what Mastisk stores for a page written from other pages rather than from a
             // source of its own: not "no evidence", so it is not shown.
             if let sources = thread.sources, sources > 0 { detail.append(sources == 1 ? "1 source" : "\(sources) sources") }
-            if !thread.links.isEmpty { detail.append("Related: " + thread.links.prefix(2).joined(separator: ", ")) }
-            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: clipped(thread.body ?? "", 160), detail: detail.joined(separator: " · "))
+            if !thread.links.isEmpty { detail.append("Related: " + thread.links[0]) }
+            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: clipped(thread.body ?? "", 110), detail: detail.joined(separator: " · "))
         }
     }
 
@@ -185,6 +185,12 @@ public enum HubRows {
         }
         let text = digest.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return text.isEmpty || digest.counters.contains(where: { $0.value > 0 }) ? nil : text
+    }
+
+    /// Over the thread list: what it is a selection of.
+    public static func digestThreadsHeader(_ digest: HubDigest) -> String {
+        guard let considered = digest.meta?.considered, let selected = digest.meta?.selected, considered > 0, selected > 0 else { return "Threads" }
+        return "Threads, \(selected) of \(considered) updated pages"
     }
 
     /// The figures about the day. Mastisk's "Open questions" is a total over the whole
