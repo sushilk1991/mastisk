@@ -60,10 +60,11 @@ final class HubScreens {
     let notes: HubListModel<[HubNoteRow]>
     let tasks: HubListModel<[HubTaskRow]>
     /// Kept here so the conversation survives switching sections.
-    var ask = AskTranscript()
+    let ask: AskSession
 
     init(hub: HubStore) {
         self.hub = hub
+        ask = AskSession(api: hub.api)
         digest = HubListModel(cached: { await hub.cachedDigest() }, refresh: { try await hub.refreshDigest() })
         articles = HubListModel(cached: { await hub.cachedArticles() }, refresh: { try await hub.refreshArticles() })
         notes = HubListModel(cached: { await hub.cachedNotes() }, refresh: { try await hub.refreshNotes() })

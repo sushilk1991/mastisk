@@ -9,14 +9,16 @@ struct AskView: View {
     @FocusState private var typing: Bool
 
     private var screens: HubScreens? { app.screens }
+    private var session: AskSession? { screens?.ask }
 
     var body: some View {
         VStack(spacing: 0) {
             HubBannerStack(banners: HubBanner.make(isOffline: false, fetchedAt: nil, status: app.hubStatus), openSync: openSync)
+            if let session { ConversationBar(session: session) }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if let turns = screens?.ask.turns, !turns.isEmpty {
+                        if let turns = session?.transcript.turns, !turns.isEmpty {
                             ForEach(turns) { turn in TurnView(turn: turn, retry: { question = turn.question }).id(turn.id) }
                         } else {
                             Text("Ask your Mastisk a question. It answers from your notes, articles and sources, and needs a connection.")
@@ -26,8 +28,8 @@ struct AskView: View {
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .onChange(of: screens?.ask.turns.count) { _, _ in
-                    if let last = screens?.ask.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                .onChange(of: session?.transcript.turns.count) { _, _ in
+                    if let last = session?.transcript.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
             HStack(spacing: 8) {
@@ -38,25 +40,63 @@ struct AskView: View {
                     .padding(10)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
                 Button { Task { await send() } } label: { Image(systemName: "arrow.up.circle.fill").font(.largeTitle).tapTarget() }
-                    .disabled(CaptureText.cleaned(question) == nil || screens?.ask.isWaiting == true)
+                    .disabled(CaptureText.cleaned(question) == nil || session?.transcript.isWaiting == true)
                     .accessibilityLabel("Send")
                     .accessibilityIdentifier("ask-send")
             }
             .padding(12)
             .background(palette.page)
         }
+        .task { await session?.start() }
     }
 
     private func send() async {
-        guard let screens, let hub = app.hub, let turn = screens.ask.ask(question) else { return }
+        guard let session else { return }
         let text = question
         question = ""
-        do {
-            let answer = try await hub.api.ask(text, conversationID: screens.ask.conversationID)
-            screens.ask.answer(turn, with: answer)
-        } catch {
-            screens.ask.fail(turn, HubErrorText.message(for: error))
+        await session.ask(text)
+    }
+}
+
+/// The conversation on screen: switch to a recent one, or start a new one.
+private struct ConversationBar: View {
+    let session: AskSession
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Menu {
+                if session.recent.isEmpty {
+                    Text("No conversations yet")
+                } else {
+                    ForEach(session.recent) { conversation in
+                        Button {
+                            Task { await session.open(conversation.id) }
+                        } label: {
+                            if conversation.id == session.transcript.conversationID {
+                                Label(conversation.title, systemImage: "checkmark")
+                            } else {
+                                Text(conversation.title)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("Recent", systemImage: "clock.arrow.circlepath").font(Typo.ui(13, weight: .medium)).tapTarget()
+            }
+            .accessibilityIdentifier("ask-recent")
+            Spacer(minLength: 0)
+            if let notice = session.notice {
+                Text(notice).font(Typo.ui(12)).foregroundStyle(palette.danger).lines(1)
+            }
+            Button { session.startNew() } label: {
+                Label("New conversation", systemImage: "square.and.pencil").font(Typo.ui(13, weight: .medium)).tapTarget()
+            }
+            .disabled(session.transcript.isWaiting || session.transcript.turns.isEmpty)
+            .accessibilityIdentifier("ask-new")
         }
+        .padding(.horizontal, 16)
+        .foregroundStyle(palette.accent)
     }
 }
 

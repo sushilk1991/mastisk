@@ -12,10 +12,12 @@ struct HubAsk: View {
 
     var body: some View {
         let hub = app.hub
+        let turns = hub.ask?.transcript.turns ?? []
         VStack(spacing: 0) {
-            HubPage(width: 740) {
+            if let session = hub.ask { ConversationBar(session: session) }
+            HubPage(width: 740, followsEnd: !turns.isEmpty) {
                 VStack(alignment: .leading, spacing: 36) {
-                    if hub.exchanges.isEmpty {
+                    if turns.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Ask your wiki").font(Typo.display(30)).foregroundStyle(palette.ink)
                             Text(hub.isOffline
@@ -24,11 +26,12 @@ struct HubAsk: View {
                                 .font(Typo.serif(16, italic: true)).foregroundStyle(palette.secondary).lineSpacing(5)
                         }
                     }
-                    ForEach(hub.exchanges) { ExchangeView(exchange: $0) }
+                    ForEach(turns) { ExchangeView(turn: $0) }
                 }
             }
             bar
         }
+        .task(id: hub.baseURL) { await hub.ask?.start() }
     }
 
     private var bar: some View {
@@ -62,20 +65,66 @@ struct HubAsk: View {
     private func send() {
         let asked = question
         question = ""
-        Task { await app.hub.ask(asked) }
+        Task { await app.hub.ask?.ask(asked) }
+    }
+}
+
+/// The conversation on screen: switch to a recent one, or start a new one.
+private struct ConversationBar: View {
+    let session: AskSession
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Menu {
+                if session.recent.isEmpty {
+                    Text("No conversations yet")
+                } else {
+                    ForEach(session.recent) { conversation in
+                        Button {
+                            Task { await session.open(conversation.id) }
+                        } label: {
+                            if conversation.id == session.transcript.conversationID {
+                                Label(conversation.title, systemImage: "checkmark")
+                            } else {
+                                Text(conversation.title)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("Recent", systemImage: "clock.arrow.circlepath").font(Typo.ui(12.5, weight: .medium))
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("Recent conversations")
+            Spacer(minLength: 0)
+            if let notice = session.notice {
+                Text(notice).font(Typo.ui(12)).foregroundStyle(palette.danger).lineLimit(1)
+            }
+            Button { session.startNew() } label: {
+                Label("New conversation", systemImage: "square.and.pencil").font(Typo.ui(12.5, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .disabled(session.transcript.isWaiting || session.transcript.turns.isEmpty)
+            .accessibilityLabel("New conversation")
+        }
+        .foregroundStyle(palette.accent)
+        .padding(.horizontal, 40).padding(.top, 10)
+        .frame(maxWidth: 820).frame(maxWidth: .infinity)
     }
 }
 
 private struct ExchangeView: View {
-    let exchange: HubModel.Exchange
+    let turn: AskTranscript.Turn
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(exchange.question).font(Typo.display(22)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
-            if let answer = exchange.answer {
-                MarkdownText(text: MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(answer.answer, titles: app.hub.articles?.value ?? [])), baseSize: 15.5, prose: true)
+            Text(turn.question).font(Typo.display(22)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+            switch turn.result {
+            case .answer(let text, let sources):
+                MarkdownText(text: MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(text, titles: app.hub.articles?.value ?? [])), baseSize: 15.5, prose: true)
                     .environment(\.openURL, OpenURLAction { url in
                         // A model wrote this from web pages: a link goes only where `LinkTarget` allows.
                         if url.scheme == HubText.articleScheme { Task { await app.hub.open(article: url.lastPathComponent) }; return .handled }
@@ -83,10 +132,10 @@ private struct ExchangeView: View {
                         app.follow(target)
                         return .handled
                     })
-                if !answer.sources.isEmpty {
+                if !sources.isEmpty {
                     Text("Sources").labelStyle(palette).padding(.top, 4)
                     FlowLayout(spacing: 6) {
-                        ForEach(answer.citedSources) { source in
+                        ForEach(sources) { source in
                             Button {
                                 if let target = source.target { app.follow(target) }
                             } label: {
@@ -98,9 +147,9 @@ private struct ExchangeView: View {
                         }
                     }
                 }
-            } else if let error = exchange.error {
+            case .failed(let error):
                 Label(error, systemImage: "exclamationmark.circle").font(Typo.ui(13)).foregroundStyle(palette.danger)
-            } else {
+            case .waiting:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Reading the wiki…").font(Typo.ui(13)).foregroundStyle(palette.secondary)

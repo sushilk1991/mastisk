@@ -78,6 +78,15 @@ public struct MastiskAPI: Sendable {
         return try await decode(HubAnswer.self, from: send(.post, "/api/ask", body: json(body), timeout: 120))
     }
 
+    public func askConversations(limit: Int = 30) async throws -> [HubConversationSummary] {
+        struct Page: Decodable { var conversations: [HubConversationSummary] }
+        return try await get(Page.self, "/api/ask/conversations", query: ["limit": String(limit)]).conversations
+    }
+
+    public func askConversation(id: String) async throws -> HubConversation {
+        try await get(HubConversation.self, "/api/ask/conversations/\(HubRequest.segment(id))")
+    }
+
     // MARK: Writes
 
     @discardableResult

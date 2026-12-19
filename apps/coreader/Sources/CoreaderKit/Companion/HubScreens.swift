@@ -462,6 +462,23 @@ public struct AskTranscript: Sendable, Equatable {
         if let id = answer.conversationID { conversationID = id }
     }
 
+    /// Replaces the conversation with one the server holds, turn by turn as it was.
+    public mutating func load(_ conversation: HubConversation) {
+        reset()
+        var question: String?
+        for message in conversation.messages {
+            if message.role == "user" {
+                question = message.content
+            } else if let asked = question {
+                nextID += 1
+                let sources = message.response?.citedSources ?? []
+                turns.append(Turn(id: nextID, question: asked, result: .answer(message.content, sources: sources)))
+                question = nil
+            }
+        }
+        conversationID = conversation.id
+    }
+
     public mutating func fail(_ turn: Int, _ message: String) {
         set(turn, .failed(message))
     }

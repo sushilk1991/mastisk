@@ -62,7 +62,12 @@ enum EPUBPacker {
         let staging = output.deletingLastPathComponent().appendingPathComponent("mimetype-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
-        try Data("application/epub+zip".utf8).write(to: staging.appendingPathComponent("mimetype"))
+        let mimetype = staging.appendingPathComponent("mimetype")
+        try Data("application/epub+zip".utf8).write(to: mimetype)
+        // Zip stores each file's modified time (to 2 s), and this one is made fresh on every
+        // pack: left alone, packing the same folder twice across a tick gives different bytes,
+        // so the library's content hash would not see the second as a duplicate.
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 946_684_800)], ofItemAtPath: mimetype.path)
 
         try await zip(["-X0", output.path, "mimetype"], in: staging)
         try await zip(["-Xr9D", output.path, ".", "-x", "mimetype", "-x", "*.DS_Store"], in: directory)

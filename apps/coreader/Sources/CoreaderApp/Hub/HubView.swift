@@ -174,6 +174,8 @@ struct HubView: View {
 /// A scrolling page with a centred column.
 struct HubPage<Content: View>: View {
     var width: CGFloat = 720
+    /// A conversation grows downward: stay at the newest end.
+    var followsEnd = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -186,6 +188,7 @@ struct HubPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .scrollContentBackground(.hidden)
+        .defaultScrollAnchor(followsEnd ? .bottom : .top)
     }
 }
 

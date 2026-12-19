@@ -34,13 +34,6 @@ final class HubModel {
         var id: String { "\(kind):\(targetID)" }
     }
 
-    struct Exchange: Identifiable {
-        let id = UUID()
-        var question: String
-        var answer: HubAnswer?
-        var error: String?
-    }
-
     var section: Section = .today
 
     // Connection
@@ -100,9 +93,9 @@ final class HubModel {
     }
 
     // Ask
-    private(set) var exchanges: [Exchange] = []
-    private(set) var isAsking = false
-    private var conversationID: String?
+    /// Built with the store, so it asks the Mastisk the hub is talking to.
+    private(set) var ask: AskSession?
+    var isAsking: Bool { ask?.transcript.isWaiting == true }
 
     /// Notices go through the app's own banner.
     var notify: (String, Bool) -> Void = { _, _ in }
@@ -170,6 +163,7 @@ final class HubModel {
                                          cacheDirectory: AppPaths.caches.appendingPathComponent("Hub/\(id)", isDirectory: true),
                                          outboxFile: AppPaths.support.appendingPathComponent("Hub/\(id)/outbox.json"))
                     baseURL = base
+                    ask = store.map { AskSession(api: $0.api) }
                     await reload()
                 } catch {
                     notify("Could not open the hub's saved data: \(error.localizedDescription)", true)
@@ -368,30 +362,6 @@ final class HubModel {
     static func day(_ date: Date) -> String { formatter().string(from: date) }
     static func date(fromDay text: String) -> Date? { formatter().date(from: text) }
 
-    // MARK: Ask
-
-    func ask(_ question: String) async {
-        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isAsking else { return }
-        var exchange = Exchange(question: question)
-        guard let store, !isOffline else {
-            exchange.error = "Ask needs Mastisk to be reachable. Your question was not sent."
-            exchanges.insert(exchange, at: 0)
-            return
-        }
-        exchanges.insert(exchange, at: 0)
-        isAsking = true
-        defer { isAsking = false }
-        do {
-            let answer = try await store.api.ask(question, conversationID: conversationID)
-            conversationID = answer.conversationID ?? conversationID
-            exchanges[0].answer = answer
-        } catch {
-            exchanges[0].error = "\(error)"
-        }
-        await reloadStatus()
-    }
-
     // MARK: Failed operations
 
     func retry(_ id: String) async {
@@ -451,14 +421,19 @@ final class HubModel {
         case "open":
             if let item = find(articles?.value ?? [], { $0.title }) { app.openHub(.articles); await open(article: item.id) } else { DebugHooks.log("hub open: no article matches “\(rest)”") }
         case "search": app.openHub(.articles); query = rest; await search()
-        case "ask": app.openHub(.ask); await ask(rest)
+        case "ask":
+            // ask <question> | ask new | ask open <part of a title>
+            app.openHub(.ask)
+            if rest == "new" { ask?.startNew() }
+            else if rest.hasPrefix("open "), let found = ask?.recent.first(where: { $0.title.localizedCaseInsensitiveContains(rest.dropFirst(5)) }) { await ask?.open(found.id) }
+            else { await ask?.ask(rest) }
         case "sync": await refresh(libraryRoot: root)
         case "focus": focusInput()
         case "first": openFirstArticle()
         case "checkfirst": await checkFirstOpenTask()
         case "dump":
             let all = tasks?.value ?? []
-            DebugHooks.log("hub reachable=\(String(describing: status?.isReachable)) host=\(baseURL?.host ?? "none") port=\(baseURL?.port ?? 0) section=\(section.rawValue) threads=\(digest?.value.threads.count ?? -1) articles=\(articles?.value.count ?? -1) notes=\(notes?.value.count ?? -1) pendingNotes=\(notes?.value.filter(\.isPending).count ?? 0) tasks=\(all.filter { !$0.task.checked }.count)open/\(all.count)total pendingTasks=\(all.filter(\.isPending).count) pending=\(status?.pendingCount ?? -1) failed=\(status?.failedCount ?? -1) lastSync=\(status?.lastSync.map { ISODate.string($0) } ?? "never") exchanges=\(exchanges.count) selected=\(selectedArticleID ?? "none") pinned=\(pinned.count)")
+            DebugHooks.log("hub reachable=\(String(describing: status?.isReachable)) host=\(baseURL?.host ?? "none") port=\(baseURL?.port ?? 0) section=\(section.rawValue) threads=\(digest?.value.threads.count ?? -1) articles=\(articles?.value.count ?? -1) notes=\(notes?.value.count ?? -1) pendingNotes=\(notes?.value.filter(\.isPending).count ?? 0) tasks=\(all.filter { !$0.task.checked }.count)open/\(all.count)total pendingTasks=\(all.filter(\.isPending).count) pending=\(status?.pendingCount ?? -1) failed=\(status?.failedCount ?? -1) lastSync=\(status?.lastSync.map { ISODate.string($0) } ?? "never") turns=\(ask?.transcript.turns.count ?? -1) conversation=\(ask?.transcript.conversationID ?? "none") recent=\(ask?.recent.count ?? -1) selected=\(selectedArticleID ?? "none") pinned=\(pinned.count)")
         default:
             if let section = Section(rawValue: verb) { app.openHub(section) } else { DebugHooks.log("unknown hub command: \(arg)") }
         }

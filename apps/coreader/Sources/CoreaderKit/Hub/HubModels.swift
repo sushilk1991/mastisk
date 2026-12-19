@@ -436,6 +436,65 @@ public struct HubAnswer: Sendable, Equatable, Decodable {
     }
 }
 
+/// `GET /api/ask/conversations`: routes/ask.py `list_ask_conversations`.
+public struct HubConversationSummary: Sendable, Equatable, Identifiable, Decodable {
+    public var id: String
+    public var title: String
+    /// "wiki" for what Ask asks; "research" conversations are another screen's.
+    public var mode: String?
+    public var updatedAt: Date?
+    public var messageCount: Int
+
+    enum CodingKeys: String, CodingKey { case id, title, mode, updatedAt = "updated_at", messageCount = "message_count" }
+    public init(id: String, title: String, mode: String? = "wiki", updatedAt: Date? = nil, messageCount: Int = 2) {
+        self.id = id
+        self.title = title
+        self.mode = mode
+        self.updatedAt = updatedAt
+        self.messageCount = messageCount
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        mode = try c.decodeIfPresent(String.self, forKey: .mode)
+        updatedAt = HubDate.parse(try c.decodeIfPresent(String.self, forKey: .updatedAt))
+        messageCount = try c.decodeIfPresent(Int.self, forKey: .messageCount) ?? 0
+    }
+}
+
+/// `GET /api/ask/conversations/{id}`: every turn in order. An assistant message carries the
+/// whole answer as it was given (`response`), sources included.
+public struct HubConversation: Sendable, Equatable, Decodable {
+    public struct Message: Sendable, Equatable, Decodable {
+        public var role: String
+        public var content: String
+        public var response: HubAnswer?
+
+        enum CodingKeys: String, CodingKey { case role, content, response }
+        public init(role: String, content: String, response: HubAnswer? = nil) {
+            self.role = role
+            self.content = content
+            self.response = response
+        }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            role = try c.decode(String.self, forKey: .role)
+            content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+            // One answer that does not decode still shows its text.
+            response = try? c.decodeIfPresent(HubAnswer.self, forKey: .response)
+        }
+    }
+
+    public var id: String
+    public var messages: [Message]
+
+    public init(id: String, messages: [Message]) {
+        self.id = id
+        self.messages = messages
+    }
+}
+
 // MARK: Journal, feed, Coreader
 
 /// `GET /api/journal/{day}`: routes/journal.py via journal/sync.py `assemble_journal_day`.
