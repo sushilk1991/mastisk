@@ -3,15 +3,19 @@ import Foundation
 /// Where the library lives. Stored as `{"libraryRoot": "/abs/path"}` so the app and the
 /// `coreader` command agree on the folder.
 public struct LibraryConfig: Codable, Sendable, Equatable {
+    /// The folder in "This Mac" mode. Kept while the Mastisk library is in use, so switching back finds it.
     public var libraryRoot: URL
+    /// The Mastisk whose library the Mac mirrors (`MastiskMirror`); nil: use `libraryRoot`.
+    public var mastiskLibrary: URL?
 
     /// Environment variable that overrides the configured library (tests, scripts, agents).
     public static let libraryEnvironmentKey = "COREADER_LIBRARY"
     /// Environment variable that overrides the caches folder.
     public static let cachesEnvironmentKey = "COREADER_CACHES"
 
-    public init(libraryRoot: URL) {
+    public init(libraryRoot: URL, mastiskLibrary: URL? = nil) {
         self.libraryRoot = libraryRoot
+        self.mastiskLibrary = mastiskLibrary
     }
 
     /// `~/Library/Application Support/Coreader/config.json`
@@ -75,7 +79,7 @@ public struct LibraryConfig: Codable, Sendable, Equatable {
     }
 
     // The file holds a plain path, not a `file://` URL, so people can read and edit it.
-    private enum CodingKeys: String, CodingKey { case libraryRoot }
+    private enum CodingKeys: String, CodingKey { case libraryRoot, mastiskLibrary }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,11 +88,13 @@ public struct LibraryConfig: Codable, Sendable, Equatable {
             throw DecodingError.dataCorruptedError(forKey: .libraryRoot, in: container, debugDescription: "Empty library path")
         }
         libraryRoot = url
+        mastiskLibrary = try container.decodeIfPresent(String.self, forKey: .mastiskLibrary).flatMap(URL.init(string:))
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(libraryRoot.path, forKey: .libraryRoot)
+        try container.encodeIfPresent(mastiskLibrary?.absoluteString, forKey: .mastiskLibrary)
     }
 
     private static func path(_ text: String?) -> URL? {

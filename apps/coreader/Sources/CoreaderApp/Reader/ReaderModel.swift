@@ -76,6 +76,8 @@ final class ReaderModel {
     var toc: [TOCItem] = []
     var isLoading = true
     var loadError: String?
+    /// Set while the book's file comes from this Mastisk (Mastisk library mode).
+    var downloadHost: String?
 
     var fraction: Double
     var chapter = ""
@@ -173,7 +175,19 @@ final class ReaderModel {
         }
         let notes = app.notes
         let entry = entry
+        let mirror = app.mirror
         Task {
+            // Mastisk library mode: the mirror holds the metadata; the book itself comes on demand.
+            if let mirror, !FileManager.default.fileExists(atPath: entry.fileURL.path) {
+                downloadHost = mirror.host
+                do { try await mirror.ensureLocal(entry) } catch {
+                    downloadHost = nil
+                    isLoading = false
+                    loadError = mirror.describe(error, title: entry.book.title)
+                    return
+                }
+                downloadHost = nil
+            }
             do {
                 // The book and its notes may be iCloud placeholders on this Mac.
                 try await CloudFile.ensureLocal(entry.fileURL)

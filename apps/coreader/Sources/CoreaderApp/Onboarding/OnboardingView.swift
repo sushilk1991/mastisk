@@ -33,7 +33,7 @@ struct OnboardingView: View {
                     Text("Set up").font(Typo.display(26, weight: .regular)).foregroundStyle(palette.ink)
                     Text("Everything here is optional and can be changed later in Settings.")
                         .font(Typo.ui(12.5)).foregroundStyle(palette.secondary).padding(.bottom, 8)
-                    LibraryLocationRow()
+                    LibrarySection()
                     ConnectionsList(connectsMastiskAutomatically: true)
                 }
                 .transition(.opacity)

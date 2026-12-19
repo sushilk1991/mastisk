@@ -16,7 +16,13 @@ struct ShelfView: View {
         let visible = shelf.visible(app.books)
         VStack(spacing: 0) {
             header
-            if app.books.isEmpty && app.isLoaded {
+            if app.isFirstSync {
+                VStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text("Syncing with \(app.mirror?.host ?? "Mastisk")…").font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if app.books.isEmpty && app.isLoaded {
                 EmptyShelf(isDropTarget: isDropTarget)
             } else {
                 ScrollView {
@@ -47,6 +53,7 @@ struct ShelfView: View {
             }
         }
         .background(palette.surface)
+        .overlay(alignment: .bottom) { if let mirror = app.mirror { SyncStatusLine(mirror: mirror) } }
         .overlay {
             if isDropTarget && !app.books.isEmpty {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)

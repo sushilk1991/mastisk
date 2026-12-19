@@ -226,7 +226,7 @@ private struct ReadingArea: View {
                 if reader.isLoading {
                     VStack(spacing: 14) {
                         ProgressView().controlSize(.small)
-                        Text("Opening \(reader.book.title)…").font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+                        Text(reader.downloadHost.map { "Downloading \(reader.book.title) from \($0)…" } ?? "Opening \(reader.book.title)…").font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -236,7 +236,9 @@ private struct ReadingArea: View {
                         Image(systemName: "exclamationmark.triangle").font(.system(size: 22)).foregroundStyle(palette.accent)
                         Text("This book could not be opened").font(Typo.display(18)).foregroundStyle(palette.ink)
                         Text(error).font(Typo.ui(12.5)).foregroundStyle(palette.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-                        Button("Show File in Finder") { app.revealInFinder(reader.entry.id) }.padding(.top, 6)
+                        if FileManager.default.fileExists(atPath: reader.entry.fileURL.path) {
+                            Button("Show File in Finder") { app.revealInFinder(reader.entry.id) }.padding(.top, 6)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

@@ -24,6 +24,8 @@ enum ShelfOverlay: String, Identifiable {
 @Observable
 final class AppModel {
     private(set) var library: LibraryStore
+    /// Set in the Mastisk library mode: `library` is then this Mac's mirror of what the server holds.
+    private(set) var mirror: MirrorSync?
     let notes = NotesStore()
     let updater = Updater()
     let textStore = BookTextStore()
@@ -83,13 +85,40 @@ final class AppModel {
 
     init() {
         let config = LibraryConfig.load()
-        library = LibraryStore(root: config.libraryRoot)
-        review = ReviewModel(libraryRoot: config.libraryRoot)
+        let server = Self.mastiskServer(config)
+        let root = server.map { MastiskMirror.root(for: $0, support: AppPaths.support) } ?? config.libraryRoot
+        library = LibraryStore(root: root)
+        review = ReviewModel(libraryRoot: root)
         preferredAgent = AppPaths.defaults.string(forKey: "agent.preferred").flatMap(AgentKind.init(rawValue:))
         importer = ImportService(app: self)
         hub.notify = { [weak self] text, isError in self?.show(text, isError: isError) }
         updater.prepareToQuit = { [weak self] in await self?.prepareToQuit() }
+        if let server { attachMirror(to: server) }
     }
+
+    /// The Mastisk whose library is in use: the debug launch variable first, else the saved choice.
+    private static func mastiskServer(_ config: LibraryConfig) -> URL? {
+        #if DEBUG
+        if let text = ProcessInfo.processInfo.environment["COREADER_MASTISK_LIBRARY"], let url = URL(string: text), url.host != nil { return url }
+        #endif
+        return config.mastiskLibrary
+    }
+
+    private func attachMirror(to server: URL) {
+        let mirror = MirrorSync(server: server, library: library, support: AppPaths.support)
+        mirror.onChanged = { [weak self] in
+            guard let self else { return }
+            await self.reloadBooks()
+            await self.reader?.reloadAnnotations(alreadyAnnounced: self.mergeRemovedIDs)
+            self.review.reload(app: self)
+        }
+        self.mirror = mirror
+        WriteQueue.shared.writer = mirror.writer
+        WriteQueue.shared.onWriteFinished = { [weak mirror] in mirror?.syncSoon() }
+    }
+
+    /// The first sync of a mirror that has nothing yet: the shelf says so instead of "no books".
+    var isFirstSync: Bool { mirror.map { $0.lastSynced == nil && $0.phase == .starting } ?? false }
 
     /// Before the app ends: the open book saves its place, and queued writes get a few
     /// seconds to land. A write that iCloud holds up past that is lost rather than
@@ -124,6 +153,7 @@ final class AppModel {
             show("Could not open the library: \(error.localizedDescription)", isError: true)
         }
         isLoaded = true
+        mirror?.start()
         // Books whose metadata iCloud has not downloaded yet appear once it arrives.
         if ((try? await offMain { library.requestEvictedMetadata() }) ?? 0) > 0 {
             Task {
@@ -168,6 +198,7 @@ final class AppModel {
     func didBecomeActive() {
         guard isLoaded else { return }
         Task {
+            await mirror?.syncNow()
             await resolveConflicts()
             await reloadBooks()
             await reader?.reloadAnnotations(alreadyAnnounced: mergeRemovedIDs)
@@ -230,8 +261,25 @@ final class AppModel {
     }
 
     /// Moves the library to another folder (onboarding and Settings). Existing books are
-    /// not moved; the new folder is opened as it is.
+    /// not moved; the new folder is opened as it is. This is "This Mac" mode.
     func useLibrary(at root: URL) async {
+        await switchLibrary(folder: root, server: nil)
+    }
+
+    /// "Use the library on <host>": the mirror of that Mastisk's library becomes the library.
+    func useMastiskLibrary(_ server: URL) async {
+        await switchLibrary(folder: LibraryConfig.load().libraryRoot, server: server)
+    }
+
+    /// Back to the folder on this Mac that was in use before.
+    func useThisMac() async {
+        await switchLibrary(folder: LibraryConfig.load().libraryRoot, server: nil)
+    }
+
+    /// `folder` is the This Mac folder (kept in the config either way); with a `server` the
+    /// library in use is that server's mirror.
+    private func switchLibrary(folder: URL, server: URL?) async {
+        let root = server.map { MastiskMirror.root(for: $0, support: AppPaths.support) } ?? folder
         // Prove the folder works before remembering it: a saved root that cannot be
         // prepared would greet every later launch with an error.
         let candidate = LibraryStore(root: root)
@@ -241,15 +289,25 @@ final class AppModel {
             // rewrite the installed app's config.
             if ProcessInfo.processInfo.environment[LibraryConfig.libraryEnvironmentKey] == nil {
                 var config = LibraryConfig.load()
-                config.libraryRoot = root
+                config.libraryRoot = folder
+                config.mastiskLibrary = server
                 try config.save()
             }
         } catch {
             show("That folder cannot be used as the library: \(error.localizedDescription)", isError: true)
             return
         }
+        if case .reader = route { closeReader() }
+        // The old library's queued writes and sync end before the new one starts.
+        await WriteQueue.shared.drain()
+        mirror?.stop()
+        mirror = nil
+        WriteQueue.shared.writer = nil
+        WriteQueue.shared.onWriteFinished = nil
+        books = []
         library = candidate
         review.libraryRoot = root
+        if let server { attachMirror(to: server) }
         await start()
     }
 

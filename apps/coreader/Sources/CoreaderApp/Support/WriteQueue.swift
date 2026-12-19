@@ -1,3 +1,4 @@
+import CoreaderKit
 import Foundation
 
 /// Runs file writes one at a time per key, in the order they were asked for.
@@ -6,6 +7,10 @@ import Foundation
 /// the same old file and one would win, silently dropping the other's change; and a
 /// write still queued when the app quits would be lost. Everything that writes
 /// `notes.md` or `book.json` goes through here, and quitting waits for `drain()`.
+///
+/// With a Mastisk mirror in use, `writer` is the one `RemoteLibrarySync` applies its
+/// downloads and merges through, and every write here runs inside it: the app's writes
+/// and the sync's take turns instead of racing on the same file.
 @MainActor
 final class WriteQueue {
     static let shared = WriteQueue()
@@ -13,14 +18,25 @@ final class WriteQueue {
     private var tails: [String: Task<Void, Never>] = [:]
     private var pending = 0
 
+    /// The mirror's writer, or nil for a plain folder.
+    var writer: LibraryWriter?
+    /// Called after each write that finished, failed or not: the mirror sends it soon.
+    var onWriteFinished: (@MainActor () -> Void)?
+
+    private func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        if let writer { return try await writer.perform { _ in try work() } }
+        return try await offMain(work)
+    }
+
     /// Queues `work` behind earlier work for the same key.
     func enqueue(_ key: String, _ work: @escaping @Sendable () throws -> Void, onError: (@MainActor (Error) -> Void)? = nil) {
         let previous = tails[key]
         pending += 1
         tails[key] = Task {
             await previous?.value
-            do { try await offMain(work) } catch { onError?(error) }
+            do { try await run(work) } catch { onError?(error) }
             pending -= 1
+            onWriteFinished?()
         }
     }
 
@@ -30,8 +46,8 @@ final class WriteQueue {
         pending += 1
         let task = Task { () throws -> T in
             await previous?.value
-            defer { pending -= 1 }
-            return try await offMain(work)
+            defer { pending -= 1; onWriteFinished?() }
+            return try await run(work)
         }
         tails[key] = Task { _ = try? await task.value }
         return try await task.value

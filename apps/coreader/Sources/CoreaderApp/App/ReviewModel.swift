@@ -68,7 +68,8 @@ final class ReviewModel {
         let root = libraryRoot, id = card.id
         // Applied to the file's copy, not written from memory: another device may have graded other cards.
         Task {
-            try? await offMain {
+            // In the queue so a Mastisk mirror's sync takes turns with it (`WriteQueue.writer`).
+            try? await WriteQueue.shared.perform("review.json") {
                 let store = ReviewStore(libraryRoot: root)
                 var onDisk = store.load()
                 ReviewScheduler().record(grade, for: id, in: &onDisk, now: Date())
@@ -87,7 +88,7 @@ final class ReviewModel {
         let readings = unsavedReadings, root = libraryRoot
         unsavedReadings = []
         Task {
-            try? await offMain {
+            try? await WriteQueue.shared.perform("reading-log.json") {
                 let store = ReadingLogStore(libraryRoot: root)
                 var onDisk = store.load()
                 for r in readings { onDisk.record(seconds: r.seconds, bookID: r.bookID, date: r.date) }

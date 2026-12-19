@@ -77,6 +77,8 @@ final class ImportService {
     private func adopt(_ result: LibraryStore.ImportResult, from library: LibraryStore) -> Bool {
         guard app.library.root == library.root else { return false }
         app.replace(result.entry)
+        // In Mastisk library mode the next sync uploads the new book.
+        if !result.isDuplicate { app.mirror?.syncSoon() }
         return true
     }
 

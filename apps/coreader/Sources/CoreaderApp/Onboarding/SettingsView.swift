@@ -75,6 +75,8 @@ struct ConnectionsList: View {
         .task(id: app.library.root) {
             let root = app.library.root
             var state = await Integrations.mastiskState(libraryRoot: root)
+            // The mirror is not in iCloud, so "reads a different folder" does not apply to it.
+            if app.mirror != nil, case .remoteOtherFolder(let host) = state { state = .connected(books: app.books.count, host: host) }
             if state == .disconnected, connectsMastiskAutomatically, !Task.isCancelled {
                 working = true
                 state = await Integrations.connectMastisk(true, libraryRoot: root)
@@ -191,7 +193,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Library").labelStyle(palette).padding(.top, 18)
-                    LibraryLocationRow()
+                    LibrarySection()
                     Text("Connections").labelStyle(palette).padding(.top, 14)
                     ConnectionsList()
                     Text("Covers").labelStyle(palette).padding(.top, 14)
