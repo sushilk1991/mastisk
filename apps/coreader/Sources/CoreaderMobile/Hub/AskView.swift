@@ -112,7 +112,7 @@ private struct TurnView: View {
             case .waiting:
                 HStack(spacing: 8) { ProgressView(); Text("Thinking. This can take a minute.").font(Typo.ui(13)).foregroundStyle(palette.secondary) }
             case .answer(let text, let sources):
-                ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
+                ForEach(Array(MarkdownBlocks.parse(MarkdownBlocks.citing(text, sources: sources)).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
                 if !sources.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Sources").font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).padding(.bottom, 4)
@@ -145,7 +145,13 @@ private struct SourceRow: View {
     }
 
     private func content(opens: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            if let number = source.number {
+                // The same number as the [n] marker in the answer.
+                Text("\(number)").font(Typo.ui(12, weight: .semibold)).monospacedDigit().foregroundStyle(palette.accent)
+                    .frame(minWidth: 22, minHeight: 22).background(palette.accent.opacity(0.12), in: Circle())
+                    .accessibilityLabel("Source \(number)")
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(source.title).font(Typo.ui(14, weight: .semibold)).foregroundStyle(palette.ink).lines(2)
                 Text(source.kind).font(Typo.ui(12)).foregroundStyle(palette.tertiary)

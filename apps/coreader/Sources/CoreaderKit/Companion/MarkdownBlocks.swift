@@ -80,7 +80,7 @@ public enum MarkdownBlocks {
     }
 
     private static let bareURL = try! NSRegularExpression(pattern: #"(?:coreader|https?)://[^\s<>"\[\]]+"#, options: [.caseInsensitive])
-    private static let markdownLink = try! NSRegularExpression(pattern: #"\[[^\]]*\]\([^)]*\)"#)
+    private static let markdownLink = try! NSRegularExpression(pattern: #"\[(?:\\.|[^\]\\])*\]\([^)]*\)"#)
 
     /// A model answer often prints an address as plain text, and Markdown only links what is
     /// written as a link. Leaves alone what already is one (`[x](url)`, `<url>`), and code,
@@ -109,6 +109,52 @@ public enum MarkdownBlocks {
             if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle(); return String(line) }
             return fenced ? String(line) : autolinked(String(line))
         }.joined(separator: "\n")
+    }
+
+    private static let citation = try! NSRegularExpression(pattern: #"(\s*)\[\s*(S\d+(?:\s*[,;]\s*S\d+)*)\s*\]"#)
+    private static let citedNumber = try! NSRegularExpression(pattern: #"S(\d+)"#)
+
+    /// Turns the model's `[S7]` markers into small `[7]` links to the source they name, the
+    /// same number the source card shows. A marker naming a source that is not listed cannot
+    /// be checked, so it is dropped, with the space before it. A listed source with nothing to
+    /// open keeps a plain `[7]`. Fenced and inline code is left as written.
+    public static func citing(_ markdown: String, sources: [AskSource]) -> String {
+        var fenced = false
+        return markdown.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle(); return String(line) }
+            if fenced { return String(line) }
+            let parts = line.split(separator: "`", omittingEmptySubsequences: false)
+            return parts.enumerated().map { index, part in
+                index % 2 == 1 && index < parts.count - 1 ? String(part) : cited(String(part), sources)
+            }.joined(separator: "`")
+        }.joined(separator: "\n")
+    }
+
+    private static func cited(_ text: String, _ sources: [AskSource]) -> String {
+        let ns = text as NSString
+        var result = "", cursor = 0
+        for match in citation.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            cursor = match.range.location + match.range.length
+            let group = ns.substring(with: match.range(at: 2))
+            let numbers = citedNumber.matches(in: group, range: NSRange(location: 0, length: (group as NSString).length))
+                .compactMap { Int((group as NSString).substring(with: $0.range(at: 1))) }
+            let known = numbers.compactMap { n in sources.first { $0.number == n } }
+            guard !known.isEmpty else { continue }
+            result += ns.substring(with: match.range(at: 1))
+            result += known.map { source in
+                guard let url = source.target.flatMap(address) else { return "\\[\(source.number!)\\]" }
+                return "[\\[\(source.number!)\\]](\(destination(url)))"
+            }.joined()
+        }
+        return result + ns.substring(from: cursor)
+    }
+
+    private static func address(_ target: LinkTarget) -> String {
+        switch target {
+        case .article(let id): "/a/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.replacingOccurrences(of: "/", with: "%2F") ?? id)
+        case .book(let url), .web(let url), .mail(let url): url.absoluteString
+        }
     }
 
     private static let wholeURL = try! NSRegularExpression(pattern: #"^(?:coreader|https?)://[^\s`]+$"#, options: [.caseInsensitive])

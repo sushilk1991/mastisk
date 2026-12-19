@@ -93,4 +93,26 @@ import Testing
         #expect(MarkdownBlocks.parse("a\r\n\r\nb") == [.paragraph("a"), .paragraph("b")])
         #expect(MarkdownBlocks.parse("1234. not a list") == [.paragraph("1234. not a list")])
     }
+
+    @Test func citationsLinkToTheSourceTheyNameAndUnknownOnesAreDropped() {
+        let book = URL(string: "coreader://open?book=B&a=1")!
+        let sources = [
+            AskSource(id: "B", title: "Atomic Habits", kind: "Book note", target: .book(book), number: 7),
+            AskSource(id: "B", title: "Atomic Habits", kind: "Book note", target: .article("a b"), number: 8),
+            AskSource(id: "x", title: "Loose", kind: "Source", target: nil, number: 9),
+        ]
+        #expect(MarkdownBlocks.citing("It was 2002 [S7].", sources: sources) == "It was 2002 [\\[7\\]](coreader://open?book=B&a=1).")
+        #expect(MarkdownBlocks.citing("Two [S7, S8] and [S9][S3] end [S3].", sources: sources)
+                == "Two [\\[7\\]](coreader://open?book=B&a=1)[\\[8\\]](/a/a%20b) and \\[9\\] end.")
+        #expect(MarkdownBlocks.citing("Code `[S7]` stays\n```\n[S7]\n```", sources: sources) == "Code `[S7]` stays\n```\n[S7]\n```")
+        #expect(MarkdownBlocks.citing("No sources [S1].", sources: []) == "No sources.")
+        // The link survives the autolinker that runs when the answer is split into blocks.
+        #expect(MarkdownBlocks.parse(MarkdownBlocks.citing("A [S7].", sources: sources)) == [.paragraph("A [\\[7\\]](coreader://open?book=B&a=1).")])
+    }
+
+    @Test func answerSourcesKeepTheirNumbers() throws {
+        let json = #"{"answer": "x [S3] [S7]", "sources": [{"ref": "S3", "id": "B", "kind": "coreader", "title": "Book", "href": "coreader://open?book=B&a=1"}, {"ref": "S7", "id": "B", "kind": "coreader", "title": "Book", "href": "coreader://open?book=B&a=2"}]}"#
+        let answer = try JSONDecoder().decode(HubAnswer.self, from: Data(json.utf8))
+        #expect(answer.citedSources.map(\.number) == [3, 7])
+    }
 }

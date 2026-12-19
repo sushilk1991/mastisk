@@ -411,18 +411,23 @@ public struct AskSource: Sendable, Equatable, Identifiable {
     public var kind: String
     /// nil: the source has nothing to open.
     public var target: LinkTarget?
+    /// The number in the answer's `[S7]` marker. Several sources can come from one book, so
+    /// this, not `id`, tells them apart.
+    public var number: Int?
 
-    public init(id: String, title: String, kind: String, target: LinkTarget?) {
+    public init(id: String, title: String, kind: String, target: LinkTarget?, number: Int? = nil) {
         self.id = id
         self.title = title
         self.kind = kind
         self.target = target
+        self.number = number
     }
 
     init?(_ source: HubAnswer.Source) {
         guard let title = source.title, !title.isEmpty else { return nil }
         let kind = source.kind ?? ""
         id = source.id ?? title
+        number = source.ref.flatMap { $0.hasPrefix("S") ? Int($0.dropFirst()) : nil }
         self.title = title
         self.kind = Self.label(kind)
         // An article is opened by its id; the href decides for everything else.
@@ -449,7 +454,8 @@ extension HubAnswer {
     /// The sources worth showing, once each.
     public var citedSources: [AskSource] {
         var cited: [AskSource] = []
-        for source in sources.compactMap(AskSource.init) where !cited.contains(where: { $0.id == source.id }) {
+        for source in sources.compactMap(AskSource.init)
+        where !cited.contains(where: { $0.number == source.number && $0.id == source.id }) {
             cited.append(source)
         }
         return cited

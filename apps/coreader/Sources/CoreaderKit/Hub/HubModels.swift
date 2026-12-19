@@ -421,6 +421,8 @@ public struct HubCaptureResult: Sendable, Equatable, Decodable {
 /// `POST /api/ask` answer: routes/ask.py. `sources` are the ones the answer cites.
 public struct HubAnswer: Sendable, Equatable, Decodable {
     public struct Source: Sendable, Equatable, Decodable {
+        /// "S7": what the answer's `[S7]` marker points at.
+        public var ref: String?
         public var id: String?
         public var kind: String?
         public var title: String?

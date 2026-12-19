@@ -124,7 +124,7 @@ private struct ExchangeView: View {
             Text(turn.question).font(Typo.display(22)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
             switch turn.result {
             case .answer(let text, let sources):
-                MarkdownText(text: MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(text, titles: app.hub.articles?.value ?? [])), baseSize: 15.5, prose: true)
+                MarkdownText(text: MarkdownBlocks.citing(MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(text, titles: app.hub.articles?.value ?? [])), sources: sources), baseSize: 15.5, prose: true)
                     .environment(\.openURL, OpenURLAction { url in
                         // A model wrote this from web pages: a link goes only where `LinkTarget` allows.
                         if url.scheme == HubText.articleScheme { Task { await app.hub.open(article: url.lastPathComponent) }; return .handled }
@@ -139,7 +139,11 @@ private struct ExchangeView: View {
                             Button {
                                 if let target = source.target { app.follow(target) }
                             } label: {
-                                Text(source.title).font(Typo.ui(12.5, weight: .medium)).foregroundStyle(palette.accent).lineLimit(1)
+                                HStack(spacing: 6) {
+                                    if let number = source.number { Text("\(number)").monospacedDigit().foregroundStyle(palette.accent.opacity(0.7)) }
+                                    Text(source.title).lineLimit(1)
+                                }
+                                .font(Typo.ui(12.5, weight: .medium)).foregroundStyle(palette.accent)
                                     .padding(.horizontal, 10).frame(height: 26).background(palette.accent.opacity(0.10), in: Capsule())
                             }
                             .buttonStyle(.plain)
