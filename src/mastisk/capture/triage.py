@@ -41,6 +41,7 @@ log = logging.getLogger("mastisk.capture.triage")
 _TRIAGE_TAG_RE = re.compile(r"(?<!\S)#needs-triage\b")
 _H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 _JOURNAL_LOG_PREFIX_RE = re.compile(r"^\s*-\s+\d{2}:\d{2}\s+")
+_JOURNAL_SOURCE_SUFFIX_RE = re.compile(r"\s*\[source: [^\]]+\]\s*$")
 _PROJECT_LOG_PREFIX_RE = re.compile(r"^\s*-\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+")
 _NOTE_SHAPED_TARGETS = {"note", "inbox", "content"}
 
@@ -72,6 +73,23 @@ def get_triage_item(item_id: str) -> dict[str, Any] | None:
     for item in list_triage_items(limit=500):
         if item["id"] == item_id:
             return item
+    return _settled_item(item_id)
+
+
+def _settled_item(item_id: str) -> dict[str, Any] | None:
+    """An item the router was sure about, so it carries no triage marker.
+
+    A capture's answer names it (``triage_id``) so the person can change their mind
+    right after; it can then be reclassified like a flagged one.
+    """
+    kind, _, rest = item_id.partition(":")
+    if kind == "task":
+        return next(iter(_task_items(uid=rest)), None)
+    if kind == "note":
+        return next(iter(_typed_note_items(note_id=rest)), None)
+    if kind == "journal":
+        day, _, number = rest.rpartition(":")
+        return next(iter(_journal_log_items(day=day, line_number=number)), None)
     return None
 
 
@@ -168,13 +186,18 @@ def _restore_source_file_snapshot(snapshot: _SourceFileSnapshot) -> None:
         scan_content([snapshot.path])
 
 
-def _task_items() -> list[dict[str, Any]]:
+def _task_items(uid: str | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute(
-            """SELECT * FROM tasks
-               WHERE deleted_at IS NULL AND needs_triage = 1
-               ORDER BY updated_at DESC"""
-        ).fetchall()
+        if uid is None:
+            rows = conn.execute(
+                """SELECT * FROM tasks
+                   WHERE deleted_at IS NULL AND needs_triage = 1
+                   ORDER BY updated_at DESC"""
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE deleted_at IS NULL AND uid = ?", (uid,)
+            ).fetchall()
     items: list[dict[str, Any]] = []
     for row in rows:
         task = dict(row)
@@ -205,14 +228,22 @@ def _task_items() -> list[dict[str, Any]]:
     return items
 
 
-def _typed_note_items() -> list[dict[str, Any]]:
+def _typed_note_items(note_id: str | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute(
-            """SELECT id, path, body, created_at
-               FROM notes
-               WHERE deleted_at IS NULL
-               ORDER BY created_at DESC"""
-        ).fetchall()
+        if note_id is None:
+            rows = conn.execute(
+                """SELECT id, path, body, created_at
+                   FROM notes
+                   WHERE deleted_at IS NULL
+                   ORDER BY created_at DESC"""
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT id, path, body, created_at
+                   FROM notes
+                   WHERE deleted_at IS NULL AND id = ?""",
+                (note_id,),
+            ).fetchall()
     items: list[dict[str, Any]] = []
     for row in rows:
         note = dict(row)
@@ -221,7 +252,7 @@ def _typed_note_items() -> list[dict[str, Any]]:
             meta, body = _split_frontmatter(path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError, ValueError):
             continue
-        if meta.get("needs_triage") is not True:
+        if note_id is None and meta.get("needs_triage") is not True:
             continue
         capture = meta.get("capture") if isinstance(meta.get("capture"), dict) else {}
         detected_type = str(capture.get("type") or "note")
@@ -244,15 +275,23 @@ def _typed_note_items() -> list[dict[str, Any]]:
     return items
 
 
-def _journal_log_items() -> list[dict[str, Any]]:
+def _journal_log_items(day: str | None = None, line_number: str | None = None) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     if not journal_dir().exists():
         return items
-    for path in sorted(journal_dir().glob("*.md")):
+    if day is None:
+        paths = sorted(journal_dir().glob("*.md"))
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and (line_number or "").isdigit():
+        paths = [journal_dir() / f"{day}.md"]
+    else:
+        return items
+    for path in paths:
         if not path.is_file() or path.name.startswith("."):
             continue
-        for line_no, raw in _triage_section_lines(path, "Log"):
+        for line_no, raw in _triage_section_lines(path, "Log", line_number=int(line_number or 0) or None):
             original = _clean_triage_text(_JOURNAL_LOG_PREFIX_RE.sub("", raw))
+            # The provenance tag is the journal's, not part of what was captured.
+            original = _JOURNAL_SOURCE_SUFFIX_RE.sub("", original)
             items.append(
                 {
                     "id": f"journal:{path.stem}:{line_no}",
@@ -353,7 +392,10 @@ def _content_items() -> list[dict[str, Any]]:
     return items
 
 
-def _triage_section_lines(path: Path, heading: str) -> list[tuple[int, str]]:
+def _triage_section_lines(
+    path: Path, heading: str, *, line_number: int | None = None
+) -> list[tuple[int, str]]:
+    """Tagged lines of a section, or the one line ``line_number`` when given."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -375,7 +417,8 @@ def _triage_section_lines(path: Path, heading: str) -> list[tuple[int, str]]:
         if match:
             current_heading = match.group(1).strip().lower()
             continue
-        if current_heading == heading.lower() and _TRIAGE_TAG_RE.search(line):
+        wanted = _TRIAGE_TAG_RE.search(line) if line_number is None else idx == line_number
+        if current_heading == heading.lower() and wanted:
             found.append((idx, line))
     return found
 

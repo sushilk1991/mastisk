@@ -179,3 +179,39 @@ def test_inline_triple_backticks_do_not_open_a_fence():
     text = "- [ ] a\n```inline``` is how you write code\n- [ ] b\n~~~\n- [ ] hidden\n~~~\n- [ ] c\n"
     titles = [t["text"] for t in parse_markdown_tasks(text)]
     assert titles == ["a", "b", "c"]
+
+
+def test_rewrite_task_line_tags_in_place_keeps_links_and_other_markers():
+    from mastisk.tasks.parser import parse_task_line, rewrite_task_line
+
+    line = "- [ ] talk to [[anjali]] about the plan 📅 2026-06-12 ⏫ #old 🆔 abc12345"
+
+    tagged = rewrite_task_line(line, tags=["new", "other"])
+
+    parsed = parse_task_line(tagged)
+    assert parsed["tags"] == ["new", "other"]
+    assert parsed["links"] == ["anjali"]
+    assert parsed["due"] == "2026-06-12"
+    assert parsed["priority"] == "high"
+    assert parsed["uid"] == "abc12345"
+    assert "talk to [[anjali]] about the plan" in tagged
+    assert parse_task_line(rewrite_task_line(line, tags=[]))["tags"] == []
+
+
+def test_rewrite_task_line_text_rebuilds_from_parsed_fields():
+    from mastisk.tasks.parser import parse_task_line, rewrite_task_line
+
+    line = "  - [x] old words 📅 2026-06-12 ⏰ 09:30 🔁 every week 🔼 #a [[note-x]] 🆔 abc12345"
+
+    renamed = rewrite_task_line(line, text="new words", due="2026-06-15")
+
+    parsed = parse_task_line(renamed)
+    assert renamed.startswith("  - [x] new words")
+    assert parsed["text"] == "new words"
+    assert parsed["checked"] is True
+    assert parsed["due"] == "2026-06-15"
+    assert parsed["recurrence"] == "every week"
+    assert parsed["priority"] == "medium"
+    assert parsed["tags"] == ["a"]
+    assert parsed["links"] == ["note-x"]
+    assert parsed["uid"] == "abc12345"

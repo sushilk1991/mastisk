@@ -115,10 +115,32 @@ def rewrite_task_line(
     recurrence: str | None | object = _UNSET,
     priority: str | None | object = _UNSET,
     uid: str | None | object = _UNSET,
+    text: str | object = _UNSET,
+    tags: list[str] | object = _UNSET,
 ) -> str:
     match = _TASK_RE.match(line)
     if not match:
         raise ValueError("not a markdown task line")
+    if text is not _UNSET:
+        # New wording: rebuild from the parsed fields. Wiki links move to the end
+        # because the text they sat in is being replaced.
+        parsed = parse_task_line(line)
+        assert parsed is not None
+        indent = line[: len(line) - len(line.lstrip())]
+        line = indent + format_task_line(
+            str(text),
+            checked=parsed["checked"],
+            due=parsed["due"],
+            scheduled=parsed["scheduled"],
+            recurrence=parsed["recurrence"],
+            priority=parsed["priority"],
+            tags=parsed["tags"] if tags is _UNSET else list(tags),  # type: ignore[arg-type]
+            links=parsed["links"],
+            uid=parsed["uid"],
+        )
+        match = _TASK_RE.match(line)
+        assert match is not None
+        tags = _UNSET
 
     mark = match.group("mark")
     if checked is not _UNSET:
@@ -135,6 +157,8 @@ def rewrite_task_line(
         body = _RECURRENCE_RE.sub("", body)
     if priority is not _UNSET:
         body = _PRIORITY_RE.sub("", body)
+    if tags is not _UNSET:
+        body = re.sub(r"[ \t]{2,}", " ", _TAG_RE.sub("", body))
     if uid is not _UNSET:
         body = _UID_RE.sub("", body)
 
@@ -149,6 +173,8 @@ def rewrite_task_line(
         icon = _PRIORITY_TO_ICON.get(str(priority))
         if icon:
             additions.append(icon)
+    if tags is not _UNSET:
+        additions.extend(f"#{clean}" for tag in tags if (clean := _sanitize_tag(tag)))  # type: ignore[attr-defined]
     if uid is not _UNSET and uid:
         additions.append(f"🆔 {uid}")
     if additions:
