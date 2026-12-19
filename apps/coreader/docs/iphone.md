@@ -18,7 +18,7 @@ target.
 | Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
 | Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
-| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
+| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (Inbox of captures Mastisk was unsure about, Today with overdue first, days, Anytime, Someday, Logbook; quick add with a natural date; swipe or tap to reschedule, edit and set a reminder), Ask. Capture (+, says what a capture will become and what it became; optional kind and due date; Change to...; offline items listed) and the Sync screen are sheets from each page's toolbar. |
 | Graph | Placeholder. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
