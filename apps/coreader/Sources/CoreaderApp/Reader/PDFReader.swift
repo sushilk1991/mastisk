@@ -37,8 +37,6 @@ final class PDFReaderController: NSObject {
         super.init()
         view.controller = self
         view.autoScales = true
-        // Fit-to-width would blow a paper up to fill a huge window; past this the margins grow instead.
-        view.maxScaleFactor = 1.6
         view.displaysPageBreaks = true
         view.pageShadowsEnabled = false
         view.wantsLayer = true
@@ -132,7 +130,7 @@ final class PDFReaderController: NSObject {
         applyLayout()
         view.displaysAsBook = false
         view.displayDirection = .vertical
-        view.autoScales = true
+        fitToWidth()
         // The filters below recolour everything the view draws, its background included.
         // White is what they turn into the theme's page colour, so the area around the
         // pages is drawn white, exactly like the PDF's own paper.
@@ -172,6 +170,23 @@ final class PDFReaderController: NSObject {
         guard abs(width - availableWidth) > 1 else { return }
         availableWidth = width
         applyLayout()
+        // The view takes its new size after this call.
+        DispatchQueue.main.async { [weak self] in self?.fitToWidth() }
+    }
+
+    /// Fit-to-width, but never past `maxFitScale`: on a huge window `autoScales` alone
+    /// (which ignores `maxScaleFactor`) would blow a paper up to fill it. Past the cap the margins grow.
+    private static let maxFitScale: CGFloat = 1.6
+
+    private func fitToWidth() {
+        let fit = view.scaleFactorForSizeToFit
+        guard fit > 0 else { return }
+        if fit > Self.maxFitScale {
+            view.autoScales = false
+            view.scaleFactor = Self.maxFitScale
+        } else {
+            view.autoScales = true
+        }
     }
 
     private func applyLayout() {
@@ -181,6 +196,7 @@ final class PDFReaderController: NSObject {
         let page = view.currentPage
         view.displayMode = mode
         view.autoScales = true
+        fitToWidth()
         if let page { view.go(to: page) }
     }
 
