@@ -29,7 +29,25 @@ public enum HubDate {
 public struct HubHealth: Sendable, Equatable, Decodable {
     public var ok: Bool
     public var publicURL: String?
-    enum CodingKeys: String, CodingKey { case ok, publicURL = "public_url" }
+    /// The daemon's own identity, stable across address changes. Absent from older daemons.
+    public var instanceID: String?
+    enum CodingKeys: String, CodingKey { case ok, publicURL = "public_url", instanceID = "instance_id" }
+}
+
+// MARK: Growth
+
+/// `GET /api/stats/growth`: routes/stats_route.py. One row per week, oldest first, with
+/// weeks that had nothing present as zeros.
+public struct HubGrowth: Sendable, Equatable, Codable {
+    public struct Week: Sendable, Equatable, Codable {
+        /// The Monday of the week, "2026-12-14" (UTC).
+        public var week: String
+        public var articles: Int
+        public var notes: Int
+        public var byKind: [String: Int]
+        enum CodingKeys: String, CodingKey { case week, articles, notes, byKind = "by_kind" }
+    }
+    public var weeks: [Week]
 }
 
 // MARK: Digest
@@ -120,6 +138,21 @@ public struct HubArticleSummary: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// One kind of wiki page and how many there are.
+public struct HubKindCount: Sendable, Equatable, Codable {
+    public var kind: String
+    public var count: Int
+    public init(kind: String, count: Int) { self.kind = kind; self.count = count }
+}
+
+/// `GET /api/vault/file`.
+public struct HubVaultFile: Sendable, Equatable, Decodable {
+    public var path: String
+    public var content: String
+    public var sha256: String
+    enum CodingKeys: String, CodingKey { case path, content, sha256 = "content_sha256" }
+}
+
 /// `GET /api/articles/{id}`: routes/articles.py via db/queries.py `get_article`.
 public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
     public struct Section: Sendable, Equatable, Codable {
@@ -199,6 +232,8 @@ public struct HubNote: Sendable, Equatable, Codable, Identifiable {
     }
     public var id: Int
     public var slug: String?
+    /// The note's file in the vault, which is what an edit writes to.
+    public var path: String?
     public var source: String?
     public var createdAt: String?
     public var classification: String?
@@ -213,13 +248,14 @@ public struct HubNote: Sendable, Equatable, Codable, Identifiable {
     public var createdDate: Date? { HubDate.parse(createdAt) }
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, source, createdAt = "created_at", classification, summary, tags
+        case id, slug, path, source, createdAt = "created_at", classification, summary, tags
         case escalationState = "escalation_state", body, deletedAt = "deleted_at", relatedArticles = "related_articles"
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
         slug = try c.decodeIfPresent(String.self, forKey: .slug)
+        path = try c.decodeIfPresent(String.self, forKey: .path)
         source = try c.decodeIfPresent(String.self, forKey: .source)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         classification = try c.decodeIfPresent(String.self, forKey: .classification)
@@ -343,14 +379,20 @@ public enum HubFieldChange<Value: Sendable & Equatable & Codable>: Sendable, Equ
 /// Body of `PATCH /api/tasks/{uid}`: routes/tasks.py `TaskPatch`. Checking a task is not
 /// here; that is `MastiskAPI.setChecked`.
 public struct HubTaskPatch: Sendable, Equatable, Codable {
+    /// New wording; nil leaves it alone (it cannot be cleared).
+    public var text: String?
+    /// All the tags the task should have after the change; nil leaves them alone, empty clears.
+    public var tags: [String]?
     public var due: HubFieldChange<String>?
     public var scheduled: HubFieldChange<String>?
     public var recurrence: HubFieldChange<String>?
     public var priority: HubFieldChange<String>?
     public var stalenessDays: HubFieldChange<Int>?
 
-    public init(due: HubFieldChange<String>? = nil, scheduled: HubFieldChange<String>? = nil, recurrence: HubFieldChange<String>? = nil,
-                priority: HubFieldChange<String>? = nil, stalenessDays: HubFieldChange<Int>? = nil) {
+    public init(text: String? = nil, tags: [String]? = nil, due: HubFieldChange<String>? = nil, scheduled: HubFieldChange<String>? = nil,
+                recurrence: HubFieldChange<String>? = nil, priority: HubFieldChange<String>? = nil, stalenessDays: HubFieldChange<Int>? = nil) {
+        self.text = text
+        self.tags = tags
         self.due = due
         self.scheduled = scheduled
         self.recurrence = recurrence
@@ -358,10 +400,12 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
         self.stalenessDays = stalenessDays
     }
 
-    enum CodingKeys: String, CodingKey { case due, scheduled, recurrence, priority, stalenessDays = "staleness_days" }
+    enum CodingKeys: String, CodingKey { case text, tags, due, scheduled, recurrence, priority, stalenessDays = "staleness_days" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags)
         func field<V: Sendable & Equatable & Codable>(_ key: CodingKeys) throws -> HubFieldChange<V>? {
             guard c.contains(key) else { return nil }
             return try c.decodeNil(forKey: key) ? .clear : .set(try c.decode(V.self, forKey: key))
@@ -375,6 +419,8 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(text, forKey: .text)
+        try c.encodeIfPresent(tags, forKey: .tags)
         func put<V: Sendable & Equatable & Codable>(_ change: HubFieldChange<V>?, _ key: CodingKeys) throws {
             switch change {
             case nil: break
@@ -394,14 +440,46 @@ public struct HubTaskPatch: Sendable, Equatable, Codable {
 
 // MARK: Capture
 
+/// What a capture is filed as, when the person chooses; nil lets Mastisk decide.
+public enum HubCaptureKind: String, Sendable, Codable, CaseIterable, Identifiable {
+    case task, note, journal
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .task: "To-do"
+        case .note: "Note"
+        case .journal: "Journal"
+        }
+    }
+}
+
 /// `POST /api/quick-capture` answer: routes/capture.py. The server files a capture as a
 /// note, task, journal line and more; `id` is a note id, task uid, date or slug.
 public struct HubCaptureResult: Sendable, Equatable, Decodable {
     public var id: String?
+    /// "task", "journal", "note", "inbox" (the router was not sure), or another file type
+    /// ("person", "quote", "project_update"...).
     public var type: String?
     public var destination: String?
     public var needsTriage: Bool?
-    enum CodingKeys: String, CodingKey { case id, type, destination, needsTriage = "needs_triage" }
+    /// The text as it was filed.
+    public var body: String?
+    /// A to-do's due date or datetime.
+    public var due: String?
+    /// Names this item for `POST /api/triage/{id}/reclassify`, which works right after filing.
+    public var triageID: String?
+    enum CodingKeys: String, CodingKey { case id, type, destination, needsTriage = "needs_triage", body, due, triageID = "triage_id" }
+
+    public init(id: String? = nil, type: String? = nil, destination: String? = nil, needsTriage: Bool? = nil,
+                body: String? = nil, due: String? = nil, triageID: String? = nil) {
+        self.id = id
+        self.type = type
+        self.destination = destination
+        self.needsTriage = needsTriage
+        self.body = body
+        self.due = due
+        self.triageID = triageID
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -413,7 +491,68 @@ public struct HubCaptureResult: Sendable, Equatable, Decodable {
         type = try c.decodeIfPresent(String.self, forKey: .type)
         destination = try c.decodeIfPresent(String.self, forKey: .destination)
         needsTriage = try c.decodeIfPresent(Bool.self, forKey: .needsTriage)
+        body = try c.decodeIfPresent(String.self, forKey: .body)
+        due = try c.decodeIfPresent(String.self, forKey: .due)
+        triageID = try c.decodeIfPresent(String.self, forKey: .triageID)
     }
+}
+
+/// `POST /api/quick-capture/preview` answer: what the server can say without asking a model.
+public struct HubCapturePreview: Sendable, Equatable, Decodable {
+    /// Set only when a command phrase ("remind me to", "log that") fixes the kind: "task",
+    /// "journal", "project_update", "quote", "inventory", "content" or "routine_done".
+    public var kind: String?
+    /// The date or datetime the text resolves to (a to-do's due date if it becomes one).
+    public var due: String?
+    public init(kind: String? = nil, due: String? = nil) {
+        self.kind = kind
+        self.due = due
+    }
+}
+
+/// A reminder from `GET /api/reminders`: reminders.py. A to-do's own is `entityType == "task"`.
+public struct HubReminder: Sendable, Equatable, Codable, Identifiable {
+    public var id: Int
+    public var entityType: String?
+    public var entityID: String?
+    /// ISO 8601 with offset, UTC.
+    public var fireAt: String
+    /// "task_due" (made from the due time) or "custom" (set by hand).
+    public var kind: String
+    public var status: String
+    public init(id: Int, entityType: String? = nil, entityID: String? = nil, fireAt: String, kind: String = "custom", status: String = "pending") {
+        self.id = id
+        self.entityType = entityType
+        self.entityID = entityID
+        self.fireAt = fireAt
+        self.kind = kind
+        self.status = status
+    }
+    enum CodingKeys: String, CodingKey { case id, entityType = "entity_type", entityID = "entity_id", fireAt = "fire_at", kind, status }
+}
+
+/// One capture the router was unsure about, from `GET /api/triage`: capture/triage.py.
+public struct HubTriageItem: Sendable, Equatable, Codable, Identifiable {
+    /// "task:<uid>", "note:<id>", "journal:<date>:<line>", "content:<slug>"...
+    public var id: String
+    /// What it is stored as: "task", "note", "journal", "project_update", "content".
+    public var kind: String
+    /// What the router guessed: "task", "inbox", "quote"...
+    public var detectedType: String
+    public var originalText: String
+    enum CodingKeys: String, CodingKey { case id, kind, detectedType = "detected_type", originalText = "original_text" }
+    public init(id: String, kind: String, detectedType: String, originalText: String) {
+        self.id = id
+        self.kind = kind
+        self.detectedType = detectedType
+        self.originalText = originalText
+    }
+}
+
+/// Where `POST /api/triage/{id}/reclassify` can file an item. `dismiss` keeps it as it is
+/// and stops asking.
+public enum HubTriageTarget: String, Sendable, Codable, CaseIterable {
+    case task, note, journal, dismiss
 }
 
 // MARK: Ask
@@ -446,22 +585,57 @@ public struct HubAnswer: Sendable, Equatable, Decodable {
     }
 }
 
+/// What an Ask thread is about: an article, a raw note, a Coreader book or a digest day.
+/// The server keeps it on the conversation (`scope` in `/api/ask/conversations`) and takes
+/// it back on each question as `article_id`, `note_id`, `book_slug` or `digest_date`.
+public struct HubAskScope: Sendable, Equatable, Hashable, Codable {
+    public enum Kind: String, Sendable, Codable { case article, note, book, digest }
+
+    public var kind: Kind
+    /// Article id, note id, the book's folder name, or `YYYY-MM-DD`.
+    public var id: String
+    /// What the chip shows: the title, or the start of the note.
+    public var label: String
+
+    public init(kind: Kind, id: String, label: String) {
+        self.kind = kind
+        self.id = id
+        self.label = label
+    }
+
+    public static func article(id: String, title: String) -> HubAskScope { .init(kind: .article, id: id, label: title) }
+    public static func note(id: Int, label: String) -> HubAskScope { .init(kind: .note, id: String(id), label: label) }
+    public static func digest(isoDate: String, label: String?) -> HubAskScope {
+        .init(kind: .digest, id: isoDate, label: label.map { "Digest \($0)" } ?? "Digest \(isoDate)")
+    }
+    /// A book of the Coreader library, named by its folder (the server's `slug`).
+    public static func book(_ entry: BookEntry) -> HubAskScope {
+        .init(kind: .book, id: entry.folder.lastPathComponent, label: entry.book.title)
+    }
+}
+
 /// `GET /api/ask/conversations`: routes/ask.py `list_ask_conversations`.
 public struct HubConversationSummary: Sendable, Equatable, Identifiable, Decodable {
     public var id: String
     public var title: String
-    /// "wiki" for what Ask asks; "research" conversations are another screen's.
+    /// "wiki" or "research" (live web); the Mac's Ask lists only the first.
     public var mode: String?
     public var updatedAt: Date?
     public var messageCount: Int
+    public var scope: HubAskScope?
+    /// The last message, for the list row.
+    public var preview: String
 
-    enum CodingKeys: String, CodingKey { case id, title, mode, updatedAt = "updated_at", messageCount = "message_count" }
-    public init(id: String, title: String, mode: String? = "wiki", updatedAt: Date? = nil, messageCount: Int = 2) {
+    enum CodingKeys: String, CodingKey { case id, title, mode, updatedAt = "updated_at", messageCount = "message_count", scope, preview }
+    public init(id: String, title: String, mode: String? = "wiki", updatedAt: Date? = nil, messageCount: Int = 2,
+                scope: HubAskScope? = nil, preview: String = "") {
         self.id = id
         self.title = title
         self.mode = mode
         self.updatedAt = updatedAt
         self.messageCount = messageCount
+        self.scope = scope
+        self.preview = preview
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -470,6 +644,9 @@ public struct HubConversationSummary: Sendable, Equatable, Identifiable, Decodab
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         updatedAt = HubDate.parse(try c.decodeIfPresent(String.self, forKey: .updatedAt))
         messageCount = try c.decodeIfPresent(Int.self, forKey: .messageCount) ?? 0
+        // A scope kind this build does not know is no scope, not a failed list.
+        scope = try? c.decodeIfPresent(HubAskScope.self, forKey: .scope)
+        preview = try c.decodeIfPresent(String.self, forKey: .preview) ?? ""
     }
 }
 
@@ -498,10 +675,22 @@ public struct HubConversation: Sendable, Equatable, Decodable {
 
     public var id: String
     public var messages: [Message]
+    public var mode: String?
+    public var scope: HubAskScope?
 
-    public init(id: String, messages: [Message]) {
+    enum CodingKeys: String, CodingKey { case id, messages, mode, scope }
+    public init(id: String, messages: [Message], mode: String? = nil, scope: HubAskScope? = nil) {
         self.id = id
         self.messages = messages
+        self.mode = mode
+        self.scope = scope
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        messages = try c.decode([Message].self, forKey: .messages)
+        mode = try c.decodeIfPresent(String.self, forKey: .mode)
+        scope = try? c.decodeIfPresent(HubAskScope.self, forKey: .scope)
     }
 }
 

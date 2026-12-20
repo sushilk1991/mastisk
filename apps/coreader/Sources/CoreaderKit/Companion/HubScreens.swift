@@ -172,7 +172,7 @@ public enum HubRows {
             // source of its own: not "no evidence", so it is not shown.
             if let sources = thread.sources, sources > 0 { detail.append(sources == 1 ? "1 source" : "\(sources) sources") }
             if !thread.links.isEmpty { detail.append("Related: " + thread.links[0]) }
-            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: clipped(thread.body ?? "", 110), detail: detail.joined(separator: " · "))
+            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: MarkdownBlocks.plainText(thread.body ?? "", limit: 110), detail: detail.joined(separator: " · "))
         }
     }
 
@@ -183,7 +183,7 @@ public enum HubRows {
         if let considered = digest.meta?.considered, let selected = digest.meta?.selected, considered > 0, selected > 0 {
             return "\(selected) of \(considered) updated pages picked for this digest."
         }
-        let text = digest.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = MarkdownBlocks.plainText(digest.summary ?? "")
         return text.isEmpty || digest.counters.contains(where: { $0.value > 0 }) ? nil : text
     }
 
@@ -194,13 +194,12 @@ public enum HubRows {
     }
 
     /// The figures about the day. Mastisk's "Open questions" is a total over the whole
-    /// wiki, not part of this digest, so it is not among them; "New concepts" is a
-    /// seven-day count, and says so.
+    /// wiki, not part of this digest, so it is not among them. "New concepts" (a
+    /// seven-day count) keeps Mastisk's own label: any qualifier wraps in a third of a phone.
     public static func digestFigures(_ digest: HubDigest) -> [HubDigest.Counter] {
         digest.counters.compactMap { counter in
             switch counter.label {
             case "Open questions": nil
-            case "New concepts": HubDigest.Counter(label: "New concepts, 7 days", value: counter.value)
             default: counter
             }
         }
@@ -212,7 +211,7 @@ public enum HubRows {
         let terms = fold(query).split(whereSeparator: \.isWhitespace)
         guard !terms.isEmpty else { return articles }
         return articles.filter { article in
-            let haystack = fold([article.title, article.summary ?? "", article.kind].joined(separator: " "))
+            let haystack = fold([article.title, MarkdownBlocks.plainText(article.summary ?? ""), article.kind].joined(separator: " "))
             return terms.allSatisfy { haystack.contains($0) }
         }
     }
@@ -232,7 +231,8 @@ public enum HubRows {
             text = humanized(slug: note.slug ?? "")
         }
         let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
-        return line.isEmpty ? "Untitled note" : clipped(line, 140)
+        let plain = MarkdownBlocks.plainText(line)
+        return plain.isEmpty ? "Untitled note" : clipped(plain, 140)
     }
 
     /// Drops the "HHMMSS-" time prefix Mastisk puts on inbox files, turns dashes and
@@ -269,7 +269,7 @@ public enum HubRows {
         return parts.joined(separator: " · ")
     }
 
-    fileprivate static func clipped(_ text: String, _ limit: Int) -> String {
+    public static func clipped(_ text: String, _ limit: Int) -> String {
         let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard flat.count > limit else { return flat }
         var cut = String(flat.prefix(limit))
@@ -280,61 +280,6 @@ public enum HubRows {
 
     fileprivate static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-    }
-}
-
-/// Open tasks first (overdue, then by due date, then priority), done ones after.
-public struct TaskSections: Sendable, Equatable {
-    /// Changes made on this phone that Mastisk has not confirmed, in their own group so a
-    /// task that is only here is never mistaken for one missing from Mastisk.
-    public var queued: [HubTaskRow]
-    public var open: [HubTaskRow]
-    public var done: [HubTaskRow]
-    /// What Mastisk itself sent: false while only queued tasks exist.
-    public var hasDownloaded: Bool
-
-    /// `today` is the person's own calendar day, `YYYY-MM-DD`: due dates are plain days,
-    /// not moments, so they compare as text.
-    public init(_ rows: [HubTaskRow], today: String) {
-        func rank(_ priority: String?) -> Int {
-            switch priority?.lowercased() { case "high": 0; case "medium": 1; case "low": 2; default: 3 }
-        }
-        func before(_ l: HubTaskRow, _ r: HubTaskRow) -> Bool {
-            let ld = l.task.due ?? "9999-99-99", rd = r.task.due ?? "9999-99-99"
-            if ld != rd { return ld < rd }
-            let lp = rank(l.task.priority), rp = rank(r.task.priority)
-            if lp != rp { return lp < rp }
-            return l.task.text.localizedStandardCompare(r.task.text) == .orderedAscending
-        }
-        queued = rows.filter(\.isPending).sorted(by: before)
-        let settled = rows.filter { !$0.isPending }
-        open = settled.filter { !$0.task.checked }.sorted(by: before)
-        done = settled.filter { $0.task.checked }.sorted(by: before)
-        hasDownloaded = !settled.isEmpty
-    }
-
-    /// A task made offline has no uid on the server yet; it cannot be checked until sent.
-    public static func canToggle(_ row: HubTaskRow) -> Bool { !row.task.uid.hasPrefix("pending-") }
-
-    public static func isOverdue(_ task: HubTask, today: String) -> Bool {
-        guard !task.checked, let due = task.due else { return false }
-        return due < today
-    }
-
-    public static func detail(of row: HubTaskRow, today: String) -> String {
-        var parts: [String] = []
-        if let due = row.task.due {
-            parts.append(due == today ? "Due today" : isOverdue(row.task, today: today) ? "Overdue \(due)" : "Due \(due)")
-        }
-        if let priority = row.task.priority, !priority.isEmpty { parts.append(priority) }
-        if let project = row.task.project, !project.isEmpty { parts.append(project) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// `YYYY-MM-DD` of `date` in the person's calendar.
-    public static func day(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
 
@@ -373,6 +318,9 @@ public enum SyncRows {
         case .patchTask: "Edit a task"
         case .deleteNote: "Delete a note"
         case .pinArticle(_, let pinned): pinned ? "Pin an article" : "Unpin an article"
+        case .captureAs(let text, _, let kind, _): "Capture as \(kind?.title.lowercased() ?? "a to-do"): \(clip(text))"
+        case .reclassify(_, let target): target == .dismiss ? "Keep an Inbox item as it is" : "File an Inbox item as \(HubCaptureKind(rawValue: target.rawValue)?.title.lowercased() ?? "kept")"
+        case .setTaskReminder(_, _, let fireAt): fireAt == nil ? "Remove a reminder" : "Set a reminder"
         }
     }
 
@@ -382,15 +330,6 @@ public enum SyncRows {
 }
 
 // MARK: Capture and ask
-
-public enum CaptureMode: String, Sendable, CaseIterable, Identifiable {
-    /// Stored as a note for Mastisk to classify.
-    case note
-    /// Mastisk decides what it is: a task, a journal line, a note.
-    case quick
-    public var id: String { rawValue }
-    public var title: String { self == .note ? "Note" : "Quick capture" }
-}
 
 public enum CaptureText {
     /// nil when there is nothing to send.

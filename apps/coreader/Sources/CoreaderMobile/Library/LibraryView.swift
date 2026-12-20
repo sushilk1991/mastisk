@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct LibraryView: View {
@@ -7,24 +8,25 @@ struct LibraryView: View {
     @State private var filter = ShelfFilter()
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var shelfWidth: CGFloat = 0
+    @State private var showAppleBooks = false
+    @State private var picking = false
+    @State private var sharePayload: BookSharing.Payload?
+    @State private var shareProblem: String?
 
     var body: some View {
-        @Bindable var app = app
-        NavigationStack(path: $app.libraryPath) {
-            Group {
-                if app.needsConnection {
-                    ConnectPrompt()
-                } else {
-                    shelf
-                }
+        Group {
+            if app.needsConnection {
+                ConnectPrompt()
+            } else {
+                shelf
             }
-            .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(for: String.self) { BookDetailView(bookID: $0) }
         }
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.large)
     }
 
-    private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact) }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact, largeText: typeSize.isAccessibilitySize) }
 
     private var books: [BookEntry] { filter.apply(to: app.books) }
 
@@ -45,9 +47,10 @@ struct LibraryView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.cardWidth), spacing: grid.spacing, alignment: .top), count: grid.columns),
                           spacing: 20) {
                     ForEach(books) { entry in
-                        NavigationLink(value: entry.id) { BookCard(entry: entry, width: grid.cardWidth) }
+                        NavigationLink(value: AppRoute.book(entry.id)) { BookCard(entry: entry, width: grid.cardWidth) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("book-\(entry.id)")
+                            .contextMenu { BookShareButtons(entry: entry) { share($0, entry) } }
                     }
                 }
                 .padding(ShelfGrid.margin)
@@ -57,7 +60,18 @@ struct LibraryView: View {
         .background(palette.page)
         .searchable(text: $filter.query, prompt: "Title, author or tag")
         .refreshable { await app.sync(); await app.reloadBooks() }
+        .sheet(isPresented: $showAppleBooks) { AppleBooksImportView() }
+        .sheet(item: $sharePayload) { ShareSheet(items: $0.items).presentationDetents([.medium, .large]) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: BookFileTypes.picker, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { app.importBooks(from: urls) }
+        }
+        .alert("Could not share", isPresented: Binding(get: { shareProblem != nil }, set: { if !$0 { shareProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(shareProblem ?? "")
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) { addMenu }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort by", selection: $filter.sort) {
@@ -71,6 +85,35 @@ struct LibraryView: View {
         }
     }
 
+    /// Every way a book gets here, in one place.
+    private var addMenu: some View {
+        Menu {
+            Button { picking = true } label: { Label("Import from Files…", systemImage: "folder") }
+                .accessibilityIdentifier("import-files")
+            if case .available(let mac) = app.appleBooks {
+                Button { showAppleBooks = true } label: { Label("From Apple Books on \(mac)", systemImage: "books.vertical") }
+                    .accessibilityIdentifier("apple-books-button")
+            }
+            Divider()
+            Button { Task { await app.sync(); await app.reloadBooks() } } label: {
+                Label(app.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(app.isSyncing)
+            .accessibilityIdentifier("library-sync")
+        } label: {
+            Label("Add books", systemImage: "plus")
+        }
+        .accessibilityIdentifier("library-add")
+    }
+
+    private func share(_ kind: BookSharing.Kind, _ entry: BookEntry) {
+        Task {
+            let prepared = await BookSharing.prepare(kind, entry: entry, app: app)
+            sharePayload = prepared.payload
+            shareProblem = prepared.problem
+        }
+    }
+
     @ViewBuilder
     private var emptyState: some View {
         VStack(spacing: 8) {
@@ -81,8 +124,10 @@ struct LibraryView: View {
                 Button("Clear filters") { filter = ShelfFilter(sort: filter.sort) }
             } else {
                 Text("No books yet").font(Typo.display(20)).foregroundStyle(palette.ink)
-                Text("Add books on your Mac. They appear here after the next sync.")
+                Text("Tap + to import EPUB, PDF, MOBI or AZW3 files from Files. Books added on your Mac appear here after the next sync.")
                     .font(Typo.ui(15)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+                Button { picking = true } label: { Label("Import from Files", systemImage: "folder") }
+                    .buttonStyle(.borderedProminent).tint(palette.accentFill).controlSize(.large).padding(.top, 8)
             }
         }
         .padding(40)
@@ -91,17 +136,19 @@ struct LibraryView: View {
 }
 
 /// Three covers across a phone (two on the smallest), about 110 to 130 pt wide, so a title
-/// gets two readable lines and the progress line fits. An iPad gets as many as fit.
+/// gets two readable lines and the progress line fits. An iPad gets as many as fit at the
+/// same size (four beside the sidebar in portrait). At the accessibility text sizes a cover
+/// needs about 300 pt before its title stops breaking inside words: one per row on a phone.
 struct ShelfGrid {
     static let margin: CGFloat = 16
     let spacing: CGFloat = 14
     let columns: Int
     let cardWidth: CGFloat
 
-    init(width: CGFloat, isPhone: Bool) {
+    init(width: CGFloat, isPhone: Bool, largeText: Bool = false) {
         let usable = max(width - 2 * Self.margin, 0)
-        let fit = Int((usable + spacing) / ((isPhone ? 110 : 150) + spacing))
-        columns = isPhone ? min(max(fit, 2), 3) : max(fit, 3)
+        let fit = Int((usable + spacing) / ((largeText ? 300 : 110) + spacing))
+        columns = largeText ? max(fit, 1) : isPhone ? min(max(fit, 2), 3) : max(fit, 3)
         cardWidth = max(((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns)).rounded(.down), 60)
     }
 }

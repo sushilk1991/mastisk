@@ -362,6 +362,98 @@ func serverAnnotations(_ server: FakeLibraryServer, _ path: String) -> [Annotati
     }
 }
 
+/// A connection whose file downloads wait until the test lets them through, and that
+/// ignores cancellation, as the worst real transport would.
+final class HoldLink: HubTransport, @unchecked Sendable {
+    let inner: FakeLink
+    private let lock = NSLock()
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var open = false
+    private var arrivedCount = 0
+
+    init(_ server: FakeLibraryServer) { inner = FakeLink(server) }
+
+    var arrived: Int { lock.withLock { arrivedCount } }
+
+    func release() {
+        let waiting = lock.withLock { open = true; defer { held = [] }; return held }
+        waiting.forEach { $0.resume() }
+    }
+
+    func send(_ request: HubRequest) async throws -> HubResponse {
+        if request.method == .get, request.path.hasPrefix("/api/library/files/") {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let pass = lock.withLock { () -> Bool in
+                    arrivedCount += 1
+                    if !open { held.append(continuation) }
+                    return open
+                }
+                if pass { continuation.resume() }
+            }
+        }
+        return try await inner.send(request)
+    }
+}
+
+@Suite struct RetiredSyncTests {
+    let server = FakeLibraryServer()
+
+    /// The old server's library, on the server.
+    func seededServer() async throws {
+        let a = SyncClient(server)
+        let entry = try a.library.add("Dune")
+        _ = try a.library.store.setCover(Data("png".utf8), fileExtension: "png", generated: false, forBookID: entry.id)
+        #expect(await a.sync.sync().problems.isEmpty)
+    }
+
+    func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
+    }
+
+    @Test func aRunStillGoingWhenTheMirrorIsWipedDoesNotRefillItOrRewriteTheState() async throws {
+        try await seededServer()
+        let library = TestLibrary()
+        let stateFile = library.temp.url.appendingPathComponent("state/remote-sync.json")
+        let link = HoldLink(server)
+        let sync = RemoteLibrarySync(transport: link, writer: LibraryWriter(library: library.store), stateFile: stateFile,
+                                     backupRoot: library.temp.url.appendingPathComponent("backups", isDirectory: true))
+        let run = Task { await sync.sync() }
+        try await waitFor { link.arrived > 0 }  // the first download is in flight
+        Task { try await Task.sleep(for: .milliseconds(100)); link.release() }
+
+        // What AppModel does when the server changes: retire, then wipe.
+        await sync.retire()
+        let fm = FileManager.default
+        try fm.removeItem(at: library.store.root)
+        try fm.createDirectory(at: library.store.root.appendingPathComponent("Books"), withIntermediateDirectories: true)
+        try? fm.removeItem(at: stateFile)
+
+        link.release()
+        _ = await run.value
+        #expect(((try? library.store.allBooks()) ?? []).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: library.store.root.appendingPathComponent("Books").path).isEmpty)
+        #expect(!fm.fileExists(atPath: stateFile.path))
+
+        // And it stays dead: nothing more to send, nothing to download.
+        #expect(await sync.sync().skipped)
+        await #expect(throws: (any Error).self) { try await sync.ensureLocal(path: "Books/dune/dune.epub") }
+        #expect(try fm.contentsOfDirectory(atPath: library.store.root.appendingPathComponent("Books").path).isEmpty)
+    }
+
+    @Test func aRetiredInstanceNeverUploadsWhatIsInTheNewMirror() async throws {
+        let library = TestLibrary()
+        let sync = RemoteLibrarySync(transport: FakeLink(server), writer: LibraryWriter(library: library.store),
+                                     stateFile: library.temp.url.appendingPathComponent("state/remote-sync.json"),
+                                     backupRoot: library.temp.url.appendingPathComponent("backups", isDirectory: true))
+        await sync.retire()
+        _ = try library.add("Emma")
+        let report = await sync.sync()
+        #expect(report.skipped)
+        #expect(server.paths.isEmpty)
+    }
+}
+
 final class SyncCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0

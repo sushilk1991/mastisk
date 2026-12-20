@@ -12,6 +12,14 @@ public struct HubOperation: Sendable, Equatable, Codable, Identifiable {
         case patchTask(uid: String, patch: HubTaskPatch)
         case deleteNote(id: Int)
         case pinArticle(id: String, pinned: Bool)
+        /// A capture the person filed as a chosen kind and/or with a picked due date; one made
+        /// with neither is `quickCapture`.
+        case captureAs(text: String, ts: String, kind: HubCaptureKind?, due: String?)
+        /// File a triage item as `target`. A raw note filed elsewhere is deleted afterwards, so it
+        /// does not stay behind as a duplicate.
+        case reclassify(itemID: String, target: HubTriageTarget)
+        /// Set (or, with nil, remove) a to-do's reminder. `title` is the to-do's text.
+        case setTaskReminder(uid: String, title: String, fireAt: String?)
     }
 
     /// A UUID; it is also the `Idempotency-Key` of every request this operation makes.
@@ -80,6 +88,8 @@ public actor HubOutbox {
     private var flushing = false
     /// The operation whose request is in the air; it must not be rewritten under it.
     private var inFlight: String?
+    /// What Mastisk answered to captures sent in this run, by operation id, until read.
+    private var captureResults: [String: HubCaptureResult] = [:]
 
     /// Set when the file existed but could not be decoded: where it was moved to. It is
     /// kept for a person to look at; the outbox itself starts empty.
@@ -112,6 +122,10 @@ public actor HubOutbox {
             unreadableBackup = aside
         }
     }
+
+    /// The answer to a capture that has gone out, once; nil when it is still queued, was sent in
+    /// an earlier run of the app, or was already read.
+    public func takeCaptureResult(id: String) -> HubCaptureResult? { captureResults.removeValue(forKey: id) }
 
     public var pending: [HubOperation] { stored.pending }
     public var failed: [HubFailedOperation] { stored.failed }
@@ -168,6 +182,7 @@ public actor HubOutbox {
             inFlight = operation.id
             let outcome = await Self.send(operation, with: api)
             inFlight = nil
+            if case .sent(let result?) = outcome { captureResults[operation.id] = result }
             // The person may have discarded it while the request was out.
             guard let index = stored.pending.firstIndex(where: { $0.id == operation.id }) else { continue }
             switch outcome {
@@ -203,7 +218,7 @@ public actor HubOutbox {
     // MARK: Sending
 
     private enum Outcome {
-        case sent
+        case sent(HubCaptureResult? = nil)
         case rejected(status: Int, message: String)
         case stop(HubFlushResult.Stop, message: String)
     }
@@ -213,21 +228,35 @@ public actor HubOutbox {
         do {
             switch operation.kind {
             case .createNote(let text): try await api.createNote(text: text, source: .pwa, idempotencyKey: key)
-            case .quickCapture(let text, let ts): try await api.quickCapture(text: text, ts: ts, idempotencyKey: key)
+            case .quickCapture(let text, let ts):
+                return .sent(try await api.quickCapture(text: text, ts: ts, idempotencyKey: key))
+            case .captureAs(let text, let ts, let kind, let due):
+                return .sent(try await api.quickCapture(text: text, ts: ts, kind: kind, due: due, idempotencyKey: key))
+            case .reclassify(let itemID, let target):
+                try await api.reclassify(itemID: itemID, to: target, idempotencyKey: key)
+                // The raw note is now filed elsewhere; the copy left in Notes would be a duplicate.
+                if itemID.hasPrefix("note:"), let id = Int(itemID.dropFirst(5)), target != .note, target != .dismiss {
+                    do { try await api.deleteNote(id: id, idempotencyKey: key + ":note") }
+                    catch HubError.http(404, _) {}
+                }
+            case .setTaskReminder(let uid, let title, let fireAt):
+                try await api.setTaskReminder(uid: uid, title: title, fireAt: fireAt, idempotencyKey: key)
             case .createTask(let draft): try await api.createTask(draft, idempotencyKey: key)
             case .setTaskChecked(let uid, let checked): try await api.setChecked(uid: uid, checked, idempotencyKey: key)
             case .patchTask(let uid, let patch): try await api.patchTask(uid: uid, patch, idempotencyKey: key)
             case .deleteNote(let id): try await api.deleteNote(id: id, idempotencyKey: key)
             case .pinArticle(let id, let pinned): try await api.setPinned(articleID: id, pinned, idempotencyKey: key)
             }
-            return .sent
+            return .sent()
         } catch let error as HubError {
             switch error {
             case .unreachable(let why): return .stop(.unreachable(why), message: error.description)
             case .badResponse(let why): return .stop(.badResponse(why), message: error.description)
             case .http(let status, let message):
                 // Deleting what is already gone is the outcome that was asked for.
-                if status == 404, case .deleteNote = operation.kind { return .sent }
+                if status == 404, case .deleteNote = operation.kind { return .sent() }
+                // Reclassifying what is already filed (the person did it from another screen).
+                if status == 404, case .reclassify = operation.kind { return .sent() }
                 // 4xx means this request is wrong, so resending cannot help. 408 and 429 are
                 // the exceptions: they say "not now", and 3xx (redirects are never followed)
                 // means the address is wrong for everything, not for this one write.

@@ -74,6 +74,7 @@ extension CoreaderCommand {
               open      Open a book in the Coreader app
               note      Add, edit or remove a highlight or note
               book      Change a book's status, rating or tags
+              apple-books  List Apple Books' books and copy chosen ones in (Mac only)
               path      Print the library folder
 
             A <book> is an id, a folder slug, or part of a title.
@@ -86,6 +87,29 @@ extension CoreaderCommand {
             """
 
         static let commands: [String: String] = [
+            "apple-books": """
+                Usage: coreader apple-books list [--library PATH] [--json]
+                       coreader apple-books import <id>... [--library PATH] [--json]
+
+                Reads Apple Books on this Mac and copies books from it into the Coreader
+                library. Books come from its catalog database and from the iCloud Books folder
+                (~/Library/Mobile Documents/iCloud~com~apple~iBooks/Documents), merged by file
+                path. Both are only read, never changed. Hidden books, samples, audiobooks and
+                copy-protected books are not offered or not imported.
+
+                `list` prints every EPUB and PDF: ID, FORMAT, SIZE (bytes), "imported" when an
+                earlier import of it is in the library or "in-icloud" when the file is in
+                iCloud and not on this Mac yet, TITLE, AUTHOR. --json prints an array of
+                {id, title, author, format, size, imported, downloaded, bookId}.
+
+                `import` copies each book (an EPUB folder is packed into an .epub file) and
+                prints one line per id: "imported", "exists" or "failed", the slug, the title
+                and any error. A book in iCloud is downloaded first, which can take minutes. --json prints an array of {id, title, status, bookId, slug,
+                error}. The exit code is 1 when any book failed; the result is still printed.
+
+                  --library PATH   import into this library folder instead of the configured one
+
+                """,
             "path": """
                 Usage: coreader path [--json]
 

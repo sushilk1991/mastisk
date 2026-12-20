@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// Everything about one book: shelf, rating, summary, and what you took from it.
@@ -28,7 +29,7 @@ struct BookDetail: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text(book.kind == .book ? book.format.rawValue.uppercased() : (book.kind == .paper ? "Paper" : "Article")).labelStyle(palette)
+                        Text(book.kind == .book ? book.format.rawValue.uppercased() : (book.kind == .paper ? "Paper" : "Article")).sectionLabel(palette)
                         Spacer()
                         Button { dismiss() } label: {
                             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.tertiary)

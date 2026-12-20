@@ -97,8 +97,10 @@ enum CloudDownload {
         isReadable: @Sendable (URL) -> Bool = CloudDownload.isReadable,
         fetch: @Sendable (URL) async -> Void = CloudDownload.brctlDownload
     ) async throws {
-        guard FileManager.default.fileExists(atPath: url.path) else { throw AppleBooksError.missingFile(name) }
-        if isReadable(url) { return }
+        // iCloud may show an evicted book as `.Name.epub.icloud` and nothing under its own name.
+        let evicted = !FileManager.default.fileExists(atPath: url.path) && FileManager.default.fileExists(atPath: AppleBooksFolder.placeholder(for: url).path)
+        guard evicted || FileManager.default.fileExists(atPath: url.path) else { throw AppleBooksError.missingFile(name) }
+        if !evicted, isReadable(url) { return }
         await fetch(url)
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
@@ -128,11 +130,16 @@ enum CloudDownload {
     }
 
     @Sendable static func brctlDownload(_ url: URL) async {
-        let command = CoverCommand(executable: URL(fileURLWithPath: "/usr/bin/brctl"), arguments: ["download", url.path],
-                                   environment: ProcessInfo.processInfo.environment,
-                                   workingDirectory: FileManager.default.temporaryDirectory, timeout: 30)
-        // Failure shows up as the timeout below, with a message the person can act on.
-        _ = try? await CoverProcessRunner().run(command)
+        // Ask under the real name; a placeholder is asked for by its own name too.
+        let placeholder = AppleBooksFolder.placeholder(for: url)
+        let paths = FileManager.default.fileExists(atPath: url.path) ? [url.path] : [url.path, placeholder.path]
+        for path in paths {
+            let command = CoverCommand(executable: URL(fileURLWithPath: "/usr/bin/brctl"), arguments: ["download", path],
+                                       environment: ProcessInfo.processInfo.environment,
+                                       workingDirectory: FileManager.default.temporaryDirectory, timeout: 30)
+            // Failure shows up as the timeout below, with a message the person can act on.
+            _ = try? await CoverProcessRunner().run(command)
+        }
     }
 }
 

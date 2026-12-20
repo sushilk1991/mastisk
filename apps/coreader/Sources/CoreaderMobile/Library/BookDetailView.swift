@@ -1,11 +1,15 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct BookDetailView: View {
     let bookID: String
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.palette) private var palette
     @State private var errorText: String?
+    @State private var sharePayload: BookSharing.Payload?
+    @State private var isPreparingShare = false
 
     var body: some View {
         if let entry = app.entry(id: bookID) {
@@ -21,7 +25,12 @@ struct BookDetailView: View {
         let titleParts = BookTitle(book.title)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 16) {
+                // Beside the cover the title has about 200 pt; at the accessibility sizes that
+                // breaks words, so the title goes under the cover.
+                let header = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                header {
                     CoverView(entry: entry, width: 120)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(titleParts.title).font(Typo.display(24, weight: .semibold)).foregroundStyle(palette.ink)
@@ -31,11 +40,9 @@ struct BookDetailView: View {
                         if !book.authorLine.isEmpty {
                             Text(book.authorLine).font(Typo.ui(15)).foregroundStyle(palette.secondary)
                         }
-                        Text(ProgressText.line(for: book)).font(Typo.ui(13)).foregroundStyle(palette.tertiary)
+                        Text(([ProgressText.line(for: book)] + (book.year.map { [String($0)] } ?? [])).joined(separator: " · "))
+                            .font(Typo.ui(13)).foregroundStyle(palette.tertiary)
                             .accessibilityIdentifier("detail-progress")
-                        if let year = book.year {
-                            Text(String(year)).font(Typo.ui(13)).foregroundStyle(palette.tertiary)
-                        }
                     }
                 }
 
@@ -50,6 +57,13 @@ struct BookDetailView: View {
                 .tint(palette.accentFill)
                 .controlSize(.large)
                 .accessibilityIdentifier("read-button")
+
+                Button { app.ask(scope: .book(entry)) } label: {
+                    Label("Ask about this book", systemImage: "sparkles").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("ask-about-book")
 
                 fileRow(entry)
 
@@ -77,6 +91,8 @@ struct BookDetailView: View {
                     }
                 }
 
+                related(entry)
+
                 if let errorText {
                     Text(errorText).font(Typo.ui(13)).foregroundStyle(palette.danger)
                 }
@@ -85,6 +101,64 @@ struct BookDetailView: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if isPreparingShare {
+                    ProgressView()
+                } else {
+                    Menu {
+                        BookShareButtons(entry: entry) { kind in share(kind, entry) }
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("book-share")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { ShareSheet(items: $0.items).presentationDetents([.medium, .large]) }
+        // The notes graph is built once and shared with the Graph screen; this only asks for
+        // it when nothing has built it yet.
+        .task { if let writer = app.writer { await app.graphStore.loadBooks(writer, tick: app.libraryTick, refresh: false) } }
+    }
+
+    /// Books that share ideas with this one: a tag or phrase both touch, or highlights that
+    /// echo each other (`GraphData.relatedBooks`).
+    @ViewBuilder
+    private func related(_ entry: BookEntry) -> some View {
+        if let graph = app.graphStore.books.data {
+            let books = graph.relatedBooks(to: entry.id).filter { app.entry(id: graph.nodes[$0.book].id) != nil }
+            if !books.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Related").sectionLabel(palette)
+                    ForEach(books, id: \.book) { match in
+                        let id = graph.nodes[match.book].id
+                        NavigationLink(value: AppRoute.book(id)) {
+                            HStack {
+                                Text(graph.nodes[match.book].title).font(Typo.ui(15)).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+                .accessibilityIdentifier("related-books")
+            }
+        }
+    }
+
+    private func share(_ kind: BookSharing.Kind, _ entry: BookEntry) {
+        isPreparingShare = true
+        errorText = nil
+        Task {
+            let prepared = await BookSharing.prepare(kind, entry: entry, app: app)
+            isPreparingShare = false
+            sharePayload = prepared.payload
+            errorText = prepared.problem
+        }
     }
 
     private func statusBinding(_ entry: BookEntry) -> Binding<ReadingStatus> {

@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -17,13 +18,64 @@ enum WebReaderEvent {
     case opened(title: String, toc: [TOCEntry])
     case openFailed(String)
     case relocated(cfi: String, fraction: Double, chapter: String, page: String)
-    /// `anchorY` is where the selection sits down the view, 0 (top) to 1 (bottom).
-    case selection(text: String, cfi: String, chapter: String, fraction: Double, anchorY: Double)
+    case selection(WebSelection)
+    /// The Apple Pencil was drawn over text: the selection is to be highlighted at once.
+    case penSelection(WebSelection)
     case selectionCleared
-    case annotationTapped(id: String)
+    case annotationTapped(id: String, rect: CGRect)
     /// A tap on the page that was not a link or a selection; `x` is 0...1 across the view.
     case tap(x: Double)
     case externalLink(URL)
+}
+
+/// A passage selected in the page. `rect` is in the web view's own coordinates.
+struct WebSelection: Equatable {
+    var text: String
+    var cfi: String
+    var chapter: String
+    var fraction: Double
+    var rect: CGRect
+
+    var draft: SelectionDraft {
+        SelectionDraft(text: text, locator: Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter)
+    }
+
+    init?(_ m: [String: Any]) {
+        guard let text = m["text"] as? String, let cfi = m["cfi"] as? String, !text.isEmpty, !cfi.isEmpty else { return nil }
+        self.text = text
+        self.cfi = cfi
+        chapter = m["chapter"] as? String ?? ""
+        let fraction = (m["fraction"] as? NSNumber)?.doubleValue ?? 0
+        self.fraction = fraction.isFinite ? fraction : 0
+        rect = Self.rect(m["rect"])
+    }
+
+    static func rect(_ any: Any?) -> CGRect {
+        guard let r = any as? [String: Any] else { return .zero }
+        func v(_ k: String) -> CGFloat {
+            let d = (r[k] as? NSNumber)?.doubleValue ?? 0
+            return d.isFinite ? CGFloat(d) : 0
+        }
+        return CGRect(x: v("x"), y: v("y"), width: v("width"), height: v("height"))
+    }
+}
+
+/// The web view with the system's selection menu (Copy, Look Up, Translate) taken out:
+/// the reader shows one bar of its own at the selection, and the two used to fight over
+/// the same spot.
+final class ReaderWebView: WKWebView {
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        ReaderMenu.stripSystemItems(builder)
+    }
+}
+
+enum ReaderMenu {
+    static func stripSystemItems(_ builder: any UIMenuBuilder) {
+        for id: UIMenu.Identifier in [.standardEdit, .lookup, .share, .learn, .replace, .speech, .text, .format, .spelling, .substitutions, .find, .undoRedo, .font, .textStyle, .textSize, .textColor, .textStylePasteboard, .writingDirection] {
+            builder.remove(menu: id)
+        }
+    }
 }
 
 /// Owns the `WKWebView` that renders EPUB, MOBI, AZW3 and saved articles. One per open book.
@@ -49,7 +101,7 @@ final class WebReaderController: NSObject {
         config.suppressesIncrementalRendering = true
         let proxy = MessageProxy()
         config.userContentController.add(proxy, name: "coreader")
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = ReaderWebView(frame: .zero, configuration: config)
         super.init()
         proxy.target = self
         webView.accessibilityIdentifier = "reader-surface"
@@ -104,6 +156,14 @@ final class WebReaderController: NSObject {
     func removeAnnotation(id: String) { call("removeAnnotation", id) }
     func clearSelection() { call("clearSelection") }
 
+    /// What is selected on the page right now (nil when nothing is), read from the page
+    /// rather than from the last report: a colour tapped just after a handle drag must
+    /// highlight what is on screen.
+    func currentSelection() async -> WebSelection? {
+        let value = try? await webView.evaluateJavaScript("window.reader.currentSelection()")
+        return (value as? [String: Any]).flatMap(WebSelection.init)
+    }
+
     private func call(_ method: String, _ arguments: Any...) {
         guard let data = try? JSONSerialization.data(withJSONObject: arguments, options: [.fragmentsAllowed]),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -142,16 +202,13 @@ final class WebReaderController: NSObject {
             guard let raw = (m["fraction"] as? NSNumber)?.doubleValue, raw.isFinite else { break }
             onEvent(.relocated(cfi: s("cfi"), fraction: min(max(raw, 0), 1), chapter: s("chapter"), page: s("page")))
         case "selection":
-            var anchorY = 0.0
-            if let rect = m["rect"] as? [String: Any], webView.bounds.height > 0 {
-                let y = (rect["y"] as? NSNumber)?.doubleValue ?? 0, height = (rect["height"] as? NSNumber)?.doubleValue ?? 0
-                anchorY = min(max((y + height / 2) / webView.bounds.height, 0), 1)
-            }
-            onEvent(.selection(text: s("text"), cfi: s("cfi"), chapter: s("chapter"), fraction: d("fraction"), anchorY: anchorY))
+            if let selection = WebSelection(m) { onEvent(.selection(selection)) } else { onEvent(.selectionCleared) }
+        case "penSelection":
+            if let selection = WebSelection(m) { onEvent(.penSelection(selection)) }
         case "selectionCleared":
             onEvent(.selectionCleared)
         case "annotationTap":
-            onEvent(.annotationTapped(id: s("id")))
+            onEvent(.annotationTapped(id: s("id"), rect: WebSelection.rect(m["rect"])))
         case "tap":
             onEvent(.tap(x: d("x")))
         case "log":

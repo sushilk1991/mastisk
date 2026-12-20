@@ -216,6 +216,7 @@ class Reader {
             this.#selectionTimer = setTimeout(() => this.#reportSelection(doc, index), 120)
         })
         doc.defaultView.addEventListener('touchmove', this.#holdPage, { capture: true, passive: false })
+        this.#pencil(doc, index)
         doc.addEventListener('contextmenu', e => {
             e.preventDefault()
             const img = e.target.closest?.('img, image, svg')
@@ -279,32 +280,94 @@ class Reader {
         } catch { return this.view.lastLocation?.fraction ?? start }
     }
 
-    #reportSelection(doc, index) {
+    // What the page has selected, as the app records it. Null when nothing is.
+    #selectionPayload(doc, index) {
         const sel = doc.getSelection()
-        if (!sel || sel.isCollapsed || !sel.rangeCount) { post('selectionCleared'); return }
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return null
         const range = sel.getRangeAt(0)
         const text = sel.toString().trim()
-        if (!text) { post('selectionCleared'); return }
-        const rects = Array.from(range.getClientRects())
-        const first = rects[0] ?? range.getBoundingClientRect()
-        const bounds = range.getBoundingClientRect()
+        if (!text) return null
+        const first = range.getClientRects()[0] ?? range.getBoundingClientRect()
         // Surrounding paragraph gives the AI enough context for "what does this mean".
         let block = range.commonAncestorContainer
         if (block.nodeType !== 1) block = block.parentElement
         block = block?.closest?.('p, li, blockquote, td, div, section') ?? block
-        post('selection', {
+        return {
             text,
             cfi: this.view.getCFI(index, range),
             context: (block?.textContent ?? '').trim().slice(0, 2400),
             chapter: this.view.lastLocation?.tocItem?.label ?? '',
             fraction: this.#fractionOf(doc, index, range),
-            rect: toPageRect(doc, bounds),
+            rect: toPageRect(doc, range.getBoundingClientRect()),
             firstRect: toPageRect(doc, first),
-        })
+        }
+    }
+
+    #reportSelection(doc, index) {
+        const payload = this.#selectionPayload(doc, index)
+        if (payload) post('selection', payload); else post('selectionCleared')
+    }
+
+    // Read at the moment a colour is tapped. The debounced report above can be up to 120 ms
+    // behind a handle drag, so the app asks instead of trusting its last copy.
+    currentSelection() {
+        for (const { doc, index } of this.view?.renderer?.getContents?.() ?? []) {
+            const payload = doc && this.#selectionPayload(doc, index)
+            if (payload) return payload
+        }
+        return null
+    }
+
+    // A stroke of the Apple Pencil over text: select what lies between where it began and
+    // where it ended, in the document under the stroke.
+    #pencil(doc, index) {
+        const win = doc.defaultView
+        let start = null, strokes = 0
+        const at = t => doc.caretRangeFromPoint?.(t.clientX, t.clientY)
+        const isPen = e => Array.from(e.changedTouches).some(t => t.touchType === 'stylus')
+        win.addEventListener('touchstart', e => {
+            if (!isPen(e)) return
+            start = at(e.changedTouches[0]); strokes = 0
+        }, { capture: true, passive: true })
+        win.addEventListener('touchmove', e => {
+            if (!start || !isPen(e)) return
+            // The pen draws; it never turns the page.
+            e.preventDefault(); e.stopPropagation()
+            const end = at(e.changedTouches[0])
+            if (!end) return
+            strokes++
+            const r = doc.createRange()
+            const backward = start.compareBoundaryPoints(Range.START_TO_START, end) > 0
+            r.setStart(backward ? end.startContainer : start.startContainer, backward ? end.startOffset : start.startOffset)
+            r.setEnd(backward ? start.startContainer : end.startContainer, backward ? start.startOffset : end.startOffset)
+            const sel = doc.getSelection(); sel.removeAllRanges(); sel.addRange(r)
+        }, { capture: true, passive: false })
+        win.addEventListener('touchend', e => {
+            if (!start || !isPen(e)) return
+            start = null
+            if (strokes < 2) return
+            const payload = this.#selectionPayload(doc, index)
+            if (payload) post('penSelection', payload)
+        }, { capture: true, passive: true })
+    }
+
+    // A selection that the new page no longer shows must not linger offscreen with its bar.
+    // Decided against the visible range here, not by guessing from locations in the app.
+    #dropHiddenSelection(visible) {
+        if (!visible) return
+        for (const doc of this.#liveDocs()) {
+            const sel = doc.getSelection()
+            if (!sel || sel.isCollapsed || !sel.rangeCount) continue
+            if (visible.commonAncestorContainer.ownerDocument !== doc) { sel.removeAllRanges(); continue }
+            const r = sel.getRangeAt(0)
+            if (r.compareBoundaryPoints(Range.START_TO_END, visible) <= 0 || r.compareBoundaryPoints(Range.END_TO_START, visible) >= 0)
+                sel.removeAllRanges()
+        }
     }
 
     #onRelocate(detail) {
         const { fraction, location, tocItem, pageItem, cfi, section } = detail
+        try { this.#dropHiddenSelection(detail.range) } catch { /* a stale range: leave the selection */ }
         post('relocate', {
             cfi, fraction: fraction ?? 0,
             chapter: tocItem?.label?.trim() ?? '',

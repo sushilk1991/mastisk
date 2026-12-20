@@ -37,7 +37,8 @@ def test_health_and_web_clip_work_on_the_public_host(vault_tmp, data_tmp, db):
 
     health = client.get("/api/health", headers=HEADERS)
     assert health.status_code == 200, health.text
-    assert health.json() == {"ok": True, "public_url": PUBLIC_URL}
+    assert health.json()["ok"] is True
+    assert health.json()["public_url"] == PUBLIC_URL
 
     clip = client.post(
         "/api/ingest/web",

@@ -1,37 +1,66 @@
 import Foundation
 
-/// Force-directed positions for a `NoteGraph` (Fruchterman–Reingold): connected nodes
-/// pull together, all nodes push apart. Same graph and seed, same picture.
+/// Force-directed positions (Fruchterman–Reingold): connected nodes pull together, all
+/// nodes push apart. Same graph and seed, same picture.
 public enum GraphLayout {
-    /// Positions keyed by node id, both coordinates in 0...1. The layout keeps its
+    /// Positions of a `NoteGraph` keyed by node id; see `layout(count:links:)`.
+    public static func layout(_ graph: NoteGraph, iterations: Int = 250, seed: UInt64 = 1) -> [String: (x: Double, y: Double)] {
+        let ids = graph.nodes.map(\.id)
+        guard !ids.isEmpty else { return [:] }
+        var index: [String: Int] = [:]
+        for (position, id) in ids.enumerated() where index[id] == nil { index[id] = position }
+        let links: [Link] = graph.edges.compactMap { edge in
+            guard let a = index[edge.from], let b = index[edge.to], a != b else { return nil }
+            // Structural edges hold clusters together; similarity edges pull by how alike.
+            return Link(a: a, b: b, pull: edge.kind == .similar ? 0.4 + 0.6 * edge.strength : 1)
+        }
+        let points = layout(count: ids.count, links: links, iterations: iterations, seed: seed)
+        var result: [String: (x: Double, y: Double)] = [:]
+        for (id, position) in index { result[id] = points[position] }
+        return result
+    }
+
+    public struct Link: Sendable {
+        public var a: Int
+        public var b: Int
+        public var pull: Double
+        public init(a: Int, b: Int, pull: Double = 1) {
+            self.a = a
+            self.b = b
+            self.pull = pull
+        }
+    }
+
+    /// One position per node index, both coordinates in 0...1. The layout keeps its
     /// proportions: the longer side spans 0...1 and the shorter one is centred.
     ///
     /// Cost is nodes² per iteration; past a thousand nodes the iteration count is cut so
     /// the call stays in the low seconds. Call it off the main actor.
-    public static func layout(_ graph: NoteGraph, iterations: Int = 250, seed: UInt64 = 1) -> [String: (x: Double, y: Double)] {
-        let ids = graph.nodes.map(\.id)
-        let count = ids.count
-        guard count > 0 else { return [:] }
-        guard count > 1 else { return [ids[0]: (x: 0.5, y: 0.5)] }
-
-        var index: [String: Int] = [:]
-        for (position, id) in ids.enumerated() where index[id] == nil { index[id] = position }
-        let links: [(a: Int, b: Int, pull: Double)] = graph.edges.compactMap { edge in
-            guard let a = index[edge.from], let b = index[edge.to], a != b else { return nil }
-            // Structural edges hold clusters together; similarity edges pull by how alike.
-            let pull = edge.kind == .similar ? 0.4 + 0.6 * edge.strength : 1
-            return (a, b, pull)
-        }
+    ///
+    /// `gravity` pulls everything toward the middle (0.6 is mild); a map of many loosely
+    /// connected parts wants more, or the stragglers drift out and squeeze the rest. With
+    /// `robust` the picture is scaled to where 96% of the nodes are and the outliers are
+    /// pinned to the edge, instead of letting one far node set the scale.
+    public static func layout(count: Int, links: [Link], iterations: Int = 250, seed: UInt64 = 1,
+                              gravity: Double = 0.6, robust: Bool = false) -> [(x: Double, y: Double)] {
+        guard count > 0 else { return [] }
+        guard count > 1 else { return [(x: 0.5, y: 0.5)] }
 
         var rng = SplitMix64(seed: seed)
-        var x = (0..<count).map { _ in rng.unit() }
-        var y = (0..<count).map { _ in rng.unit() }
         let k = (1 / Double(count)).squareRoot()   // ideal distance between neighbours
         let budget = 60_000_000 / (count * count)
         let steps = max(1, min(iterations, max(30, budget)))
 
-        var dx = [Double](repeating: 0, count: count)
-        var dy = [Double](repeating: 0, count: count)
+        // Raw buffers: the pair loop is the whole cost, and checked array access in it makes a
+        // debug build several times slower.
+        let x = UnsafeMutablePointer<Double>.allocate(capacity: count)
+        let y = UnsafeMutablePointer<Double>.allocate(capacity: count)
+        let dx = UnsafeMutablePointer<Double>.allocate(capacity: count)
+        let dy = UnsafeMutablePointer<Double>.allocate(capacity: count)
+        defer { x.deallocate(); y.deallocate(); dx.deallocate(); dy.deallocate() }
+        for i in 0..<count { x[i] = rng.unit() }
+        for i in 0..<count { y[i] = rng.unit() }
+
         for step in 0..<steps {
             for i in 0..<count { dx[i] = 0; dy[i] = 0 }
             for i in 0..<count {
@@ -56,11 +85,10 @@ public enum GraphLayout {
                 dx[link.a] -= ex / distance * force; dy[link.a] -= ey / distance * force
                 dx[link.b] += ex / distance * force; dy[link.b] += ey / distance * force
             }
-            // Mild gravity keeps unconnected parts from drifting off to infinity.
             let temperature = 0.12 * (1 - Double(step) / Double(steps)) + 0.002
             for i in 0..<count {
-                dx[i] += (0.5 - x[i]) * k * 0.6
-                dy[i] += (0.5 - y[i]) * k * 0.6
+                dx[i] += (0.5 - x[i]) * k * gravity
+                dy[i] += (0.5 - y[i]) * k * gravity
                 let length = max((dx[i] * dx[i] + dy[i] * dy[i]).squareRoot(), 1e-12)
                 let move = min(length, temperature)
                 x[i] += dx[i] / length * move
@@ -68,14 +96,17 @@ public enum GraphLayout {
             }
         }
 
-        let minX = x.min() ?? 0, maxX = x.max() ?? 1, minY = y.min() ?? 0, maxY = y.max() ?? 1
+        func bounds(_ values: UnsafeMutablePointer<Double>) -> (low: Double, high: Double) {
+            let sorted = (0..<count).map { values[$0] }.sorted()
+            guard robust, count >= 25 else { return (sorted[0], sorted[count - 1]) }
+            return (sorted[count / 50], sorted[count - 1 - count / 50])
+        }
+        let (minX, maxX) = bounds(x), (minY, maxY) = bounds(y)
         let span = max(maxX - minX, maxY - minY, 1e-9)
         let offsetX = (1 - (maxX - minX) / span) / 2, offsetY = (1 - (maxY - minY) / span) / 2
-        var result: [String: (x: Double, y: Double)] = [:]
-        for (id, position) in index {
-            result[id] = (x: min(max((x[position] - minX) / span + offsetX, 0), 1),
-                          y: min(max((y[position] - minY) / span + offsetY, 0), 1))
+        return (0..<count).map { i in
+            (x: min(max((x[i] - minX) / span + offsetX, 0), 1),
+             y: min(max((y[i] - minY) / span + offsetY, 0), 1))
         }
-        return result
     }
 }

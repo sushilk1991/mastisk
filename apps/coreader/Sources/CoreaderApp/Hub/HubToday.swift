@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The day's digest: what Mastisk read and touched, the threads worth opening, and what
@@ -15,7 +16,7 @@ struct HubToday: View {
                 HStack(alignment: .top, spacing: 56) {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Digest").labelStyle(palette)
+                            Text("Digest").sectionLabel(palette)
                             Spacer()
                             HubStamp(fetchedAt: snapshot.fetchedAt, isOffline: snapshot.isOffline)
                         }
@@ -49,7 +50,7 @@ struct HubToday: View {
     @ViewBuilder
     private func threads(_ digest: HubDigest) -> some View {
         HStack(spacing: 8) {
-            Text("Threads").labelStyle(palette)
+            Text("Threads").sectionLabel(palette)
             Text("\(digest.threads.count)").font(Typo.ui(11).monospacedDigit()).foregroundStyle(palette.tertiary)
         }
         .padding(.bottom, 4)
@@ -84,7 +85,7 @@ struct HubToday: View {
 
     private func aside(_ digest: HubDigest) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("At a glance").labelStyle(palette).padding(.bottom, 10)
+            Text("At a glance").sectionLabel(palette).padding(.bottom, 10)
             ForEach(Array(HubRows.digestFigures(digest).enumerated()), id: \.offset) { _, counter in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(counter.value)").font(Typo.display(26)).foregroundStyle(palette.ink).monospacedDigit()
@@ -94,7 +95,7 @@ struct HubToday: View {
                 .padding(.vertical, 6)
             }
             if !digest.queue.isEmpty {
-                Text("Queued by agents").labelStyle(palette).padding(.top, 28).padding(.bottom, 10)
+                Text("Queued by agents").sectionLabel(palette).padding(.top, 28).padding(.bottom, 10)
                 ForEach(Array(digest.queue.enumerated()), id: \.offset) { _, title in
                     Text(title).font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineSpacing(2)
                         .padding(.vertical, 4)

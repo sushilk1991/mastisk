@@ -1,6 +1,7 @@
 """Needs-triage queue helpers for captured personal-OS items."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from mastisk.content.sync import (
     parse_content_file,
     scan_content,
 )
+from mastisk.db import queries as q
 from mastisk.db.queries import connect
 from mastisk.file_locks import host_file_lock
 from mastisk.journal import append_log, scan_journal_days
@@ -41,12 +43,27 @@ log = logging.getLogger("mastisk.capture.triage")
 _TRIAGE_TAG_RE = re.compile(r"(?<!\S)#needs-triage\b")
 _H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 _JOURNAL_LOG_PREFIX_RE = re.compile(r"^\s*-\s+\d{2}:\d{2}\s+")
+_JOURNAL_SOURCE_SUFFIX_RE = re.compile(r"\s*\[source: [^\]]+\]\s*$")
 _PROJECT_LOG_PREFIX_RE = re.compile(r"^\s*-\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+")
 _NOTE_SHAPED_TARGETS = {"note", "inbox", "content"}
 
 
 class TriageReclassifyError(ValueError):
     """Raised when a triage item cannot be filed as the requested target."""
+
+
+class TriageConflictError(ValueError):
+    """Raised when what an id points at is no longer what was captured (HTTP 409)."""
+
+
+def journal_triage_id(day: str, line_number: int, line: str) -> str:
+    """The id a capture answer gives its journal line.
+
+    Journal lines are found by number, and numbers shift when a day file is edited. The
+    id carries a digest of the captured text so a later change finds a moved line (409)
+    instead of acting on whatever sits at that number now.
+    """
+    return f"journal:{day}:{line_number}:{_digest(_journal_line_text(line))}"
 
 
 @dataclass(frozen=True)
@@ -72,6 +89,30 @@ def get_triage_item(item_id: str) -> dict[str, Any] | None:
     for item in list_triage_items(limit=500):
         if item["id"] == item_id:
             return item
+    return _settled_item(item_id)
+
+
+def _settled_item(item_id: str) -> dict[str, Any] | None:
+    """An item the router was sure about, so it carries no triage marker.
+
+    A capture's answer names it (``triage_id``) so the person can change their mind
+    right after; it can then be reclassified like a flagged one, except that the original
+    is replaced rather than kept (see ``_remove_settled_original``). Only what a capture
+    wrote qualifies: a journal line whose text still matches the id, and a note with
+    ``capture`` frontmatter.
+    """
+    kind, _, rest = item_id.partition(":")
+    if kind == "task":
+        return next(iter(_task_items(uid=rest)), None)
+    if kind == "note":
+        return next(iter(_typed_note_items(note_id=rest)), None)
+    if kind == "journal":
+        day, _, tail = rest.partition(":")
+        number, _, digest = tail.partition(":")
+        item = next(iter(_journal_log_items(day=day, line_number=number)), None)
+        if item is not None and digest != _digest(item["original_text"]):
+            raise TriageConflictError("That journal line has changed since it was captured, so it was left alone.")
+        return item
     return None
 
 
@@ -92,6 +133,8 @@ def reclassify_triage_item(item_id: str, target_type: CaptureTriageType) -> dict
                 _restore_source_file_snapshot(snapshot)
             raise
         _clear_needs_review_for_item(item)
+        if item.get("settled") and not _is_note_in_place_reclassify(item, target_type):
+            _remove_settled_original(item)
     else:
         _clear_triage_marker(item, target_type=target_type)
         _clear_needs_review_for_item(item)
@@ -100,6 +143,16 @@ def reclassify_triage_item(item_id: str, target_type: CaptureTriageType) -> dict
         "id": item_id,
         "type": target_type,
     }
+
+
+def _remove_settled_original(item: dict[str, Any]) -> None:
+    """The new item exists, so the capture it replaces goes: no journal line or note twin."""
+    source = item.get("source") if isinstance(item.get("source"), dict) else {}
+    if item["kind"] == "note":
+        note_id = int(source["note_id"])
+        with connect() as conn:
+            q.soft_delete_note(conn, note_id)
+        (vault_dir() / str(source["path"])).unlink(missing_ok=True)
 
 
 def _is_note_in_place_reclassify(item: dict[str, Any], target_type: str) -> bool:
@@ -168,13 +221,18 @@ def _restore_source_file_snapshot(snapshot: _SourceFileSnapshot) -> None:
         scan_content([snapshot.path])
 
 
-def _task_items() -> list[dict[str, Any]]:
+def _task_items(uid: str | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute(
-            """SELECT * FROM tasks
-               WHERE deleted_at IS NULL AND needs_triage = 1
-               ORDER BY updated_at DESC"""
-        ).fetchall()
+        if uid is None:
+            rows = conn.execute(
+                """SELECT * FROM tasks
+                   WHERE deleted_at IS NULL AND needs_triage = 1
+                   ORDER BY updated_at DESC"""
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE deleted_at IS NULL AND uid = ?", (uid,)
+            ).fetchall()
     items: list[dict[str, Any]] = []
     for row in rows:
         task = dict(row)
@@ -205,14 +263,22 @@ def _task_items() -> list[dict[str, Any]]:
     return items
 
 
-def _typed_note_items() -> list[dict[str, Any]]:
+def _typed_note_items(note_id: str | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute(
-            """SELECT id, path, body, created_at
-               FROM notes
-               WHERE deleted_at IS NULL
-               ORDER BY created_at DESC"""
-        ).fetchall()
+        if note_id is None:
+            rows = conn.execute(
+                """SELECT id, path, body, created_at
+                   FROM notes
+                   WHERE deleted_at IS NULL
+                   ORDER BY created_at DESC"""
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT id, path, body, created_at
+                   FROM notes
+                   WHERE deleted_at IS NULL AND id = ?""",
+                (note_id,),
+            ).fetchall()
     items: list[dict[str, Any]] = []
     for row in rows:
         note = dict(row)
@@ -221,9 +287,14 @@ def _typed_note_items() -> list[dict[str, Any]]:
             meta, body = _split_frontmatter(path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError, ValueError):
             continue
-        if meta.get("needs_triage") is not True:
+        if note_id is None and meta.get("needs_triage") is not True:
             continue
+        if note_id is not None and not isinstance(meta.get("capture"), dict):
+            continue  # not written by a capture: not ours to retype or delete
         capture = meta.get("capture") if isinstance(meta.get("capture"), dict) else {}
+        captured = str(capture.get("body") or "").strip()
+        if note_id is not None and meta.get("needs_triage") is not True and captured and captured != body.strip():
+            raise TriageConflictError("That note has been edited since it was captured, so it was left alone.")
         detected_type = str(capture.get("type") or "note")
         items.append(
             {
@@ -239,20 +310,27 @@ def _typed_note_items() -> list[dict[str, Any]]:
                     "created_at": note.get("created_at"),
                 },
                 "sort_key": note.get("created_at") or "",
+                **({"settled": meta.get("needs_triage") is not True} if note_id is not None else {}),
             }
         )
     return items
 
 
-def _journal_log_items() -> list[dict[str, Any]]:
+def _journal_log_items(day: str | None = None, line_number: str | None = None) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     if not journal_dir().exists():
         return items
-    for path in sorted(journal_dir().glob("*.md")):
+    if day is None:
+        paths = sorted(journal_dir().glob("*.md"))
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and (line_number or "").isdigit():
+        paths = [journal_dir() / f"{day}.md"]
+    else:
+        return items
+    for path in paths:
         if not path.is_file() or path.name.startswith("."):
             continue
-        for line_no, raw in _triage_section_lines(path, "Log"):
-            original = _clean_triage_text(_JOURNAL_LOG_PREFIX_RE.sub("", raw))
+        for line_no, raw in _triage_section_lines(path, "Log", line_number=int(line_number or 0) or None):
+            original = _journal_line_text(raw)
             items.append(
                 {
                     "id": f"journal:{path.stem}:{line_no}",
@@ -270,9 +348,21 @@ def _journal_log_items() -> list[dict[str, Any]]:
                         "line_number": line_no,
                     },
                     "sort_key": f"{path.stem}T{line_no:06d}",
+                    **({"settled": not _TRIAGE_TAG_RE.search(raw)} if line_number else {}),
                 }
             )
     return items
+
+
+def _journal_line_text(raw: str) -> str:
+    """What was captured: the line without its time, triage tag and provenance suffix."""
+    original = _clean_triage_text(_JOURNAL_LOG_PREFIX_RE.sub("", raw))
+    # The provenance tag is the journal's, not part of what was captured.
+    return _JOURNAL_SOURCE_SUFFIX_RE.sub("", original)
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
 def _project_log_items() -> list[dict[str, Any]]:
@@ -353,7 +443,10 @@ def _content_items() -> list[dict[str, Any]]:
     return items
 
 
-def _triage_section_lines(path: Path, heading: str) -> list[tuple[int, str]]:
+def _triage_section_lines(
+    path: Path, heading: str, *, line_number: int | None = None
+) -> list[tuple[int, str]]:
+    """Tagged lines of a section, or the one line ``line_number`` when given."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -375,7 +468,8 @@ def _triage_section_lines(path: Path, heading: str) -> list[tuple[int, str]]:
         if match:
             current_heading = match.group(1).strip().lower()
             continue
-        if current_heading == heading.lower() and _TRIAGE_TAG_RE.search(line):
+        wanted = _TRIAGE_TAG_RE.search(line) if line_number is None else idx == line_number
+        if current_heading == heading.lower() and wanted:
             found.append((idx, line))
     return found
 
@@ -554,6 +648,10 @@ def _clear_triage_marker(item: dict[str, Any], *, target_type: str) -> None:
     if kind in {"journal", "project_update"}:
         path = vault_dir() / str(source["path"])
         line_number = int(source["line_number"])
+        if item.get("settled") and target_type not in {"journal", "dismiss"}:
+            _remove_journal_line(path, line_number, original_text=str(item.get("original_text") or ""))
+            scan_journal_days([path])
+            return
         _rewrite_triage_line(
             path,
             line_number,
@@ -598,6 +696,19 @@ def _rewrite_line_number(path: Path, line_number: int, transform) -> bool:
         lines[line_number - 1] = transform(line) + ending
         atomic_write(path, "".join(lines))
     return True
+
+
+def _remove_journal_line(path: Path, line_number: int, *, original_text: str) -> None:
+    """Deletes the captured line, after checking it is still the one that was captured."""
+    with host_file_lock(path):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        if line_number < 1 or line_number > len(lines):
+            raise TriageConflictError("That journal line has moved since it was captured, so it was left alone.")
+        line, _ = _split_line_ending(lines[line_number - 1])
+        if _journal_line_text(line) != original_text:
+            raise TriageConflictError("That journal line has changed since it was captured, so it was left alone.")
+        del lines[line_number - 1]
+        atomic_write(path, "".join(lines))
 
 
 def _rewrite_triage_line(path: Path, line_number: int, *, original_text: str, kind: str) -> None:

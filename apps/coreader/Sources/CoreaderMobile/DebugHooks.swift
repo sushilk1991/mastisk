@@ -68,30 +68,37 @@ extension AppModel {
         func book(_ query: String) -> BookEntry? { DebugLaunch.firstMatch(query, in: books, by: { $0.book.title }) }
         switch route {
         case .library:
-            tab = .library
-            libraryPath = []
+            show(.library)
         case .book(let query):
             guard let entry = book(query) else { return "no book matching \(query)" }
-            tab = .library
-            libraryPath = [entry.id]
+            show(.library, pushing: [.book(entry.id)])
         case .read(let query, let fraction):
             guard let entry = book(query) else { return "no book matching \(query)" }
-            tab = .library
+            section = .library
             open(entry, link: fraction.map { .location(bookID: entry.id, locator: Locator(fraction: $0)) })
         case .notebook:
-            tab = .notebook
+            show(.notebook)
         case .settings:
-            tab = .settings
-        case .hubToday: showHub(.today)
-        case .hubArticles: showHub(.articles)
-        case .hubNotes: showHub(.notes)
-        case .hubTasks: showHub(.tasks)
-        case .hubAsk: showHub(.ask)
+            show(.settings)
+        case .graph(let books, let focus):
+            graphSource = books ? .books : .wiki
+            graphFocusID = focus
+            show(.graph)
+        case .insights: show(.insights)
+        case .section(let name, let detail):
+            guard let target = AppSection(rawValue: name) else { return "no section \(name)" }
+            if target == .search { searchSeed = detail }
+            show(target, pushing: detail.flatMap { Self.detailRoute(target, $0) }.map { [$0] } ?? [])
+        case .hubToday: show(.today)
+        case .hubArticles: show(.articles)
+        case .hubNotes: show(.notes)
+        case .hubTasks: show(.todos)
+        case .hubAsk: show(.ask)
         case .hubCapture:
-            showHub(.today)
+            show(.today)
             hubSheet = .capture
         case .hubSync:
-            showHub(.today)
+            show(.today)
             hubSheet = .sync
         case .hubArticle(let query):
             guard let hub else { return "no Mastisk address" }
@@ -103,17 +110,23 @@ extension AppModel {
                       let match = DebugLaunch.firstMatch(query, in: threads, by: { $0.title }) {
                 found = ArticleRoute(id: match.articleID, title: match.title)
             }
+            // Anything else is taken as an article id, so a screenshot can open any article.
+            if found == nil, !query.contains(" ") { found = ArticleRoute(id: query, title: query) }
             guard let found else { return "no article matching \(query)" }
-            showHub(.articles)
-            hubPath = [found]
+            show(.articles, pushing: [.article(found)])
         }
         return "ok"
     }
 
-    private func showHub(_ section: HubSection) {
-        tab = .mastisk
-        hubSection = section
-        hubPath = []
+    /// The screen a section pushes for `detail`, so a screenshot run can open it directly.
+    private static func detailRoute(_ section: AppSection, _ detail: String) -> AppRoute? {
+        switch section {
+        case .today: detail == "history" ? .digestHistory : .digestDay(detail)
+        case .journal: .journalDay(detail)
+        case .learning: Int(detail).map(AppRoute.learningGoal)
+        case .roundtables: Int(detail).map(AppRoute.roundtable)
+        default: nil
+        }
     }
 
     private func debugRun(_ action: DebugAction) async -> String {
@@ -130,6 +143,12 @@ extension AppModel {
             guard let rows = await hub?.cachedTasks()?.value,
                   let row = DebugLaunch.firstMatch(query, in: rows, by: { $0.task.text }) else { return "error: no task matching \(query)" }
             return await debugHubWrite { try await $0.setTaskChecked(uid: row.task.uid, checked) }
+        case .ask(let title, let selection):
+            guard let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
+                return "error: no book matching \(title)"
+            }
+            ask(scope: .book(entry), selection: selection)
+            return "done"
         case .bookNote(let title, let text):
             guard let writer, let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
                 return "error: no book matching \(title)"

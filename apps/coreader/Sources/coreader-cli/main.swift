@@ -10,7 +10,7 @@ let command = CoreaderCommand(
     opener: openInBackground,
     readStandardInput: { String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) }
 )
-let output = command.run(Array(CommandLine.arguments.dropFirst()))
+let output = await command.runAsync(Array(CommandLine.arguments.dropFirst()))
 FileHandle.standardOutput.write(Data(output.stdout.utf8))
 FileHandle.standardError.write(Data(output.stderr.utf8))
 exit(output.exitCode)

@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct ReaderScreen: View {
@@ -13,8 +14,8 @@ struct ReaderScreen: View {
             palette.page.ignoresSafeArea()
             // The bars overlay fixed margins, so showing or hiding them never re-flows the page.
             surface
-                .padding(.top, 44)
-                .padding(.bottom, 48)
+                .padding(.top, model.fullScreen ? 6 : 44)
+                .padding(.bottom, model.fullScreen ? 6 : 48)
             switch model.phase {
             case .ready:
                 chrome(palette)
@@ -26,7 +27,8 @@ struct ReaderScreen: View {
         }
         .environment(\.palette, palette)
         .tint(palette.accent)
-        .statusBarHidden(!model.chromeVisible && model.phase == .ready)
+        .statusBarHidden((model.fullScreen || !model.chromeVisible) && model.phase == .ready)
+        .persistentSystemOverlays(model.fullScreen && !model.chromeVisible ? .hidden : .automatic)
         .preferredColorScheme(model.prefs.theme == .automatic ? nil : (model.prefs.theme.isDark ? .dark : .light))
         .task {
             model.scheme = scheme
@@ -36,11 +38,35 @@ struct ReaderScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await model.persist() } }
         }
+        .background(keyboardTurns)
+        .confirmationDialog("Delete this highlight and its note?", isPresented: Binding(
+            get: { model.confirmingDelete != nil }, set: { if !$0 { model.confirmingDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let id = model.confirmingDelete { Task { await model.delete(id) } }
+                model.confirmingDelete = nil
+            }
+        }
         .sheet(item: $model.sheet) { sheet in
             ReaderSheetView(model: model, sheet: sheet)
                 .environment(\.palette, palette)
                 .presentationDetents([.medium, .large])
         }
+    }
+
+    /// Arrow keys and space turn the page on an iPad with a keyboard.
+    private var keyboardTurns: some View {
+        ZStack {
+            Button("Next page") { model.nextPage() }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Next page") { model.nextPage() }.keyboardShortcut(.space, modifiers: [])
+            Button("Next page") { model.nextPage() }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("Previous page") { model.previousPage() }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Previous page") { model.previousPage() }.keyboardShortcut(.space, modifiers: .shift)
+            Button("Previous page") { model.previousPage() }.keyboardShortcut(.upArrow, modifiers: [])
+            Button("Full screen") { model.toggleFullScreen() }.keyboardShortcut("f", modifiers: [.command, .control])
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     // MARK: Surface
@@ -49,8 +75,15 @@ struct ReaderScreen: View {
     private var surface: some View {
         if let web = model.web {
             WebReaderView(controller: web)
+                .overlay { ReaderMarkBar(model: model) }
         } else if let pdf = model.pdf {
-            PDFReaderView(controller: pdf)
+            ZStack {
+                PDFReaderView(controller: pdf)
+                    .overlay { ReaderMarkBar(model: model) }
+                if model.textMode, let document = pdf.document {
+                    PDFTextView(model: model, document: document)
+                }
+            }
         }
     }
 
@@ -58,29 +91,39 @@ struct ReaderScreen: View {
 
     @ViewBuilder
     private func chrome(_ palette: Palette) -> some View {
-        let selecting = model.selection != nil
         VStack(spacing: 0) {
-            if selecting && model.selectionIsLow {
-                SelectionBar(model: model).transition(.move(edge: .top).combined(with: .opacity))
-            } else if model.chromeVisible {
+            if model.chromeVisible && !model.barVisible {
                 topBar(palette).transition(.move(edge: .top).combined(with: .opacity))
             }
             Spacer()
             if let message = model.message {
                 toast(message, palette)
             }
-            if model.showsTurnHint, !selecting {
+            if model.showsTurnHint, !model.barVisible {
                 turnHint(palette).transition(.opacity)
             }
-            if selecting && !model.selectionIsLow {
-                SelectionBar(model: model).transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if model.chromeVisible {
+            if model.chromeVisible && !model.barVisible {
                 bottomBar(palette).transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if !model.fullScreen {
+                quietFooter(palette)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.chromeVisible)
-        .animation(.easeInOut(duration: 0.2), value: model.selection != nil)
+        .animation(.easeInOut(duration: 0.2), value: model.barVisible)
         .animation(.easeInOut(duration: 0.3), value: model.showsTurnHint)
+    }
+
+    /// Where you are, kept faintly in view while the controls are away.
+    private func quietFooter(_ palette: Palette) -> some View {
+        Text([model.chapter, model.pageLabel].filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(Typo.ui(11))
+            .foregroundStyle(palette.tertiary)
+            .lines(1)
+            .padding(.horizontal, 24)
+            .frame(height: 34)
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// Shown once. It never takes touches, so the first tap or swipe still turns the page.
@@ -117,14 +160,24 @@ struct ReaderScreen: View {
                 .lines(1)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
+            Button { model.toggleFullScreen() } label: {
+                Image(systemName: model.fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.body.weight(.semibold)).tapTarget()
+            }
+            .accessibilityLabel(model.fullScreen ? "Exit full screen" : "Full screen")
+            .accessibilityIdentifier("reader-fullscreen")
             Menu {
-                if !model.toc.isEmpty {
-                    Button { model.sheet = .contents } label: { Label("Contents", systemImage: "list.bullet") }
+                if !model.toc.isEmpty || !model.outline.isEmpty || model.isPDF {
+                    Button { model.sheet = .contents } label: { Label(model.isPDF ? "Pages and Outline" : "Contents", systemImage: "list.bullet") }
                 }
                 Button { model.sheet = .notes } label: { Label("Notes", systemImage: "highlighter") }
                 Button { model.beginNote() } label: { Label("Add Note", systemImage: "square.and.pencil") }
-                if !model.isPDF {
-                    Button { model.sheet = .appearance } label: { Label("Appearance", systemImage: "textformat.size") }
+                Button { model.sheet = .appearance } label: { Label("Appearance", systemImage: "textformat.size") }
+                if model.isPDF {
+                    Button { model.toggleTextMode() } label: {
+                        Label(model.textMode ? "Show Pages" : "Reflow as Text", systemImage: model.textMode ? "doc" : "text.alignleft")
+                    }
+                    .accessibilityIdentifier("reader-text-mode")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).tapTarget()
@@ -139,8 +192,17 @@ struct ReaderScreen: View {
 
     private func bottomBar(_ palette: Palette) -> some View {
         VStack(spacing: 6) {
-            ProgressView(value: model.fraction).tint(palette.accent)
-                .accessibilityLabel("Reading progress")
+            if model.isPDF && model.pageCount > 1 {
+                Slider(value: Binding(get: { Double(model.currentPage) }, set: { model.scrub(toPage: Int($0.rounded())) }),
+                       in: 0...Double(model.pageCount - 1), step: 1)
+                    .tint(palette.accent)
+                    .accessibilityLabel("Page")
+                    .accessibilityValue(model.pageLabel)
+                    .accessibilityIdentifier("reader-scrubber")
+            } else {
+                ProgressView(value: model.fraction).tint(palette.accent)
+                    .accessibilityLabel("Reading progress")
+            }
             HStack {
                 Text([model.chapter, model.pageLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                     .lines(1)
@@ -207,42 +269,5 @@ struct ReaderScreen: View {
             }
             .padding(32)
         }
-    }
-}
-
-/// Appears while text is selected: the colour dots highlight at once; Note also opens the
-/// note for typing.
-private struct SelectionBar: View {
-    @Bindable var model: ReaderModel
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if let text = model.selection?.text {
-                Text("“\(text.prefix(120))”")
-                    .font(Typo.serif(14, italic: true))
-                    .foregroundStyle(palette.secondary)
-                    .lines(2)
-            }
-            HStack(spacing: 0) {
-                ForEach(HighlightColor.allCases, id: \.self) { color in
-                    HighlightDot(color: color, selected: model.lastColor == color) {
-                        Task { await model.highlight(color) }
-                    }
-                }
-                Spacer()
-                Button {
-                    model.beginNote()
-                } label: {
-                    Label("Note", systemImage: "square.and.pencil")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accentFill)
-                .accessibilityIdentifier("selection-note")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.bar)
     }
 }

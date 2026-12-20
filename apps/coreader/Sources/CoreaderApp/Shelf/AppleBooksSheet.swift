@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// What the Apple Books sheet is showing: the catalog, what is picked, and how each import went.

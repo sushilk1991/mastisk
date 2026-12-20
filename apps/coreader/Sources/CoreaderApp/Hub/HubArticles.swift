@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The wiki: a list with search across it, and a comfortable page to read one article.
@@ -163,7 +164,7 @@ private struct ArticleReader: View {
         return HubPage(width: 700) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(article.kind).labelStyle(palette)
+                    Text(article.kind).sectionLabel(palette)
                     Spacer()
                     HubStamp(fetchedAt: snapshot.fetchedAt, isOffline: snapshot.isOffline)
                     Button { Task { await hub.togglePin(article.id) } } label: {
@@ -226,7 +227,7 @@ private struct ArticleReader: View {
     @ViewBuilder
     private func related(_ article: HubArticle, titles: [HubArticleSummary]) -> some View {
         if !article.related.isEmpty {
-            Text("Related").labelStyle(palette).padding(.top, 36).padding(.bottom, 10)
+            Text("Related").sectionLabel(palette).padding(.top, 36).padding(.bottom, 10)
             FlowLayout(spacing: 6) {
                 ForEach(article.related, id: \.id) { item in
                     Button { Task { await app.hub.open(article: item.id) } } label: {
@@ -244,7 +245,7 @@ private struct ArticleReader: View {
     @ViewBuilder
     private func sources(_ article: HubArticle) -> some View {
         if !article.sourceList.isEmpty {
-            Text("Sources").labelStyle(palette).padding(.top, 30).padding(.bottom, 8)
+            Text("Sources").sectionLabel(palette).padding(.top, 30).padding(.bottom, 8)
             ForEach(Array(article.sourceList.enumerated()), id: \.offset) { _, source in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let url = source.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme) {

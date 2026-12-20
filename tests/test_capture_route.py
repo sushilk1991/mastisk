@@ -4,11 +4,19 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+
+
+def _inbox_text(path: Path) -> str:
+    """The text of a raw inbox note: the frontmatter flag is what queues it for triage."""
+    raw = path.read_text()
+    assert raw.startswith("---\n") and "needs_triage: true" in raw
+    return raw.split("\n---\n\n", 1)[1]
 
 
 def _capture(**overrides):
@@ -213,7 +221,10 @@ def test_capture_persists_note_with_watch_source(client_with_token, vault_tmp):
     assert file_path.exists()
     file_text = file_path.read_text()
     assert "water the plants" in file_text
-    assert not file_text.startswith("---\n")
+    # Capture frontmatter is what marks the note as a capture ("Change to..." only touches those).
+    assert file_text.startswith("---\n")
+    assert "capture:\n  type: note" in file_text
+    assert file_text.rstrip().endswith("remember to water the plants")
 
     from mastisk.db.queries import connect, get_note
 
@@ -750,8 +761,11 @@ def test_capture_low_confidence_falls_back_to_raw_inbox(
     body = r.json()
     assert body["type"] == "inbox"
     assert body["needs_triage"] is True
+    # The text is untouched; the frontmatter flag is what puts it in the triage queue.
     file_text = (vault_tmp / body["destination"]).read_text()
-    assert file_text == "ambiguous raw text"
+    assert file_text.startswith("---\n")
+    assert "needs_triage: true" in file_text
+    assert file_text.endswith("\n\nambiguous raw text")
 
 
 def test_capture_model_inbox_always_falls_back_to_raw_triage(
@@ -773,7 +787,7 @@ def test_capture_model_inbox_always_falls_back_to_raw_triage(
     body = r.json()
     assert body["type"] == "inbox"
     assert body["needs_triage"] is True
-    assert (vault_tmp / body["destination"]).read_text() == "keep this ambiguous thing"
+    assert _inbox_text(vault_tmp / body["destination"]) == "keep this ambiguous thing"
 
 
 def test_capture_confidence_point_five_files_with_triage(
@@ -875,7 +889,7 @@ def test_capture_router_failure_falls_back_to_raw_inbox(
     body = r.json()
     assert body["type"] == "inbox"
     assert body["needs_triage"] is True
-    assert (vault_tmp / body["destination"]).read_text() == "do not lose this"
+    assert _inbox_text(vault_tmp / body["destination"]) == "do not lose this"
 
 
 def test_capture_router_timeout_falls_back_to_raw_inbox(
@@ -892,7 +906,7 @@ def test_capture_router_timeout_falls_back_to_raw_inbox(
     body = r.json()
     assert body["type"] == "inbox"
     assert body["needs_triage"] is True
-    assert (vault_tmp / body["destination"]).read_text() == "timeout should not duplicate this"
+    assert _inbox_text(vault_tmp / body["destination"]) == "timeout should not duplicate this"
 
 
 def test_command_detected_capture_skips_confidence_gate(
@@ -1013,8 +1027,7 @@ def test_typed_capture_write_failure_rolls_back_and_returns_inbox_fallback(
     body = r.json()
     assert body["type"] == "inbox"
     assert body["needs_triage"] is True
-    file_text = (vault_tmp / body["destination"]).read_text()
-    assert file_text == "remind me to call Sam"
+    assert _inbox_text(vault_tmp / body["destination"]) == "remind me to call Sam"
     assert calls == 1
 
     rows = db.execute("SELECT body, path FROM notes").fetchall()
@@ -1082,3 +1095,258 @@ def test_notetaker_skips_routed_typed_capture_without_classifying(
 
     classify_mock.assert_not_called()
     assert file_path.read_text() == before
+
+
+# --- explicit kind, preview, and settled triage ids (the phone's capture screen) ---
+
+
+def test_quick_capture_with_kind_skips_the_router_and_files_a_task_with_the_picked_due(
+    client_no_token, fake_capture_router, db
+):
+    r = client_no_token.post(
+        "/api/quick-capture",
+        json={
+            "text": "send the deck tomorrow",
+            "kind": "task",
+            "due": "2026-06-20",
+            "ts": "2026-06-11T09:00:00-07:00",
+        },
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    fake_capture_router.assert_not_awaited()
+    assert body["type"] == "task"
+    assert body["needs_triage"] is False
+    # The picked date wins over "tomorrow" in the text.
+    assert body["due"] == "2026-06-20"
+    assert body["body"] == "send the deck tomorrow"
+    assert body["triage_id"] == f"task:{body['id']}"
+    row = db.execute("SELECT due, needs_triage FROM tasks WHERE uid = ?", (body["id"],)).fetchone()
+    assert row["due"] == "2026-06-20"
+    assert row["needs_triage"] == 0
+
+
+def test_quick_capture_task_without_a_picked_due_reads_the_date_from_the_text(
+    client_no_token, fake_capture_router
+):
+    r = client_no_token.post(
+        "/api/quick-capture",
+        json={"text": "call mum tomorrow", "kind": "task", "ts": "2026-06-11T09:00:00-07:00"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["due"] == "2026-06-12"
+    fake_capture_router.assert_not_awaited()
+
+
+def test_quick_capture_with_kind_journal_and_note(client_no_token, fake_capture_router, vault_tmp):
+    journal = client_no_token.post(
+        "/api/quick-capture",
+        json={"text": "walked the long way home", "kind": "journal", "ts": "2026-06-11T21:30:00-07:00"},
+    )
+    note = client_no_token.post(
+        "/api/quick-capture", json={"text": "an idea about lamps", "kind": "note"}
+    )
+
+    assert journal.status_code == 201 and note.status_code == 201
+    assert journal.json()["type"] == "journal"
+    assert journal.json()["needs_triage"] is False
+    day = (vault_tmp / "journal" / "2026-06-11.md").read_text(encoding="utf-8")
+    assert "21:30 walked the long way home" in day
+    assert note.json()["type"] == "note"
+    assert note.json()["needs_triage"] is False
+    fake_capture_router.assert_not_awaited()
+
+
+def test_quick_capture_due_needs_a_task(client_no_token):
+    r = client_no_token.post(
+        "/api/quick-capture", json={"text": "x", "kind": "note", "due": "2026-06-20"}
+    )
+    assert r.status_code == 422
+
+    r = client_no_token.post("/api/quick-capture", json={"text": "x", "due": "2026-06-20"})
+    assert r.status_code == 422
+
+    r = client_no_token.post("/api/quick-capture", json={"text": "x", "kind": "reminder"})
+    assert r.status_code == 422
+
+
+def test_quick_capture_preview_reports_a_command_and_a_date_without_writing(
+    client_no_token, fake_capture_router, db
+):
+    r = client_no_token.post(
+        "/api/quick-capture/preview",
+        json={"text": "remind me to call Sam tomorrow", "ts": "2026-06-11T09:00:00-07:00"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"kind": "task", "due": "2026-06-12"}
+
+    plain = client_no_token.post(
+        "/api/quick-capture/preview",
+        json={"text": "lamps are underrated", "ts": "2026-06-11T09:00:00-07:00"},
+    )
+    assert plain.json() == {"kind": None, "due": None}
+
+    log_line = client_no_token.post("/api/quick-capture/preview", json={"text": "log that I ran"})
+    assert log_line.json()["kind"] == "journal"
+    fake_capture_router.assert_not_awaited()
+    assert db.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 0
+
+
+def test_unsure_capture_lands_in_the_triage_inbox(client_no_token, fake_capture_router):
+    fake_capture_router.side_effect = None
+    fake_capture_router.return_value = _capture(type="inbox", confidence=0.2, body="hmm")
+
+    filed = client_no_token.post("/api/quick-capture", json={"text": "hmm, maybe"})
+
+    assert filed.status_code == 201, filed.text
+    assert filed.json()["type"] == "inbox"
+    assert filed.json()["needs_triage"] is True
+    queue = client_no_token.get("/api/triage").json()
+    assert [item["id"] for item in queue] == [filed.json()["triage_id"]]
+    assert queue[0]["original_text"] == "hmm, maybe"
+
+    fixed = client_no_token.post(f"/api/triage/{filed.json()['triage_id']}/reclassify", json={"type": "note"})
+    assert fixed.status_code == 200, fixed.text
+    assert client_no_token.get("/api/triage").json() == []
+
+
+def test_a_settled_capture_can_be_changed_through_its_triage_id(client_no_token, vault_tmp):
+    task = client_no_token.post(
+        "/api/quick-capture",
+        json={"text": "water the plants", "kind": "task", "ts": "2026-06-11T09:00:00-07:00"},
+    ).json()
+    assert client_no_token.get("/api/triage").json() == []
+
+    changed = client_no_token.post(f"/api/triage/{task['triage_id']}/reclassify", json={"type": "journal"})
+
+    assert changed.status_code == 200, changed.text
+    day = (vault_tmp / "journal" / "2026-06-11.md").read_text(encoding="utf-8")
+    assert "- [ ] water the plants" not in day
+    assert "water the plants" in day
+
+    journal = client_no_token.post(
+        "/api/quick-capture",
+        json={"text": "sort the invoices", "kind": "journal", "ts": "2026-06-11T10:00:00-07:00"},
+    ).json()
+    assert journal["triage_id"].startswith("journal:2026-06-11:")
+    to_task = client_no_token.post(f"/api/triage/{journal['triage_id']}/reclassify", json={"type": "task"})
+    assert to_task.status_code == 200, to_task.text
+    assert any(t["text"] == "sort the invoices" for t in client_no_token.get("/api/tasks").json())
+
+    assert client_no_token.post("/api/triage/task:nope/reclassify", json={"type": "note"}).status_code == 404
+    assert client_no_token.post("/api/triage/journal:../x:1/reclassify", json={"type": "note"}).status_code == 404
+
+
+def _quick(client, text: str, kind: str, ts: str = "2026-06-11T10:00:00-07:00") -> dict:
+    r = client.post("/api/quick-capture", json={"text": text, "kind": kind, "ts": ts})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _open_tasks(db, text: str) -> list:
+    return db.execute(
+        "SELECT uid FROM tasks WHERE text = ? AND deleted_at IS NULL", (text,)
+    ).fetchall()
+
+
+def test_changing_a_settled_journal_capture_removes_the_journal_line(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    _quick(client_no_token, "ran five miles", "journal", "2026-06-11T09:00:00-07:00")
+    journal = _quick(client_no_token, "sort the invoices", "journal")
+    day_file = vault_tmp / "journal" / "2026-06-11.md"
+    assert "sort the invoices" in day_file.read_text(encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/{journal['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 200, r.text
+    day = day_file.read_text(encoding="utf-8")
+    assert "- 10:00 sort the invoices" not in day  # no journal line next to the task
+    assert "ran five miles" in day  # its neighbour is untouched
+    assert len(_open_tasks(db, "sort the invoices")) == 1
+    # The day file still holds the new task, and the journal index followed the removal.
+    assert "[ ] sort the invoices" in day
+
+
+def test_changing_a_settled_note_capture_deletes_the_note_so_no_twin_stays(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    note = _quick(client_no_token, "buy lamp oil", "note")
+    path = vault_tmp / note["destination"]
+    assert path.exists()
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 200, r.text
+    assert not path.exists()
+    row = db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note["id"],)).fetchone()
+    assert row["deleted_at"] is not None
+    assert len(_open_tasks(db, "buy lamp oil")) == 1
+
+
+def test_changing_a_settled_note_to_a_note_keeps_it_in_place(client_no_token, vault_tmp, db, fake_capture_router):
+    note = _quick(client_no_token, "lamps again", "note")
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "inbox"})
+
+    assert r.status_code == 200, r.text
+    assert (vault_tmp / note["destination"]).exists()
+    assert db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note["id"],)).fetchone()["deleted_at"] is None
+
+
+def test_a_settled_note_edited_since_capture_is_left_alone(client_no_token, vault_tmp, db, fake_capture_router):
+    note = _quick(client_no_token, "buy lamp oil", "note")
+    path = vault_tmp / note["destination"]
+    path.write_text(path.read_text(encoding="utf-8") + "\nand a wick\n", encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 409, r.text
+    assert path.exists()
+    assert _open_tasks(db, "buy lamp oil") == []
+
+
+def test_a_settled_journal_id_refuses_a_line_that_moved_or_changed(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    journal = _quick(client_no_token, "sort the invoices", "journal")
+    day_file = vault_tmp / "journal" / "2026-06-11.md"
+    original = day_file.read_text(encoding="utf-8")
+
+    def reclassify(item_id: str):
+        return client_no_token.post(f"/api/triage/{item_id}/reclassify", json={"type": "task"})
+
+    # An id without the text digest cannot be checked, so it is refused too.
+    bare = journal["triage_id"].rsplit(":", 1)[0]
+    assert reclassify(bare).status_code == 409
+
+    # A line inserted above: the number now points at another line.
+    lines = original.splitlines(keepends=True)
+    index = next(i for i, line in enumerate(lines) if "sort the invoices" in line)
+    shifted = lines[:index] + ["- 09:59 something else\n"] + lines[index:]
+    day_file.write_text("".join(shifted), encoding="utf-8")
+    assert reclassify(journal["triage_id"]).status_code == 409
+    assert day_file.read_text(encoding="utf-8") == "".join(shifted)
+
+    # The same line edited in place.
+    day_file.write_text(original.replace("sort the invoices", "sort the bills"), encoding="utf-8")
+    assert reclassify(journal["triage_id"]).status_code == 409
+    assert _open_tasks(db, "sort the invoices") == []
+    assert _open_tasks(db, "sort the bills") == []
+
+
+def test_settled_lookup_only_reaches_notes_a_capture_wrote(client_no_token, vault_tmp, db, fake_capture_router):
+    created = client_no_token.post("/api/notes", json={"text": "a note I wrote myself", "source": "pwa"})
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    path = vault_tmp / created.json()["path"]
+    before = path.read_text(encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/note:{note_id}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 404
+    assert path.read_text(encoding="utf-8") == before
+    assert db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note_id,)).fetchone()["deleted_at"] is None
+    assert _open_tasks(db, "a note I wrote myself") == []

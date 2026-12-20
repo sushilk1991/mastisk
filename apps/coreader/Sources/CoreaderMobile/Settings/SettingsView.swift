@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 struct SettingsView: View {
@@ -7,15 +8,16 @@ struct SettingsView: View {
     @State private var editing = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                librarySection
-            }
-            .pageBackground(palette)
-            .navigationTitle("Settings")
-            .task { await app.refreshPending() }
-            .sheet(isPresented: $editing) { ServerEditor() }
+        Form {
+            librarySection
         }
+        .pageBackground(palette)
+        .navigationTitle("Settings")
+        // Inline like every page pushed from More: a large title under More's inline bar
+        // drew over the first section header.
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await app.refreshPending() }
+        .sheet(isPresented: $editing) { ServerEditor() }
     }
 
     // MARK: Library

@@ -5,15 +5,17 @@ import hmac
 import logging
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import yaml
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from mastisk.agents.reminder_engine import create_task_due_reminder
-from mastisk.capture.router import Capture, route_capture
+from mastisk.capture.router import Capture, explicit_capture, preview_capture, route_capture
+from mastisk.capture.triage import journal_triage_id
 from mastisk.content.sync import create_content_file
 from mastisk.idempotency import run_idempotent
 from mastisk.inventory.sync import create_inventory_file
@@ -25,6 +27,7 @@ from mastisk.projects.sync import append_project_log, find_project
 from mastisk.routes.notes import persist_note_capture
 from mastisk.routines.sync import RoutineArchivedError, complete_routine_completion, local_today
 from mastisk.settings import get_settings, read_capture_bearer_token
+from mastisk.tasks.parser import normalize_date_or_datetime
 from mastisk.tasks.sync import append_task_to_host, journal_host_for_today
 
 router = APIRouter(prefix="/api/capture", tags=["capture"])
@@ -64,6 +67,10 @@ class QuickCaptureRequest(BaseModel):
     text: str = Field(min_length=1)
     # Request timestamp used by the router for relative-date resolution.
     ts: str | None = None
+    # The person chose what this is, so no model is asked.
+    kind: Literal["task", "note", "journal"] | None = None
+    # Due date or datetime the person picked for a to-do (needs kind="task").
+    due: str | None = None
 
     @field_validator("text")
     @classmethod
@@ -71,6 +78,22 @@ class QuickCaptureRequest(BaseModel):
         if not v.strip():
             raise ValueError("text must be non-blank")
         return v
+
+    @field_validator("due")
+    @classmethod
+    def _valid_due(cls, v: str | None) -> str | None:
+        return None if v is None else normalize_date_or_datetime(v)
+
+    @model_validator(mode="after")
+    def _due_needs_task(self) -> QuickCaptureRequest:
+        if self.due is not None and self.kind != "task":
+            raise ValueError('due needs kind "task"')
+        return self
+
+
+class CapturePreviewRequest(BaseModel):
+    text: str
+    ts: str | None = None
 
 
 @router.post("", status_code=201)
@@ -104,8 +127,20 @@ async def quick_capture(
         idempotency_key,
         "POST /api/quick-capture",
         req,
-        lambda: route_and_persist_capture(req.text, source="pwa", ts=req.ts),
+        lambda: route_and_persist_capture(
+            req.text, source="pwa", ts=req.ts, kind=req.kind, due=req.due
+        ),
     )
+
+
+@quick_router.post("/quick-capture/preview")
+async def quick_capture_preview(req: CapturePreviewRequest) -> dict:
+    """What a capture will do, as far as it can be known without asking a model.
+
+    ``kind`` is set only when a command phrase fixes it; ``due`` is the date the
+    text resolves to. Nothing is written.
+    """
+    return preview_capture(req.text, req.ts)
 
 
 async def route_and_persist_capture(
@@ -113,14 +148,22 @@ async def route_and_persist_capture(
     *,
     source: Literal["watch", "phone", "pwa", "cli"],
     ts: str | None = None,
+    kind: Literal["task", "note", "journal"] | None = None,
+    due: str | None = None,
 ) -> dict:
-    """Route a text capture and persist it after caller-owned auth checks."""
+    """Route a text capture and persist it after caller-owned auth checks.
 
-    try:
-        routed = await route_capture(text, source=source, ts=ts)
-    except Exception:
-        log.exception("capture router failed; falling back to raw inbox note")
-        return _persist_inbox_fallback(text, source, ts=ts)
+    With ``kind`` the caller has decided, so the router model is skipped.
+    """
+
+    if kind is not None:
+        routed = explicit_capture(text, kind, due=due, ts=ts)
+    else:
+        try:
+            routed = await route_capture(text, source=source, ts=ts)
+        except Exception:
+            log.exception("capture router failed; falling back to raw inbox note")
+            return _persist_inbox_fallback(text, source, ts=ts)
 
     if routed.type == "inbox" or (
         not routed.command_detected and routed.confidence < 0.5
@@ -225,11 +268,9 @@ async def route_and_persist_capture(
             source=source,
             slug_text=text,
             ts=_capture_local_datetime(ts) if ts else None,
-            file_content=(
-                _body_with_capture_frontmatter(routed, needs_triage=needs_triage)
-                if _has_typed_capture_metadata(routed)
-                else routed.body
-            ),
+            # Every captured note carries its capture frontmatter: it is how "Change to..."
+            # tells a capture from any other note.
+            file_content=_body_with_capture_frontmatter(routed, needs_triage=needs_triage),
         )
     except Exception:
         log.exception("capture typed note write failed; falling back to raw inbox note")
@@ -239,6 +280,8 @@ async def route_and_persist_capture(
         "type": routed.type,
         "destination": row["path"],
         "needs_triage": needs_triage,
+        "body": routed.body,
+        "triage_id": f"note:{row['id']}",
     }
 
 
@@ -275,6 +318,9 @@ def _persist_task_capture(capture: Capture, *, ts: str | None, needs_triage: boo
         "type": "task",
         "destination": row["host_path"],
         "needs_triage": needs_triage,
+        "body": row["text"],
+        "due": row.get("due"),
+        "triage_id": f"task:{row['uid']}",
     }
 
 
@@ -292,11 +338,14 @@ def _persist_journal_capture(
         else capture.body
     )
     result = append_log(at.date().isoformat(), body, at, source=source)
+    line_number = _line_number_of(vault_dir() / result["path"], result["line"])
     return {
         "id": result["date"],
         "type": "journal",
         "destination": result["path"],
         "needs_triage": needs_triage,
+        "body": body,
+        "triage_id": journal_triage_id(result["date"], line_number, result["line"]) if line_number else None,
     }
 
 
@@ -512,6 +561,18 @@ def _has_source_word(text: str, word: str) -> bool:
     return re.search(rf"\b{re.escape(word)}\b", text, flags=re.IGNORECASE) is not None
 
 
+def _line_number_of(path: Path, line: str) -> int | None:
+    """1-based number of the last line of ``path`` equal to ``line``."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for number in range(len(lines), 0, -1):
+        if lines[number - 1] == line:
+            return number
+    return None
+
+
 def _date_marker(value: str | None) -> str | None:
     if not value:
         return None
@@ -531,16 +592,23 @@ def _with_capture_domain_tag(tags: list[str], domain: str | None) -> list[str]:
 
 
 def _persist_inbox_fallback(text: str, source: str, *, ts: str | None = None) -> dict:
+    # The flag lives in the note's frontmatter; without it the note would never
+    # reach the triage queue that the needs_triage answer promises.
     row = persist_note_capture(
         body=text,
         source=source,
         ts=_capture_local_datetime(ts) if ts else None,
+        file_content=_body_with_capture_frontmatter(
+            Capture(type="inbox", confidence=0.0, body=text), needs_triage=True
+        ),
     )
     return {
         "id": row["id"],
         "type": "inbox",
         "destination": row["path"],
         "needs_triage": True,
+        "body": text,
+        "triage_id": f"note:{row['id']}",
     }
 
 
@@ -560,10 +628,6 @@ def _capture_local_datetime(value: str | None) -> datetime:
     if current.tzinfo is None:
         current = current.replace(tzinfo=tz)
     return current.astimezone(tz)
-
-
-def _has_typed_capture_metadata(capture: Capture) -> bool:
-    return capture.type not in {"note", "inbox"}
 
 
 def _body_with_capture_frontmatter(capture: Capture, *, needs_triage: bool) -> str:

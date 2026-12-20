@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import Foundation
 import Observation
 import SwiftUI
@@ -6,10 +7,61 @@ import UIKit
 
 /// How the page looks. Saved on the phone, not in the library: it is a taste of this device.
 struct ReaderPrefs: Codable, Equatable {
+    enum Face: String, Codable, CaseIterable, Identifiable {
+        case iowan, newYork, georgia, system
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .iowan: "Iowan"
+            case .newYork: "New York"
+            case .georgia: "Georgia"
+            case .system: "System"
+            }
+        }
+        var css: String {
+            switch self {
+            case .iowan: "'Iowan Old Style', Palatino, Georgia, serif"
+            case .newYork: "ui-serif, 'New York', Georgia, serif"
+            case .georgia: "Georgia, 'Times New Roman', serif"
+            case .system: "system-ui, -apple-system, 'SF Pro Text', sans-serif"
+            }
+        }
+    }
+
+    enum Flow: String, Codable, CaseIterable, Identifiable {
+        case paginated, scrolled
+        var id: String { rawValue }
+        var title: String { self == .paginated ? "Pages" : "Scroll" }
+    }
+
     var theme: ReaderTheme = .automatic
     var fontSize: Double = 18
+    var face: Face = .iowan
+    var lineSpacing: Double = 1.55
+    /// Side margin in points.
+    var margin: Double = 24
+    var justify = false
+    var flow: Flow = .paginated
+    /// PDF: crop each page to its text column when fitting the width, so a wide white margin does not shrink the print.
+    var trimsPDFMargins = true
 
     static let key = "reader.prefs.v1"
+
+    init() {}
+
+    /// Older saved prefs have only theme and size: the rest take their defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ReaderPrefs()
+        theme = try c.decodeIfPresent(ReaderTheme.self, forKey: .theme) ?? d.theme
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? d.fontSize
+        face = try c.decodeIfPresent(Face.self, forKey: .face) ?? d.face
+        lineSpacing = try c.decodeIfPresent(Double.self, forKey: .lineSpacing) ?? d.lineSpacing
+        margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? d.margin
+        justify = try c.decodeIfPresent(Bool.self, forKey: .justify) ?? d.justify
+        flow = try c.decodeIfPresent(Flow.self, forKey: .flow) ?? d.flow
+        trimsPDFMargins = try c.decodeIfPresent(Bool.self, forKey: .trimsPDFMargins) ?? d.trimsPDFMargins
+    }
 
     static func load() -> ReaderPrefs {
         guard let data = UserDefaults.standard.data(forKey: key),
@@ -21,24 +73,24 @@ struct ReaderPrefs: Codable, Equatable {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
-    /// The object `bridge.js` `applySettings` expects: one column, paged, phone margins.
+    /// The object `bridge.js` `applySettings` expects: one column, phone margins.
     func webPayload(theme resolved: ReaderTheme, isArticle: Bool) -> [String: Any] {
         let p = resolved.palette.hex
         return [
             "dark": resolved.isDark,
             "ink": p["ink"]!, "accent": p["accent"]!, "selection": p["selection"]!, "rule": p["rule"]!,
-            "fontFamily": "'Iowan Old Style', Palatino, Georgia, serif",
+            "fontFamily": face.css,
             // Saved articles always take the reading typeface: their own styling is the web's.
             "overrideFonts": isArticle,
             "fontSize": fontSize,
-            "lineHeight": 1.55,
-            "justify": false,
-            "flow": "paginated",
+            "lineHeight": lineSpacing,
+            "justify": justify,
+            "flow": flow.rawValue,
             "animated": true,
             "columns": 1,
             "maxInlineSize": 680,
             "gap": 6,
-            "margin": 24,
+            "margin": margin,
         ]
     }
 }
@@ -52,6 +104,11 @@ final class ReaderModel: Identifiable {
         case loading
         case failed(String)
         case ready
+    }
+
+    struct MarkEdit: Equatable {
+        var id: String
+        var rect: CGRect
     }
 
     enum Sheet: Identifiable, Equatable {
@@ -69,14 +126,26 @@ final class ReaderModel: Identifiable {
     private(set) var phase: Phase = .loading
     private(set) var annotations: [Annotation] = []
     private(set) var selection: SelectionDraft?
-    /// The selection is in the lower half of the page, so its bar goes at the top, out of
-    /// the way.
-    private(set) var selectionIsLow = false
+    /// Where the selection is, in the reading surface's coordinates: the bar sits beside it.
+    private(set) var selectionRect: CGRect = .zero
+    /// A highlight that was tapped, with its place on the surface: its bar edits it.
+    private(set) var markEdit: MarkEdit?
     private(set) var toc: [WebReaderEvent.TOCEntry] = []
+    private(set) var outline: [PDFOutlineItem] = []
+    private(set) var pageCount = 0
+    /// PDF only: the text of the pages as a reflowed column in the reading typeface.
+    var textMode = false
+    /// Opens Ask over this book with the passage; set by the app.
+    var onAsk: @MainActor (String) -> Void = { _ in }
+    /// A highlight with a note is about to be deleted: ask first.
+    var confirmingDelete: String?
+
     private(set) var fraction = 0.0
     private(set) var chapter = ""
     private(set) var pageLabel = ""
     var chromeVisible = true
+    /// Nothing but the page: no bars, no status bar, no footer line. A tap in the middle still shows the controls.
+    private(set) var fullScreen = false
     /// A quiet line on how to turn the page, shown the first time any book is opened.
     private(set) var showsTurnHint = false
     var sheet: Sheet?
@@ -138,6 +207,8 @@ final class ReaderModel: Identifiable {
     }
 
     var palette: Palette { prefs.theme.resolved(scheme).palette }
+    /// Whether a bar of marks is up: over a selection, or over a tapped highlight.
+    var barVisible: Bool { selection != nil || markEdit != nil }
     var title: String { entry.book.title }
     var isPDF: Bool { pdf != nil }
 
@@ -205,9 +276,23 @@ final class ReaderModel: Identifiable {
         prefs.webPayload(theme: prefs.theme.resolved(scheme), isArticle: entry.book.format == .article)
     }
 
+    func toggleFullScreen() {
+        fullScreen.toggle()
+        chromeVisible = !fullScreen
+        showsTurnHint = false
+    }
+
     private func applyAppearance() {
         guard phase == .ready else { return }
+        pdf?.setTrimsMargins(prefs.trimsPDFMargins)
         web?.apply(settings: webSettings)
+        applyPDFTone()
+    }
+
+    private func applyPDFTone() {
+        guard let pdf else { return }
+        let resolved = prefs.theme.resolved(scheme)
+        pdf.apply(theme: resolved, page: UIColor(resolved.palette.page))
     }
 
     // MARK: Events
@@ -227,20 +312,18 @@ final class ReaderModel: Identifiable {
                 pendingFraction = nil
                 web?.go(toFraction: target)
             }
-            // Selecting text makes the page report where it is, too: that is not a page turn.
-            // A different page leaves the selection behind, so drop it.
-            if selection != nil, cfi != currentLocator.cfi {
-                web?.clearSelection()
-                selection = nil
-            }
             relocated(Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter, pageLabel: page.isEmpty ? "" : "p. \(page)")
-        case .selection(let text, let cfi, let chapter, let fraction, let anchorY):
-            selection = SelectionDraft(text: text, locator: Locator(cfi: cfi, fraction: fraction, label: chapter.isEmpty ? nil : chapter), chapter: chapter)
-            selectionIsLow = anchorY > 0.5
+        case .selection(let found):
+            markEdit = nil
+            selection = found.draft
+            selectionRect = found.rect
+        case .penSelection(let found):
+            Task { await highlight(lastColor, draft: found.draft) }
         case .selectionCleared:
             selection = nil
-        case .annotationTapped(let id):
-            sheet = .annotation(id)
+        case .annotationTapped(let id, let rect):
+            selection = nil
+            markEdit = MarkEdit(id: id, rect: rect)
         case .tap(let x):
             tapped(x: x)
         case .externalLink(let url):
@@ -250,23 +333,33 @@ final class ReaderModel: Identifiable {
 
     private func handle(_ event: PDFReaderEvent) {
         switch event {
-        case .opened:
+        case .opened(let count, let outline):
+            pageCount = count
+            self.outline = outline
             phase = .ready
+            pdf?.setTrimsMargins(prefs.trimsPDFMargins)
+            applyPDFTone()
             presentTurnHint()
         case .openFailed(let reason):
             phase = .failed(reason)
         case .relocated(let page, let count):
-            selection = nil
             relocated(Locator.pdfPage(page, of: count), chapter: "", pageLabel: "Page \(page + 1) of \(count)")
-        case .selection(let draft, let anchorY):
+        case .selection(let draft, let rect):
+            markEdit = nil
             selection = draft
-            selectionIsLow = anchorY > 0.5
+            selectionRect = rect
+        case .penSelection(let draft):
+            Task { await highlight(lastColor, draft: draft) }
         case .selectionCleared:
             selection = nil
         case .tap(let x):
             tapped(x: x)
-        case .annotationTapped(let id):
-            sheet = .annotation(id)
+        case .annotationTapped(let id, let rect):
+            selection = nil
+            markEdit = MarkEdit(id: id, rect: rect)
+        case .scrolled(let rect):
+            if let rect { selectionRect = rect }
+            markEdit = nil
         }
     }
 
@@ -284,6 +377,7 @@ final class ReaderModel: Identifiable {
 
     private func tapped(x: Double) {
         showsTurnHint = false
+        if markEdit != nil { markEdit = nil; return }
         if x < 0.22 { previousPage() } else if x > 0.78 { nextPage() } else { chromeVisible.toggle() }
     }
 
@@ -364,11 +458,42 @@ final class ReaderModel: Identifiable {
 
     // MARK: Navigation
 
-    func nextPage() { showsTurnHint = false; web?.next(); pdf?.next() }
-    func previousPage() { showsTurnHint = false; web?.previous(); pdf?.previous() }
+    func nextPage() { showsTurnHint = false; markEdit = nil; web?.next(); pdf?.next() }
+    func previousPage() { showsTurnHint = false; markEdit = nil; web?.previous(); pdf?.previous() }
 
     func go(to item: WebReaderEvent.TOCEntry) {
         web?.go(toHref: item.href)
+        sheet = nil
+    }
+
+    /// The PDF page now on screen (zero-based), in the pages view or the text view.
+    var currentPage: Int { textMode ? textPage : Int((fraction * Double(max(pageCount - 1, 0))).rounded()) }
+
+    /// The page scrubber: jump while dragging, keep the sheet state alone.
+    func scrub(toPage page: Int) {
+        guard page != currentPage else { return }
+        if textMode { textJump = page } else { pdf?.go(toPage: page) }
+    }
+
+    func toggleTextMode() {
+        textMode.toggle()
+        if textMode { textPage = pdf?.pageIndex ?? 0 } else { pdf?.go(toPage: textPage) }
+    }
+
+    /// The first page the text view is showing: the pages view lands on it again, and the
+    /// scrubber and page label follow it.
+    var textPage = 0 {
+        didSet {
+            guard textMode, pageCount > 0, textPage != oldValue else { return }
+            relocated(Locator.pdfPage(textPage, of: pageCount), chapter: "", pageLabel: "Page \(textPage + 1) of \(pageCount)")
+        }
+    }
+
+    /// Set by the scrubber in text mode; the text view scrolls there and clears it.
+    var textJump: Int?
+
+    func go(toPage page: Int) {
+        pdf?.go(toPage: page)
         sheet = nil
     }
 
@@ -385,18 +510,78 @@ final class ReaderModel: Identifiable {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "highlight.lastColor") }
     }
 
-    func highlight(_ color: HighlightColor) async {
-        guard let selection else { return }
+    /// What is selected on the page at this moment, read from the page and not from the
+    /// last report: the report trails a handle drag by a fraction of a second, and a
+    /// colour tapped in that gap must still mark what is on screen.
+    private func liveSelection() async -> SelectionDraft? {
+        if let web { return await web.currentSelection()?.draft }
+        return pdf?.currentDraft()?.draft
+    }
+
+    /// The colour dot: marks the selection, or recolours the highlight whose bar is up.
+    func highlight(_ color: HighlightColor, draft: SelectionDraft? = nil) async {
         lastColor = color
+        if let edit = markEdit, draft == nil {
+            markEdit = nil
+            await self.edit(edit.id, .color(color))
+            return
+        }
+        let found: SelectionDraft?
+        if let draft { found = draft } else { found = await liveSelection() }
+        guard let target = found else {
+            selection = nil
+            return
+        }
         do {
-            let made = try await writer.highlight(selection, color: color, in: entry)
+            let made = try await writer.highlight(target, color: color, in: entry)
             upsert(made)
             web?.clearSelection()
             pdf?.clearSelection()
-            self.selection = nil
+            selection = nil
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func markedOrSelectedText() async -> String? {
+        if let edit = markEdit { return annotations.first { $0.id == edit.id }?.quote }
+        return await liveSelection()?.text
+    }
+
+    func copySelection() async {
+        let text = await markedOrSelectedText()
+        guard let text, !text.isEmpty else { return }
+        UIPasteboard.general.string = text
+        web?.clearSelection()
+        pdf?.clearSelection()
+        selection = nil
+        markEdit = nil
+    }
+
+    func askAboutSelection() async {
+        guard let text = await markedOrSelectedText(), !text.isEmpty else { return }
+        web?.clearSelection()
+        pdf?.clearSelection()
+        selection = nil
+        markEdit = nil
+        onAsk(text)
+    }
+
+    /// The trash button on a tapped highlight: at once, unless it carries a note.
+    func deleteMarked() async {
+        guard let id = markEdit?.id else { return }
+        if let a = annotations.first(where: { $0.id == id }), !a.note.isEmpty {
+            confirmingDelete = id
+        } else {
+            markEdit = nil
+            await delete(id)
+        }
+    }
+
+    func editMarkedNote() {
+        guard let id = markEdit?.id else { return }
+        markEdit = nil
+        sheet = .annotation(id)
     }
 
     func edit(_ id: String, _ change: AnnotationChange) async {
@@ -436,6 +621,13 @@ final class ReaderModel: Identifiable {
         sheet = .newNote
     }
 
+    /// Note from the bar over a selection: what is selected is read at the tap.
+    func beginSelectionNote() async {
+        let live = await liveSelection()
+        noteDraft = NoteDraft(selection: live ?? selection, place: [chapter, pageLabel].filter { !$0.isEmpty }.joined(separator: " · "))
+        sheet = .newNote
+    }
+
     func saveNote(_ text: String) async {
         guard let text = CaptureText.cleaned(text), let draft = noteDraft else { return }
         noteDraft = nil
@@ -468,6 +660,7 @@ final class ReaderModel: Identifiable {
 
     private func forget(_ id: String) {
         edits += 1
+        if markEdit?.id == id { markEdit = nil }
         annotations.removeAll { $0.id == id }
         web?.removeAnnotation(id: id)
         pdf?.remove(id: id)

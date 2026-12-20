@@ -39,6 +39,8 @@ targets:
     dependencies:
       - package: Coreader
         product: CoreaderKit
+      - package: Coreader
+        product: CoreaderUI
       # The `coreader` command rides inside the app (Contents/Helpers) and is linked
       # into ~/.local/bin from Settings.
       - target: CoreaderCLI
@@ -112,12 +114,18 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: Sources/CoreaderMobile
+        excludes: ["Diagram/**"]
       - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+      - path: Sources/CoreaderMobile/Diagram
         type: folder
         buildPhase: resources
     dependencies:
       - package: Coreader
         product: CoreaderKit
+      - package: Coreader
+        product: CoreaderUI
       - sdk: PDFKit.framework
       - sdk: WebKit.framework
     # Debug builds only: let the app talk plain http to the simulator's own loopback (for the
@@ -145,7 +153,7 @@ targets:
         # Where the app looks for Mastisk before anyone types an address. Empty by default:
         # pass COREADER_MASTISK_URL=https://host:port to xcodebuild, never commit a real host.
         COREADER_MASTISK_URL: ""
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         # The Mac target signs ad hoc; a phone needs a real team (Signing & Capabilities).
         CODE_SIGN_STYLE: Automatic
@@ -158,10 +166,44 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CoreaderMastiskURL: "$(COREADER_MASTISK_URL)"
         UILaunchScreen: {}
+        # iPhone stays portrait; iPad turns every way.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         CFBundleURLTypes:
           - CFBundleURLName: com.sushil.coreader.mobile
             CFBundleURLSchemes: [coreader]
+        # "Open in Coreader" / the share sheet's app row for books in Files, Mail and Safari.
+        # Opened books are copied into the library (not edited in place), so the Inbox copy is cleared after.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: Kindle book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.amazon.mobi, com.amazon.azw3]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.amazon.mobi
+            UTTypeDescription: Mobipocket book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [mobi, prc]
+              public.mime-type: [application/x-mobipocket-ebook]
+          - UTTypeIdentifier: com.amazon.azw3
+            UTTypeDescription: Kindle book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [azw3, azw, kf8]
+              public.mime-type: [application/vnd.amazon.ebook]
 
   # XCUITest bundle for the phone app. Run it against a Debug build with a synthetic library
   # (docs/iphone.md, "UI tests"): it reads COREADER_LIBRARY and friends from the test
@@ -180,7 +222,7 @@ targets:
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile.uitests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
 schemes:
   Coreader:

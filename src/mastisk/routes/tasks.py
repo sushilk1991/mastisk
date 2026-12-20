@@ -59,6 +59,8 @@ class TaskCreate(BaseModel):
 
 class TaskPatch(BaseModel):
     checked: bool | None = None
+    text: str | None = None
+    tags: list[str] | None = None
     due: str | None = None
     scheduled: str | None = None
     recurrence: str | None = None
@@ -71,6 +73,13 @@ class TaskPatch(BaseModel):
         if value is None:
             return None
         return normalize_date_or_datetime(value)
+
+    @field_validator("text")
+    @classmethod
+    def _non_blank_text(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("text must be non-blank")
+        return value.strip() if value else value
 
 
 @router.get("")
@@ -154,6 +163,10 @@ async def patch_task_endpoint(uid: str, req: TaskPatch) -> dict:
     # Absolute state, so a replayed request is a no-op instead of a second flip.
     if updates.get("checked") is None or updates["checked"] == task["checked"]:
         updates.pop("checked", None)
+    # Null text or tags means "leave alone", like absent; an empty tags list clears them.
+    for key in ("text", "tags"):
+        if updates.get(key) is None:
+            updates.pop(key, None)
     staleness_days = updates.pop("staleness_days", None)
     staleness_days_set = "staleness_days" in req.model_fields_set
     if updates:

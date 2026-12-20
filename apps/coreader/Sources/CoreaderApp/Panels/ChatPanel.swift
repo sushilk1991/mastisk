@@ -1,5 +1,6 @@
 import AppKit
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The AI side panel: a continuing conversation with the agent CLI found on this Mac.

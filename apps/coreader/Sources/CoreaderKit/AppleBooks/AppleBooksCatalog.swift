@@ -25,10 +25,15 @@ public struct AppleBooksEntry: Sendable, Equatable, Identifiable {
     public var pageCount: Int?
     /// Plain text; Books stores the publisher's HTML.
     public var summary: String?
+    /// False when iCloud holds only a placeholder, or the file's bytes are not on this Mac yet.
+    public var downloaded: Bool = true
+    /// Found in the iCloud Books folder, not in the catalog.
+    public var fromFolder: Bool = false
 
     /// Apple Books' own link to the book. Stored on the imported book, it is what tells a
     /// later import that this book is already here, and "Open Source Page" opens it in Books.
-    public var sourceURL: String { "ibooks://assetid/\(id)" }
+    /// A book known only from the iCloud folder has no Books link, so its id stands in.
+    public var sourceURL: String { fromFolder ? "icloud-books://\(id)" : "ibooks://assetid/\(id)" }
 }
 
 public enum AppleBooksError: Error, LocalizedError, Equatable {

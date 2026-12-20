@@ -376,6 +376,7 @@ export interface AskConversationSummary {
   title: string;
   mode: 'wiki' | 'research';
   context_article_id: string | null;
+  scope?: { kind: 'article' | 'note' | 'book' | 'digest'; id: string; label: string } | null;
   created_at: string;
   updated_at: string;
   message_count: number;

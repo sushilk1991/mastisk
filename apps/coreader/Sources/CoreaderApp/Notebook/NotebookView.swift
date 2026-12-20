@@ -1,5 +1,6 @@
 import AppKit
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -217,7 +218,7 @@ private struct NotebookSidebar: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).labelStyle(palette)
+        Text(title).sectionLabel(palette)
             .padding(.horizontal, 10).padding(.top, 20).padding(.bottom, 6)
     }
 
@@ -298,7 +299,7 @@ private struct NotebookList: View {
                         // In a book the chapter is named once, above its first note.
                         if group.entry != nil, let chapter = note.annotation.chapter, !chapter.isEmpty,
                            index == 0 || group.notes[index - 1].annotation.chapter != chapter {
-                            Text(chapter).labelStyle(palette)
+                            Text(chapter).sectionLabel(palette)
                                 .padding(.top, index == 0 ? 4 : 18).padding(.bottom, 8).padding(.leading, 2)
                         }
                         NotebookRow(notebook: notebook, note: note, showsBook: group.entry == nil)

@@ -11,7 +11,7 @@ extension HubResponse {
 }
 
 enum HubJSON {
-    static let health = #"{"ok": true, "public_url": "https://mini.example.ts.net:8443"}"#
+    static let health = #"{"ok": true, "public_url": "https://mini.example.ts.net:8443", "instance_id": "0123456789abcdef0123456789abcdef"}"#
 
     static let digest = #"""
     {"date": "Tue · Dec 15", "iso_date": "2026-12-15", "prev_date": "2026-12-14", "next_date": null,

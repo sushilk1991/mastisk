@@ -1,5 +1,7 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
+import UIKit
 
 struct NotebookView: View {
     @Environment(AppModel.self) private var app
@@ -20,16 +22,14 @@ struct NotebookView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if app.needsConnection {
-                    ConnectPrompt()
-                } else {
-                    list
-                }
+        Group {
+            if app.needsConnection {
+                ConnectPrompt()
+            } else {
+                list
             }
-            .navigationTitle("Notebook")
         }
+        .navigationTitle("Notebook")
     }
 
     private var shown: [LibraryNote] { query.apply(to: notes) }
@@ -59,13 +59,20 @@ struct NotebookView: View {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.notes) { note in
-                        Button { editing = note } label: { NotebookRow(note: note, showsBook: group.title == nil) }
+                        // A tap opens the book at this passage; everything else is on the long press or a swipe.
+                        Button { open(note) } label: { NotebookRow(note: note, showsBook: group.title == nil) }
                             .accessibilityIdentifier("notebook-row")
+                            .accessibilityHint("Opens the book at this passage")
+                            .contextMenu {
+                                Button { editing = note } label: { Label("Edit Note", systemImage: "square.and.pencil") }
+                                Button { copy(note) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                                Button(role: .destructive) { Task { await remove(note) } } label: { Label("Delete", systemImage: "trash") }
+                            }
                             .swipeActions(edge: .trailing) {
                                 Button("Delete", role: .destructive) { Task { await remove(note) } }
                             }
                             .swipeActions(edge: .leading) {
-                                Button("Open") { open(note) }.tint(palette.accent)
+                                Button("Edit") { editing = note }.tint(palette.accent)
                             }
                     }
                 } header: {
@@ -176,6 +183,12 @@ struct NotebookView: View {
         app.open(note.entry, link: .annotation(bookID: note.entry.id, annotationID: note.annotation.id))
     }
 
+    /// The passage and the note as plain text.
+    private func copy(_ note: LibraryNote) {
+        let text = [note.annotation.quote, note.annotation.note].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        UIPasteboard.general.string = text
+    }
+
     private func replace(_ updated: LibraryNote) {
         if let index = notes.firstIndex(where: { $0.id == updated.id }) { notes[index] = updated }
     }
@@ -213,13 +226,19 @@ private struct NotebookRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            AnnotationRow(annotation: note.annotation)
-            if showsBook {
-                Text(note.entry.book.title).font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary)
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                AnnotationRow(annotation: note.annotation)
+                if showsBook {
+                    Text(note.entry.book.title).font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).lines(1)
+                }
             }
+            // The chevron says the row opens something; an "Open in book" line under every
+            // row only repeated it. VoiceOver hears it as a hint instead.
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
         }
         .contentShape(Rectangle())
+        .accessibilityHint("Opens the book at this passage")
     }
 }
 

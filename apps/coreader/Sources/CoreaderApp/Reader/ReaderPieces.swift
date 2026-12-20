@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 // MARK: - Selection bar
@@ -105,7 +106,7 @@ struct GlanceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(glance.kind.rawValue).labelStyle(palette)
+                Text(glance.kind.rawValue).sectionLabel(palette)
                 Spacer()
                 Button { reader.glance = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.tertiary)
@@ -394,7 +395,7 @@ struct ContentsPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Contents").labelStyle(palette).padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
+            Text("Contents").sectionLabel(palette).padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
             if reader.toc.isEmpty {
                 Text("This document has no table of contents.")
                     .font(Typo.ui(12.5)).foregroundStyle(palette.secondary)
@@ -466,7 +467,7 @@ struct SearchPopover: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Text("\(reader.searchHits.count) match\(reader.searchHits.count == 1 ? "" : "es")")
-                            .labelStyle(palette).padding(.horizontal, 16).padding(.vertical, 10)
+                            .sectionLabel(palette).padding(.horizontal, 16).padding(.vertical, 10)
                         ForEach(reader.searchHits) { hit in
                             Button { reader.go(to: hit.locator) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -508,9 +509,9 @@ struct AppearancePopover: View {
         @Bindable var app = app
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Theme").labelStyle(palette)
+                Text("Theme").sectionLabel(palette)
                 HStack(spacing: 10) {
-                    ForEach(ReaderTheme.allCases) { theme in
+                    ForEach(ReaderTheme.concrete) { theme in
                         let p = theme.palette
                         Button {
                             app.settings.followsSystemAppearance = false
@@ -538,7 +539,7 @@ struct AppearancePopover: View {
 
             if !isPDF {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Text").labelStyle(palette)
+                    Text("Text").sectionLabel(palette)
                     Picker("Typeface", selection: $app.settings.font) {
                         ForEach(ReadingFont.allCases) { Text($0.title).tag($0) }
                     }
@@ -561,7 +562,7 @@ struct AppearancePopover: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Pages").labelStyle(palette)
+                Text("Pages").sectionLabel(palette)
                 Picker("Page turn", selection: isPDF ? $app.settings.pdfPageTurn : $app.settings.pageTurn) {
                     ForEach(PageTurn.allCases) { Text($0.title).tag($0) }
                 }
@@ -588,7 +589,7 @@ struct CitationCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Cited work").labelStyle(palette)
+                Text("Cited work").sectionLabel(palette)
                 Spacer()
                 Button { reader.citation = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.tertiary)

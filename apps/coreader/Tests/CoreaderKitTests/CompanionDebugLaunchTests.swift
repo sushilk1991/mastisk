@@ -9,6 +9,8 @@ import Testing
             ("library", .library), ("notebook", .notebook), ("settings", .settings),
             ("hub.today", .hubToday), ("hub.articles", .hubArticles), ("hub.notes", .hubNotes), ("hub.tasks", .hubTasks),
             ("hub.ask", .hubAsk), ("hub.capture", .hubCapture), ("hub.sync", .hubSync),
+            ("graph", .graph(books: false, focus: nil)), ("graph.books", .graph(books: true, focus: nil)),
+            ("graph.focus:agent-skills", .graph(books: false, focus: "agent-skills")), ("insights", .insights),
             ("book:Dune", .book("Dune")), (" book: The Dune ", .book("The Dune")),
             ("hub.article:skill comp", .hubArticle("skill comp")),
             ("read:Dune", .read("Dune", fraction: nil)),
@@ -27,10 +29,12 @@ import Testing
     }
 
     @Test func actions() {
-        let text = "note:buy milk; capture:call Ana tomorrow;task:Send invoice; check:invoice;uncheck: invoice ;booknote:Dune|a thought | with a bar;status:Dune=reading;status:Dune=to-read;status:Dune=read;sync"
+        let text = "note:buy milk; capture:call Ana tomorrow;task:Send invoice; check:invoice;uncheck: invoice ;booknote:Dune|a thought | with a bar;ask:Dune|a line | with a bar;ask:Dune;status:Dune=reading;status:Dune=to-read;status:Dune=read;sync"
         #expect(DebugLaunch.parseActions(text) == [
             .note("buy milk"), .capture("call Ana tomorrow"), .task("Send invoice"), .check("invoice"), .uncheck("invoice"),
             .bookNote(title: "Dune", text: "a thought | with a bar"),
+            .ask(title: "Dune", selection: "a line | with a bar"),
+            .ask(title: "Dune", selection: nil),
             .status(title: "Dune", .reading), .status(title: "Dune", .toRead), .status(title: "Dune", .read), .sync,
         ])
     }

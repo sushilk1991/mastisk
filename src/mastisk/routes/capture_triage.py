@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from mastisk.capture.triage import (
+    TriageConflictError,
     TriageReclassifyError,
     list_triage_items,
     reclassify_triage_item,
@@ -57,6 +58,8 @@ async def reclassify_capture_triage_endpoint(
         result = reclassify_triage_item(item_id, req.type)
     except TriageReclassifyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except TriageConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="triage item not found")
     return result

@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// Capture and the recent notes. A note typed here is kept on this Mac first, so it is
@@ -16,11 +17,11 @@ struct HubNotes: View {
         let hub = app.hub
         HubPage {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Capture").labelStyle(palette).padding(.bottom, 10)
+                Text("Capture").sectionLabel(palette).padding(.bottom, 10)
                 capture
                     .padding(.bottom, 40)
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Recent notes").labelStyle(palette)
+                    Text("Recent notes").sectionLabel(palette)
                     Spacer()
                     HubStamp(fetchedAt: hub.notes?.fetchedAt, isOffline: hub.notes?.isOffline ?? false)
                 }

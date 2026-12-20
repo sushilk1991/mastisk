@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// The connections card used by both onboarding and Settings.
@@ -192,11 +193,11 @@ struct SettingsView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Library").labelStyle(palette).padding(.top, 18)
+                    Text("Library").sectionLabel(palette).padding(.top, 18)
                     LibrarySection()
-                    Text("Connections").labelStyle(palette).padding(.top, 14)
+                    Text("Connections").sectionLabel(palette).padding(.top, 14)
                     ConnectionsList()
-                    Text("Covers").labelStyle(palette).padding(.top, 14)
+                    Text("Covers").sectionLabel(palette).padding(.top, 14)
                     Toggle(isOn: $app.generatesCovers) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Design covers for papers and plain PDFs").frame(maxWidth: .infinity, alignment: .leading).font(Typo.ui(13.5, weight: .semibold)).foregroundStyle(palette.ink)
@@ -225,7 +226,7 @@ struct SettingsView: View {
                         .background(palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.rule, lineWidth: 0.5))
                     }
-                    Text("Updates").labelStyle(palette).padding(.top, 14)
+                    Text("Updates").sectionLabel(palette).padding(.top, 14)
                     HStack(spacing: 12) {
                         Toggle(isOn: Binding(get: { app.updater.checksAutomatically }, set: { app.updater.checksAutomatically = $0 })) {
                             VStack(alignment: .leading, spacing: 2) {

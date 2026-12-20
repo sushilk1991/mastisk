@@ -616,7 +616,9 @@ def _strip_html(html: str) -> str:
     return html_lib.unescape(re.sub(r"\n{3,}", "\n\n", s)).strip()
 
 
-def _render_markdown(data: dict) -> str:
+def _render_markdown(data: dict, *, body_md: str | None = None) -> str:
+    """The article's vault file. ``body_md`` replaces the sections rendered from HTML: a
+    user's edit is written as they typed it, not as the lossy HTML-to-Markdown projection."""
     lines = [
         "---",
         f"id: {data['id']}",
@@ -630,6 +632,6 @@ def _render_markdown(data: dict) -> str:
         "",
         f"*{data.get('summary', '')}*",
         "",
-        _sections_to_md(data.get("sections", [])),
+        _sections_to_md(data.get("sections", [])) if body_md is None else body_md.strip() + "\n",
     ]
     return "\n".join(lines)

@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import SwiftUI
 
 /// A map of your notes: books, the ideas that recur in them, and the passages in
@@ -158,7 +159,7 @@ struct GraphView: View {
     private var echoes: some View {
         let pairs = graph.edges.filter { $0.kind == .similar }.sorted { $0.strength > $1.strength }.prefix(30)
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Echoes across books").labelStyle(palette)
+            Text("Echoes across books").sectionLabel(palette)
             if pairs.isEmpty {
                 Text(isBuilding ? " " : "When two books say something similar, the pair shows up here. Click any dot or idea on the map to explore.")
                     .font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineSpacing(3)
@@ -184,14 +185,14 @@ struct GraphView: View {
             .map { $0.from == node.id ? $0.to : $0.from }
             .compactMap { cards[$0] }
         VStack(alignment: .leading, spacing: 12) {
-            Text(node.kind == .concept ? "Idea" : (node.kind == .book ? "Book" : "Passage")).labelStyle(palette)
+            Text(node.kind == .concept ? "Idea" : (node.kind == .book ? "Book" : "Passage")).sectionLabel(palette)
             if let card = cards[node.id] {
                 passage(card)
             } else {
                 Text(node.label).font(Typo.display(18)).foregroundStyle(palette.ink)
             }
             if !linked.isEmpty {
-                Text(node.kind == .annotation ? "Connected passages" : "\(linked.count) passage\(linked.count == 1 ? "" : "s")").labelStyle(palette).padding(.top, 6)
+                Text(node.kind == .annotation ? "Connected passages" : "\(linked.count) passage\(linked.count == 1 ? "" : "s")").sectionLabel(palette).padding(.top, 6)
                 ForEach(linked.prefix(25)) { card in
                     passage(card)
                         .padding(10)

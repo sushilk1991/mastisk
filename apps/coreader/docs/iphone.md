@@ -6,13 +6,35 @@ shows the same Mastisk. Everything here was compiled and its logic unit-tested, 
 
 ## What it does
 
-| Tab | Does |
+Navigation is one `AppSection` list (`Sources/CoreaderMobile/Shell/AppSection.swift`). iPhone (compact
+width): tabs Library, Notebook, Today, Ask and More; More lists the rest (Graph, To-dos, Articles, Notes,
+Capture, Settings). iPad (regular width): a sidebar with every section. `SectionRouter.swift` is the one
+place that says what a section shows; roots never make their own `NavigationStack` (the shell does,
+`AppModel.paths` holds the pushed `AppRoute`s). Colours, type and shared components are the `CoreaderUI`
+target.
+
+| Section | Does |
 | --- | --- |
-| Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
-| Reader | PDF (PDFKit) and EPUB / MOBI / AZW3 / saved articles (the bundled foliate web reader in a `WKWebView`). Restores and saves the position; select text for a highlight (five colours) or a note; tap a highlight to edit or delete it; contents, notes list, theme and text size. |
-| Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
-| Mastisk | Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), Tasks (list, add, check), Ask. Plus Capture (+) and a Sync screen (pending and refused changes, Retry / Discard). |
+| Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. The + menu: Import from Files (EPUB, PDF, MOBI, AZW3; also "Open in Coreader" from Files, Mail, Safari), From Apple Books on the Mac (only when Mastisk offers `/api/library/apple-books`: probed once per server, 404/503 hide it; the phone cannot read Books itself), Sync. An import copies the file into the mirror, reads title, author and cover (`EPUBInfo`, PDFKit) and the sync uploads it; a sheet shows each step. Book page and cover long-press: share the book file, its notes (Markdown) or both. Status, rating, progress, download state, Start/Continue. |
+| Reader | EPUB / MOBI / AZW3 / saved articles (bundled foliate reader in a `WKWebView`) and PDF (PDFKit: continuous vertical scroll fitted to the width, pinch, double-tap to the text column, page scrubber, outline and thumbnails, dark and sepia tone, a reflowed Text mode). Select text: one floating bar at the selection (five colours, Note, Copy); the system Copy / Look Up menu is removed. Tap a highlight: its bar (recolour, edit note, copy, delete). Highlights are `notes.md` records (EPUB: CFI; PDF: page, line rectangles and the quote, re-found by quote when the layout moved: `PDFAnchor`). Contents (nested) or Pages/Outline, Appearance (theme, font, size, spacing, margins, justify, pages or scroll). Full screen (button in the top bar): no bars, no status bar, no footer; a tap in the middle brings the controls back. PDF: pages are cropped to their text column when fitting the width (Appearance, Trim page margins); in Text mode the scrubber and page label follow the text. iPad: any orientation, arrow keys and space turn pages, an Apple Pencil stroke highlights (untested on hardware). |
+| Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, add a note to a book. Tap a row: opens the book at that passage (chevron and "Open in book"). Long press or swipe: edit note, copy, delete (with Undo). |
+| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (kind filter All / Concepts / Entities / Sources / Synthesis with the wiki's counts, newest page of each kind, search for the rest; read; Edit title and Markdown body with Preview, conflicts answered 409; Delete behind a confirmation, by swipe or from the page menu), Notes (list; read; Edit the Markdown body, front matter untouched; delete with a confirmation), To-dos (Inbox of captures Mastisk was unsure about, Today with overdue first, days, Anytime, Someday, Logbook; quick add with a natural date; swipe or tap to reschedule, edit and set a reminder), Ask. Capture (+, says what a capture will become and what it became; optional kind and due date; Change to...; offline items listed) and the Sync screen are sheets from each page's toolbar. |
+| Ask | Thread list (history by day, search, swipe to delete, New thread) and the thread (scope chip that can be cleared, Research toggle, pending timer: the API does not stream, numbered source cards with `[Sn]` links, Copy and Share per answer). iPad: list and thread side by side. A thread can be about an article, a note, a book or a digest day (`HubAskScope`; the server keeps it on the conversation). "Ask about this" is on the article, note sheet, book page and Today; each calls `app.ask(scope:selection:)`, which opens the newest thread about that scope (with a New thread button) or an empty one, and carries a `selection` with the next question. Over an open book it is a sheet, so the reading place stays. |
+| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph): **every page and link**, as the web graph draws them (23,190 pages and 93,110 links in the 19 Dec copy, all four kinds, Concepts included). One Metal view draws links and pages as two instanced draws, so pan and zoom only change a few numbers; labels are levels of detail (best linked first, none overlapping). Pan, pinch, +/- and fit buttons, tap a page for a card (Open, Neighbours) with its links lit and the rest faded, double tap or search to bring a neighbourhood into view, kind chips (`FilterChip`: tinted with a check when on, dashed and struck through when off) show and hide kinds; iPad adds an inspector. The layout (`GraphMap`: Barnes-Hut force layout, a disc per kind) is computed once off the main actor and saved in Caches by a fingerprint of the graph. |
+| Insights | Streak, reading time per day and week, highlights per week, books finished, wiki growth (`/api/stats/growth`), clusters, most connected pages. From Today, More or the sidebar. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
+
+## One renderer for Mastisk text
+
+Articles, notes, digest text and Ask answers all go through `MarkdownBlocks.parse` (core) and
+`MarkdownView` (`Sources/CoreaderMobile/Markdown`). `MarkdownCleaner` first removes what must never show:
+front matter, `<!-- -->` comments, HTML (summaries are HTML: `<em>`, `<span class="link">`, `<br>` become
+Markdown or nothing), stray `|---|` rows from broken table captures (rows split by blank lines are
+rejoined into one table). Wiki links `[[label|id]]` open the article. Blocks: headings, nested lists
+and tasks, tables, callouts, code, quotes, rules, images (caption only: the web app does not fetch them
+either) and Mermaid. Mermaid is drawn by Pele in a sealed `WKWebView` (`Diagram/diagram.js`, the web
+app's renderer with its limits and DOMPurify sanitising; rebuild with `scripts/build-diagram.sh`).
+Tap a diagram for a full-screen, zoomable view; source Pele cannot draw shows as text.
 
 ## How it finds things
 
@@ -25,6 +47,8 @@ the app is active. Until the first sync has worked, Library and Notebook show a 
 changes go out on the next sync. Book files download when opened (`ensureLocal`, with a loading
 screen and Cancel); books not on the phone show a cloud glyph. In Debug builds,
 `COREADER_LIBRARY=/abs/path` pins a fixture library (not synced) for the UI tests.
+
+**Server change.** The mirror belongs to the server it was filled from (`MirrorOwner`). "Different" is decided by the daemon's `instance_id` from `/api/health`, not by the address, so moving between its tailnet IP and its HTTPS name keeps the mirror; a daemon that gives no id (or does not answer) is compared by address, and an unreachable new address is looked at again on the next sync instead of wiping. When the address points to a different Mastisk, the mirror and sync state are cleared; if changes were never sent to the old one, an alert asks (discard and switch, or keep the old server).
 
 **Mastisk.** The address is the one typed in onboarding or Settings, else the one built into the
 app (Info.plist `CoreaderMastiskURL`, from build setting `COREADER_MASTISK_URL`, empty by default),
@@ -58,7 +82,7 @@ the private tailnet only, so Tailscale must be on for the phone. There are no cr
   `SyncScheduler`, `LinkTarget`, `LibraryWriter` + `BookEdits` (every write),
   `ShelfLogic`, `HubAddress`, `HubScreens` (state reducer, banners, rows, Sync rows, Ask
   transcript), `MarkdownBlocks`, `CompanionSync` + `CompanionStorage`.
-- `Sources/CoreaderMobile/`: SwiftUI views over those. `Reader/WebReaderController.swift` repeats
+- `Sources/CoreaderMobile/`: SwiftUI views over those (the graph's GPU map is `Graph/GraphRenderer.swift` + `GraphShaders.metal`; `Graph/GraphBench.swift` times it, see below). `Reader/WebReaderController.swift` repeats
   the Mac reader's safety rules: book content is untrusted, only the bundled scripts run (CSP),
   only the main frame may message the app, links open only as http(s)/mailto.
 - The web reader (`Sources/CoreaderApp/Web`) is shared with the Mac, not copied.
@@ -72,8 +96,8 @@ as `<NAME>`). Compiled out of Release builds; read from the launch environment o
 | --- | --- |
 | `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
 | `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
-| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`. |
-| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `status:<title part>=reading\|read\|to-read`, `sync`. |
+| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`, `graph`, `graph.books`, `graph.focus:<article id>`, `insights`. |
+| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `ask:<title part>[\|<selection>]`, `status:<title part>=reading\|read\|to-read`, `sync`. |
 | `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
 
 Plain-http loopback needs `NSAllowsLocalNetworking`. A build-phase script adds it to the built
@@ -122,6 +146,16 @@ look for: the web page's text insets and tap zones on a real screen; whether sel
 placement covers the text; PDF highlight appearance.
 
 Not built (the Mac has them): AI chat and quick Explain, search inside a book, saved figures and
-snips (images show in the Notebook as empty rows), reading-time log and daily review, graph,
+snips (images show in the Notebook as empty rows), reading-time log (the phone shows the Mac's in Insights but does not write its own) and daily review,
 paper tools, PDF theme tint and outline, Dynamic Type scaling (type is the Mac's fixed scale),
 an app icon.
+
+## Graph performance (how to measure)
+
+Release build, `COREADER_GRAPH_BENCH=/abs/path/compact.json` (a saved `/api/graph/compact`) opens the
+wiki graph by itself, times the first frame, pans and zooms for 9 s and writes `graph-bench.json` to the
+app's Documents. iPhone 17 Pro simulator (iOS 26.5), 23,190 pages and 93,110 links: screen open to first
+frame 133 ms with the layout saved (decode 55 ms), 2.1 s the first time (layout 2.0 s); 540 frames while
+panning and zooming, every one on the 60 Hz display's interval, none late; GPU time per frame 0.17 ms on
+average (10 ms worst), CPU encode 0.16 ms. The simulator runs on the Mac's GPU: a phone's numbers will
+differ, and the first layout is slower there. Not measured on a device.
