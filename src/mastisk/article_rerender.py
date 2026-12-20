@@ -11,6 +11,7 @@ is skipped. ``updated_at`` is left alone: it orders the article lists, and a re-
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import TypedDict
 
@@ -23,6 +24,10 @@ from mastisk.vault_io import read_vault_text, write_vault_text
 log = logging.getLogger("mastisk.article_rerender")
 
 _GENERATED_BY = ("Compiler", "Gardener", "Synthesizer")
+
+# Held from the database write through the vault write by a re-render and by a user's edit
+# (``PATCH /api/articles/{id}``), so a re-render never lands over an edit made after it read the row.
+ARTICLE_WRITE_LOCK = threading.Lock()
 
 
 class RerenderReport(TypedDict):
@@ -71,6 +76,11 @@ def _count(report: RerenderReport, article_id: str, outcome: str | None) -> None
 
 def _rerender_one(conn, article_id: str, *, dry_run: bool) -> str | None:
     """None when the article is not generated; else skipped_edited, unchanged, changed or changed+vault."""
+    with ARTICLE_WRITE_LOCK:
+        return _rerender_locked(conn, article_id, dry_run=dry_run)
+
+
+def _rerender_locked(conn, article_id: str, *, dry_run: bool) -> str | None:
     with q.txn(conn):
         row = conn.execute("SELECT * FROM articles WHERE id = ?", (article_id,)).fetchone()
         if row is None:

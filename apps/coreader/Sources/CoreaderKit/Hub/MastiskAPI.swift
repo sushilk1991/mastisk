@@ -48,11 +48,13 @@ public struct MastiskAPI: Sendable {
     }
 
     /// `PATCH /api/articles/{id}`: the title and the Markdown body, made from the version
-    /// whose `updated_at` is `baseUpdatedAt`. A newer version answers 409.
-    public func updateArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String) async throws -> HubArticle {
-        struct Body: Encodable { var title: String; var body_md: String; var base_updated_at: String }
+    /// whose `updated_at` is `baseUpdatedAt` and whose Markdown was `baseBodyMarkdown` (a
+    /// re-render changes the Markdown without changing `updated_at`). A newer version answers 409.
+    public func updateArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String, baseBodyMarkdown: String) async throws -> HubArticle {
+        struct Body: Encodable { var title: String; var body_md: String; var base_updated_at: String; var base_body_sha256: String }
+        let digest = SHA256.hex(of: Data(baseBodyMarkdown.utf8))
         return try await decode(HubArticle.self, from: send(.patch, "/api/articles/\(HubRequest.segment(id))",
-                                                           body: json(Body(title: title, body_md: bodyMarkdown, base_updated_at: baseUpdatedAt)), timeout: 30))
+                                                           body: json(Body(title: title, body_md: bodyMarkdown, base_updated_at: baseUpdatedAt, base_body_sha256: digest)), timeout: 30))
     }
 
     public func deleteArticle(id: String) async throws {

@@ -108,8 +108,10 @@ public final class GraphExplorer {
     /// The pages `node` links to that are not shown yet (the best linked first).
     @discardableResult
     public func expand(_ node: Int, by extra: Int = 24) -> Int {
+        let capacity = Self.limit - members.count
+        guard capacity > 0 else { return 0 }
         let new = data.neighbours(of: node).filter { allowed($0) && !contains($0) }
-            .sorted { data.nodes[$0].degree > data.nodes[$1].degree }.prefix(min(extra, Self.limit - members.count))
+            .sorted { data.nodes[$0].degree > data.nodes[$1].degree }.prefix(min(extra, capacity))
         guard !new.isEmpty else { return 0 }
         replace(with: members + new, fresh: false)
         return new.count
@@ -121,8 +123,13 @@ public final class GraphExplorer {
         if !kinds.contains(data.nodes[node].kind) { kinds.insert(data.nodes[node].kind) }
         guard !contains(node) else { return }
         let near = data.neighbours(of: node).filter(allowed).sorted { data.nodes[$0].degree > data.nodes[$1].degree }
-        let room = max(0, Self.limit - members.count - 1)
-        replace(with: members + [node] + near.filter { !contains($0) }.prefix(min(8, room)), fresh: false)
+        // At the limit, the least linked page on screen makes room for this one.
+        var kept = members
+        if kept.count >= Self.limit, let least = kept.indices.min(by: { data.nodes[kept[$0]].degree < data.nodes[kept[$1]].degree }) {
+            kept.remove(at: least)
+        }
+        let room = max(0, Self.limit - kept.count - 1)
+        replace(with: kept + [node] + near.filter { !contains($0) }.prefix(min(8, room)), fresh: false)
     }
 
     /// Shows or hides a kind; what is on screen of the others stays.

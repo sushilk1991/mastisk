@@ -1,9 +1,14 @@
 """rerender-articles: regenerate compiled articles' Markdown, never a user's edit."""
 from __future__ import annotations
 
+import hashlib
+import threading
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
+from mastisk import article_rerender
 from mastisk.agents.compiler import _sections_to_md
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
@@ -107,3 +112,44 @@ def test_an_edit_made_through_the_api_is_skipped(client, articles):
     got = client.post("/api/articles/rerender", json={}).json()
     assert got["skipped_edited"] == 2 and "fresh" not in got["changed_ids"]
     assert _row("fresh")["body_md"] == "## Detail\nTyped.\n"
+
+
+def test_a_stale_editor_cannot_overwrite_a_rerender_with_lossy_markdown(client, articles):
+    """The phone opened OLD_BODY, the re-render ran, then it saved a title-only edit of OLD_BODY."""
+    opened = _row("gen")
+    client.post("/api/articles/rerender", json={})
+    assert _row("gen")["body_md"] == NEW_BODY
+
+    stale = {"title": "Renamed", "body_md": OLD_BODY, "base_updated_at": opened["updated_at"],
+             "base_body_sha256": hashlib.sha256(OLD_BODY.encode()).hexdigest()}
+    assert client.patch("/api/articles/gen", json=stale).status_code == 409
+    row = _row("gen")
+    assert row["title"] == "Gen" and row["body_md"] == NEW_BODY
+    with connect() as conn:
+        bodies = [r["body"] for r in conn.execute("SELECT body FROM article_sections WHERE article_id = 'gen' ORDER BY idx")]
+    assert bodies == [s["body"] for s in SECTIONS]  # the code block survived
+
+    current = {**stale, "body_md": NEW_BODY, "base_body_sha256": hashlib.sha256(NEW_BODY.encode()).hexdigest()}
+    assert client.patch("/api/articles/gen", json=current).status_code == 200
+
+
+def test_a_rerender_does_not_overwrite_an_edit_saved_while_it_writes_the_vault(client, articles, vault_tmp, monkeypatch):
+    real_write = article_rerender.write_vault_text
+    writing = threading.Event()
+
+    def slow_write(path, content):
+        writing.set()
+        time.sleep(0.4)  # the window in which an edit used to slip in and then be overwritten
+        real_write(path, content)
+
+    monkeypatch.setattr(article_rerender, "write_vault_text", slow_write)
+    rerender = threading.Thread(target=lambda: client.post("/api/articles/rerender", json={}))
+    rerender.start()
+    assert writing.wait(5)
+    edited = "## Detail\nTyped by the user.\n"
+    r = client.patch("/api/articles/gen", json={"title": "Gen", "body_md": edited,
+                                                 "base_updated_at": _row("gen")["updated_at"]})
+    rerender.join()
+    assert r.status_code == 200, r.text
+    assert "Typed by the user." in (vault_tmp / "concepts" / "gen.md").read_text(encoding="utf-8")
+    assert _row("gen")["body_md"] == edited

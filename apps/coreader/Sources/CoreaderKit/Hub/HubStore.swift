@@ -140,8 +140,8 @@ public actor HubStore {
     /// Saves an edit of an article. Never queued and never answered from the cache: an edit
     /// made against a version that has since changed must be seen as a conflict (409), so
     /// this needs Mastisk now.
-    public func saveArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String) async throws -> HubArticle {
-        let saved = try await api.updateArticle(id: id, title: title, bodyMarkdown: bodyMarkdown, baseUpdatedAt: baseUpdatedAt)
+    public func saveArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String, baseBodyMarkdown: String) async throws -> HubArticle {
+        let saved = try await api.updateArticle(id: id, title: title, bodyMarkdown: bodyMarkdown, baseUpdatedAt: baseUpdatedAt, baseBodyMarkdown: baseBodyMarkdown)
         if let body = try? JSONEncoder().encode(saved) { cache.write(Self.articleKey(id), body: body) }
         reachable = true
         return saved

@@ -73,6 +73,18 @@ private let compact = """
         #expect(explorer.members.count == GraphExplorer.limit)
     }
 
+    @Test func revealingAtTheLimitMakesRoomAndExpandingAfterwardsDoesNotCrash() {
+        let explorer = GraphExplorer(wiki())
+        explorer.grow(by: 5_000)
+        explorer.showHubs(count: GraphExplorer.limit)
+        #expect(explorer.members.count == GraphExplorer.limit)
+        let hidden = explorer.data.nodes.indices.first { !explorer.contains($0) }!
+        explorer.reveal(hidden)
+        #expect(explorer.contains(hidden) && explorer.members.count <= GraphExplorer.limit)
+        #expect(explorer.expand(hidden) == 0, "full: nothing more fits, and it must not trap")
+        #expect(explorer.members.count <= GraphExplorer.limit)
+    }
+
     @Test func tappingAPageCanExpandItAndSearchCanReachOneThatIsNotShown() {
         let explorer = GraphExplorer(wiki())
         explorer.showHubs(count: 20)

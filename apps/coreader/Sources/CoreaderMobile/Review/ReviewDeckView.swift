@@ -8,8 +8,7 @@ import SwiftUI
 struct ReviewDeckView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @State private var cards: [LibraryNote] = []
-    @State private var total = 0
+    @State private var deck = ReviewDeck()
     @State private var loaded = false
     @State private var revealed = false
     @State private var problem: String?
@@ -18,8 +17,8 @@ struct ReviewDeckView: View {
         VStack(spacing: 0) {
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let card = cards.first {
-                Text("\(total - cards.count + 1) / \(total)").font(Typo.ui(14, weight: .semibold)).monospacedDigit()
+            } else if let card = deck.current {
+                Text("\(deck.total - deck.cards.count + 1) / \(deck.total)").font(Typo.ui(14, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(palette.secondary).padding(.vertical, 8).accessibilityIdentifier("review-counter")
                 CardFlip(note: card, revealed: revealed, open: { open(card) })
                     .frame(maxWidth: 560).frame(maxWidth: .infinity)
@@ -29,9 +28,9 @@ struct ReviewDeckView: View {
                 Spacer(minLength: 0)
                 controls(card)
             } else {
-                EmptyState(symbol: "checkmark.circle", title: total == 0 ? "Nothing to review yet" : "All caught up",
-                           message: total == 0 ? "Highlights you make while reading come back here as recall cards, a few a day, starting the day after."
-                                              : "You went through today's \(total). The next ones are scheduled for the coming days.")
+                EmptyState(symbol: "checkmark.circle", title: deck.total == 0 ? "Nothing to review yet" : "All caught up",
+                           message: deck.total == 0 ? "Highlights you make while reading come back here as recall cards, a few a day, starting the day after."
+                                              : "You went through today's \(deck.total). The next ones are scheduled for the coming days.")
             }
             if let problem { Text(problem).font(Typo.ui(13)).foregroundStyle(palette.danger).padding() }
         }
@@ -53,6 +52,7 @@ struct ReviewDeckView: View {
                                 .background(button == .easy ? palette.accentFill : palette.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .disabled(deck.isGrading)
                         .accessibilityIdentifier("review-\(button.rawValue.lowercased())")
                     }
                 }
@@ -68,20 +68,23 @@ struct ReviewDeckView: View {
     private func load() async {
         guard let writer = app.writer else { loaded = true; return }
         do {
-            cards = try await writer.reviewQueue()
-            total = cards.count
+            deck = ReviewDeck(cards: try await writer.reviewQueue())
             problem = nil
         } catch { problem = "Could not read your highlights." }
         loaded = true
     }
 
     private func grade(_ card: LibraryNote, _ button: ReviewPrompt.Button) async {
-        guard let writer = app.writer else { return }
+        guard let writer = app.writer, deck.beginGrading() else { return }
         Haptics.commit()
         do {
             try await writer.recordReview(ReviewPrompt.grade(button), annotationID: card.annotation.id)
-            withAnimation { cards.removeFirst(); revealed = false }
-        } catch { problem = "Could not save that grade." }
+            withAnimation { deck.finishGrading(card, saved: true); revealed = false }
+            problem = nil
+        } catch {
+            deck.finishGrading(card, saved: false)
+            problem = "Could not save that grade."
+        }
     }
 
     private func open(_ card: LibraryNote) {

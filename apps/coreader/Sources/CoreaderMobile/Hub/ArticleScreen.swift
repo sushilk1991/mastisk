@@ -76,7 +76,7 @@ struct ArticleScreen: View {
         .sheet(isPresented: $editing) {
             if let article = snapshot?.value, let base = article.updatedAt {
                 MarkdownEditorSheet(heading: "Edit article", showsTitle: true, title: article.title, body: article.bodyMarkdown,
-                                    save: { title, body in try await save(title: title, body: body, base: base) },
+                                    save: { title, body in try await save(title: title, body: body, base: base, baseBody: article.bodyMarkdown) },
                                     reload: { Task { await load() } })
                     .environment(\.palette, palette)
             }
@@ -176,10 +176,10 @@ struct ArticleScreen: View {
         loading = false
     }
 
-    private func save(title: String, body: String, base: String) async throws {
+    private func save(title: String, body: String, base: String, baseBody: String) async throws {
         guard let hub = app.hub else { throw EditFailure.failed("Mastisk has no address. Set it in Settings.") }
         do {
-            let saved = try await hub.saveArticle(id: route.id, title: title, bodyMarkdown: body, baseUpdatedAt: base)
+            let saved = try await hub.saveArticle(id: route.id, title: title, bodyMarkdown: body, baseUpdatedAt: base, baseBodyMarkdown: baseBody)
             snapshot = HubSnapshot(value: saved, fetchedAt: Date(), isOffline: false)
         } catch {
             throw EditFailure(error)

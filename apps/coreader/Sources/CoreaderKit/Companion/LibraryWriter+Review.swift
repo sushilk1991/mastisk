@@ -18,7 +18,7 @@ extension LibraryWriter {
     /// have graded other cards since.
     public func recordReview(_ grade: ReviewGrade, annotationID: String, now: Date = Date()) throws {
         let store = ReviewStore(libraryRoot: library.root)
-        var state = store.load()
+        var state = try store.loadForUpdate()
         ReviewScheduler().record(grade, for: annotationID, in: &state, now: now)
         try store.save(state)
         didWrite?()
@@ -41,4 +41,31 @@ public enum ReviewPrompt {
         switch button { case .again: .forgot; case .good: .good; case .easy: .easy }
     }
     public enum Button: String, Sendable, CaseIterable { case again = "Again", good = "Good", easy = "Easy" }
+}
+
+/// Today's cards and the one grade in flight. A second tap while a grade is being saved is
+/// refused, and the card that comes off is the one that was graded, never "the first".
+public struct ReviewDeck: Sendable {
+    public private(set) var cards: [LibraryNote]
+    public let total: Int
+    public private(set) var isGrading = false
+
+    public init(cards: [LibraryNote] = []) {
+        self.cards = cards
+        total = cards.count
+    }
+
+    public var current: LibraryNote? { cards.first }
+
+    /// False while another grade is still being saved.
+    public mutating func beginGrading() -> Bool {
+        guard !isGrading, current != nil else { return false }
+        isGrading = true
+        return true
+    }
+
+    public mutating func finishGrading(_ card: LibraryNote, saved: Bool) {
+        isGrading = false
+        if saved { cards.removeAll { $0.id == card.id } }
+    }
 }

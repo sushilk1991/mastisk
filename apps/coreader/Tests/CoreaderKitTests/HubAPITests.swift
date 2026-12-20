@@ -187,6 +187,16 @@ import Testing
         #expect(requests.allSatisfy { $0.idempotencyKey == nil })
     }
 
+    @Test func anArticleEditNamesTheMarkdownItWasMadeFrom() async throws {
+        let server = FakeMastisk()
+        _ = try? await MastiskAPI(transport: server).updateArticle(id: "a", title: "T", bodyMarkdown: "new", baseUpdatedAt: "2026-12-15 10:00:00", baseBodyMarkdown: "abc")
+        let sent = try #require(server.requests(.patch, "/api/articles/a").first)
+        let data = try #require(sent.body)
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["base_body_sha256"] as? String == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(body["body_md"] as? String == "new" && body["base_updated_at"] as? String == "2026-12-15 10:00:00")
+    }
+
     @Test func everyWriteCarriesItsIdempotencyKeyAndTheRightBody() async throws {
         let server = FakeMastisk()
         let api = MastiskAPI(transport: server)
