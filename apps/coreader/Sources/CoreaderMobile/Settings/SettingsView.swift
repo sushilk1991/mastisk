@@ -13,6 +13,9 @@ struct SettingsView: View {
         }
         .pageBackground(palette)
         .navigationTitle("Settings")
+        // Inline like every page pushed from More: a large title under More's inline bar
+        // drew over the first section header.
+        .navigationBarTitleDisplayMode(.inline)
         .task { await app.refreshPending() }
         .sheet(isPresented: $editing) { ServerEditor() }
     }
