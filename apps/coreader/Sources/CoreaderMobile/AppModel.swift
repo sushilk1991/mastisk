@@ -202,7 +202,8 @@ final class AppModel {
     func syncLibrary() async {
         guard let remote else { return }
         let report = await remote.sync()
-        guard !report.skipped else { return }
+        // A run that ended because its server was replaced must not report into the new one.
+        guard !report.skipped, remote === self.remote else { return }
         pendingChanges = report.pending
         libraryOffline = report.offline
         if report.offline {
@@ -408,7 +409,12 @@ final class AppModel {
     private func configureRemote(_ url: URL?) async {
         guard url != remoteURL || remote == nil else { return }
         remoteURL = url
-        guard let url, let writer, !libraryIsPinned else { remote = nil; return }
+        // The old instance must stop before anything below wipes the mirror: a run still going
+        // would refill it and rewrite the state file with the old server's library.
+        let old = remote
+        remote = nil
+        await old?.retire()
+        guard let url, let writer, !libraryIsPinned else { return }
         func make() -> RemoteLibrarySync {
             RemoteLibrarySync(transport: URLSessionHubTransport(baseURL: url), writer: writer,
                               stateFile: storage.librarySyncState, backupRoot: storage.conflictBackups)
@@ -427,7 +433,6 @@ final class AppModel {
             // Nothing syncs until the person chooses; the next sync asks again if they have not.
             serverSwitch = ServerSwitch(pending: pending, oldAddress: defaults.string(forKey: Keys.mirrorAddress) ?? "the old server",
                                         newAddress: url.port.map { "\(url.host() ?? ""):\($0)" } ?? url.host() ?? url.absoluteString)
-            remote = nil
             return
         }
         remote = candidate

@@ -25,6 +25,10 @@ import Foundation
 /// unchanged`), so a resend never applies it twice.
 ///
 /// One run at a time: a second `sync()` while one is running returns `Report.skipped`.
+///
+/// `retire()` ends an instance for good (the mirror it fed is about to be wiped or belongs to
+/// another server): its run is cancelled and awaited, and from then on it writes no file and
+/// no state, whatever its transport still answers.
 public actor RemoteLibrarySync {
     public struct Report: Sendable, Equatable {
         /// Files written into the mirror from the server (merges not counted).
@@ -57,6 +61,18 @@ public actor RemoteLibrarySync {
     /// ETags from the last manifest: the freshest the client knows when a download gives none.
     private var serverETags: [String: String] = [:]
     private var running = false
+    private var run: Task<Report, Never>?
+    private var retired = false
+    /// Closed inside the writer's turn by `retire()`, so a write already under way finishes
+    /// first and none starts after.
+    private let gate = Gate()
+
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var open = true
+        var isOpen: Bool { lock.withLock { open } }
+        func close() { lock.withLock { open = false } }
+    }
 
     /// - Parameters:
     ///   - writer: the one the screens write through; the mirror is `writer.library`.
@@ -80,9 +96,27 @@ public actor RemoteLibrarySync {
     /// One pass: pull what the server changed, push what changed here. Never throws; what
     /// went wrong is in the report.
     public func sync() async -> Report {
-        guard !running else { return Report(skipped: true) }
+        guard !running, !retired else { return Report(skipped: true) }
         running = true
-        defer { running = false }
+        let task = Task { await self.pass() }
+        run = task
+        let report = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        run = nil
+        running = false
+        return report
+    }
+
+    /// Stops this instance for good. Returns once its run has ended and nothing it started can
+    /// write any more, so the caller may then wipe the mirror and the state file.
+    public func retire() async {
+        retired = true
+        run?.cancel()
+        _ = await run?.value
+        let gate = gate
+        await writer.perform { _ in gate.close() }
+    }
+
+    private func pass() async -> Report {
         var report = Report()
         do {
             try await pull(&report)
@@ -170,8 +204,10 @@ public actor RemoteLibrarySync {
         guard let fetched = try await fetch(path, etagHint: etagHint) else {
             throw HubError.http(status: 404, message: "The server has no \(path)")
         }
+        let gate = gate
         let stamp = try await writer.perform { library in
-            try Self.install(fetched.data, at: path, in: library.root, replacing: wanted)
+            guard gate.isOpen else { throw CancellationError() }
+            return try Self.install(fetched.data, at: path, in: library.root, replacing: wanted)
         }
         guard let stamp else { return false }
         state.files[path] = Record(etag: fetched.etag, hash: SHA256.hex(of: fetched.data), stamp: stamp)
@@ -218,6 +254,7 @@ public actor RemoteLibrarySync {
         var mergedOnce = false
 
         for _ in 0..<Self.maxRounds {
+            try Task.checkCancellation()
             let headers = precondition.merging(["Content-Type": "application/octet-stream", "Accept": "application/json"]) { first, _ in first }
             let response = try await transport.send(HubRequest(.put, LibraryPath.route(path), body: data, headers: headers, timeout: 120))
             switch response.status {
@@ -235,8 +272,9 @@ public actor RemoteLibrarySync {
                     continue
                 }
                 guard let etag = server.etag else { throw HubError.badResponse("No ETag for \(path).") }
-                let merge = try await writer.perform { [backupRoot, now] library in
-                    try Self.merge(server.data, into: path, in: library.root, backupRoot: backupRoot, now: now())
+                let merge = try await writer.perform { [backupRoot, now, gate] library in
+                    guard gate.isOpen else { throw CancellationError() }
+                    return try Self.merge(server.data, into: path, in: library.root, backupRoot: backupRoot, now: now())
                 }
                 if !mergedOnce { report.merged += 1; mergedOnce = true }
                 data = merge.data
@@ -336,7 +374,7 @@ public actor RemoteLibrarySync {
     }
 
     private func saveState() {
-        guard let data = try? JSONEncoder().encode(state) else { return }
+        guard !retired, let data = try? JSONEncoder().encode(state) else { return }
         try? AtomicFile.write(data, to: stateFile)
     }
 
