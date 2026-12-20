@@ -7,10 +7,12 @@ struct TodayView: View {
     /// Today's to-dos come from the same list as the To-dos page.
     let todos: HubListModel<[HubTaskRow]>
     let extras: TodayExtras
+    let routines: HubListModel<[HubRoutine]>
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @State private var choosingFocus = false
     @State private var guru = GuruGlance()
+    @State private var routineProblem: String?
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -34,7 +36,9 @@ struct TodayView: View {
                     GuruTodaySection(glance: guru)
                     let sections = TodayExtrasSections(extras: extras, todos: todos.state.value ?? [], choosingFocus: $choosingFocus)
                     sections
+                    sections.calendarSection
                     todaySection
+                    routinesSection
                     sections.attentionSections
                     Section("Journal") {
                         JournalLogField(day: TodoDay.string(Date())) { await extras.reload() }
@@ -85,6 +89,7 @@ struct TodayView: View {
         .task {
             await model.loadIfStale()
             await todos.loadIfStale()
+            await routines.loadIfStale()
             await extras.load()
             await guru.load(app)
         }
@@ -120,9 +125,27 @@ struct TodayView: View {
         }
     }
 
+    /// Today's routines, to check off here. Nothing shows until there are some.
+    @ViewBuilder private var routinesSection: some View {
+        if let rows = routines.state.value, !rows.isEmpty {
+            Section {
+                ForEach(rows) { routine in RoutineRow(routine: routine, model: routines, problem: $routineProblem) }
+                if let routineProblem { Text(routineProblem).font(Typo.ui(13)).foregroundStyle(palette.danger) }
+                Button { app.show(.routines) } label: {
+                    HStack { Text("All routines"); Spacer(); Image(systemName: "chevron.right").font(.caption) }.frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("today-all-routines")
+            } header: {
+                HStack { Text("Routines"); Spacer(); Text("\(rows.filter(\.completedToday).count)/\(rows.count)").foregroundStyle(palette.tertiary) }
+            }
+            .accessibilityIdentifier("today-routines")
+        }
+    }
+
     private func refresh() async {
         await model.reload()
         await todos.reload()
+        await routines.reload()
         await extras.reload()
         await guru.load(app)
         await app.refreshStatus()
