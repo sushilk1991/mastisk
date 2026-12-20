@@ -22,6 +22,15 @@ struct RootView: View {
                 .sheet(isPresented: $app.askSheet) { AskSheet().environment(\.palette, session.palette) }
         }
         .sheet(item: $app.webPage) { SafariView(url: $0.url).ignoresSafeArea() }
+        .sheet(item: $app.importSession) { BookImportSheet(session: $0).environment(\.palette, palette) }
+        .alert("Switch to a different Mastisk?", isPresented: Binding(get: { app.serverSwitch != nil }, set: { _ in }), presenting: app.serverSwitch) { change in
+            Button("Discard \(change.pending == 1 ? "1 change" : "\(change.pending) changes") and switch", role: .destructive) {
+                Task { await app.discardChangesAndSwitch() }
+            }
+            Button("Keep the old server", role: .cancel) { Task { await app.keepOldServer() } }
+        } message: { change in
+            Text("This phone's library came from \(change.oldHost), and \(change.pending == 1 ? "1 change" : "\(change.pending) changes") (notes, highlights or books) never reached it. Switching to \(change.newAddress) replaces the library on this phone, so they would be lost. Keep the old server to let them send first.")
+        }
         .sheet(item: $app.hubSheet) { sheet in
             switch sheet {
             case .capture: SectionRouter(section: .capture).environment(\.palette, palette)

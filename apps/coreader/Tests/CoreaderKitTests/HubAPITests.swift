@@ -38,10 +38,12 @@ import Testing
     }
 
     @Test func appleBooksListAndImport() async throws {
-        let list = try await Self.api("/api/library/apple-books", .json("""
+        let reply = try await Self.api("/api/library/apple-books", .json("""
             {"books": [{"id": "A1", "title": "Moby-Dick", "author": "Herman Melville", "format": "epub", "size": 4200, "imported": false, "downloaded": false, "bookId": null},
-                       {"id": "A2", "title": "A Paper", "author": "", "format": "pdf", "size": null, "imported": true, "bookId": "b2"}]}
+                       {"id": "A2", "title": "A Paper", "author": "", "format": "pdf", "size": null, "imported": true, "bookId": "b2"}], "mac": "Studio Mac"}
             """)).0.appleBooks()
+        #expect(reply.mac == "Studio Mac")
+        let list = reply.books
         #expect(list.map(\.id) == ["A1", "A2"] && list[0].size == 4200 && list[1].size == nil)
         #expect(list.map(\.imported) == [false, true] && list[1].bookId == "b2")
         #expect(list.map(\.downloaded) == [false, true], "a server that does not say counts the book as downloaded")

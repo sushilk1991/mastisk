@@ -68,14 +68,16 @@ def _use(tmp_path: Path, data_tmp: Path, lib: Path, body: str) -> Path:
 
 
 def test_list_runs_the_command_against_the_served_library(
-    client: TestClient, tmp_path: Path, data_tmp: Path, lib: Path
+    client: TestClient, tmp_path: Path, data_tmp: Path, lib: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script = _use(tmp_path, data_tmp, lib, f"echo '{json.dumps(LISTING)}'\n")
+    monkeypatch.setattr("mastisk.routes.apple_books._mac_name", lambda: "Studio Mac")
 
     response = client.get(BASE)
 
     assert response.status_code == 200
-    assert response.json() == {"books": LISTING}
+    # `mac` is what the phone shows in "From Apple Books on ...".
+    assert response.json() == {"books": LISTING, "mac": "Studio Mac"}
     assert _argv(script) == ["apple-books", "list", "--library", str(lib), "--json", "--"]
 
 

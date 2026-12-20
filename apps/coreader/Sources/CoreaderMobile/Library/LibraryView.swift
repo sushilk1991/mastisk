@@ -9,6 +9,9 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var shelfWidth: CGFloat = 0
     @State private var showAppleBooks = false
+    @State private var picking = false
+    @State private var sharePayload: BookSharing.Payload?
+    @State private var shareProblem: String?
 
     var body: some View {
         Group {
@@ -46,6 +49,7 @@ struct LibraryView: View {
                         NavigationLink(value: AppRoute.book(entry.id)) { BookCard(entry: entry, width: grid.cardWidth) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("book-\(entry.id)")
+                            .contextMenu { BookShareButtons(entry: entry) { share($0, entry) } }
                     }
                 }
                 .padding(ShelfGrid.margin)
@@ -56,11 +60,17 @@ struct LibraryView: View {
         .searchable(text: $filter.query, prompt: "Title, author or tag")
         .refreshable { await app.sync(); await app.reloadBooks() }
         .sheet(isPresented: $showAppleBooks) { AppleBooksImportView() }
+        .sheet(item: $sharePayload) { ShareSheet(items: $0.items).presentationDetents([.medium, .large]) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: BookFileTypes.picker, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { app.importBooks(from: urls) }
+        }
+        .alert("Could not share", isPresented: Binding(get: { shareProblem != nil }, set: { if !$0 { shareProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(shareProblem ?? "")
+        }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { showAppleBooks = true } label: { Label("Import from Apple Books", systemImage: "square.and.arrow.down") }
-                    .accessibilityIdentifier("apple-books-button")
-            }
+            ToolbarItem(placement: .topBarLeading) { addMenu }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort by", selection: $filter.sort) {
@@ -74,6 +84,35 @@ struct LibraryView: View {
         }
     }
 
+    /// Every way a book gets here, in one place.
+    private var addMenu: some View {
+        Menu {
+            Button { picking = true } label: { Label("Import from Files…", systemImage: "folder") }
+                .accessibilityIdentifier("import-files")
+            if case .available(let mac) = app.appleBooks {
+                Button { showAppleBooks = true } label: { Label("From Apple Books on \(mac)", systemImage: "books.vertical") }
+                    .accessibilityIdentifier("apple-books-button")
+            }
+            Divider()
+            Button { Task { await app.sync(); await app.reloadBooks() } } label: {
+                Label(app.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(app.isSyncing)
+            .accessibilityIdentifier("library-sync")
+        } label: {
+            Label("Add books", systemImage: "plus")
+        }
+        .accessibilityIdentifier("library-add")
+    }
+
+    private func share(_ kind: BookSharing.Kind, _ entry: BookEntry) {
+        Task {
+            let prepared = await BookSharing.prepare(kind, entry: entry, app: app)
+            sharePayload = prepared.payload
+            shareProblem = prepared.problem
+        }
+    }
+
     @ViewBuilder
     private var emptyState: some View {
         VStack(spacing: 8) {
@@ -84,8 +123,10 @@ struct LibraryView: View {
                 Button("Clear filters") { filter = ShelfFilter(sort: filter.sort) }
             } else {
                 Text("No books yet").font(Typo.display(20)).foregroundStyle(palette.ink)
-                Text("Add books on your Mac, or import them from Apple Books with the button above. They appear here after the next sync.")
+                Text("Tap + to import EPUB, PDF, MOBI or AZW3 files from Files. Books added on your Mac appear here after the next sync.")
                     .font(Typo.ui(15)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+                Button { picking = true } label: { Label("Import from Files", systemImage: "folder") }
+                    .buttonStyle(.borderedProminent).tint(palette.accentFill).controlSize(.large).padding(.top, 8)
             }
         }
         .padding(40)

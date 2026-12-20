@@ -14,8 +14,8 @@ struct ReaderScreen: View {
             palette.page.ignoresSafeArea()
             // The bars overlay fixed margins, so showing or hiding them never re-flows the page.
             surface
-                .padding(.top, 44)
-                .padding(.bottom, 48)
+                .padding(.top, model.fullScreen ? 6 : 44)
+                .padding(.bottom, model.fullScreen ? 6 : 48)
             switch model.phase {
             case .ready:
                 chrome(palette)
@@ -27,7 +27,8 @@ struct ReaderScreen: View {
         }
         .environment(\.palette, palette)
         .tint(palette.accent)
-        .statusBarHidden(!model.chromeVisible && model.phase == .ready)
+        .statusBarHidden((model.fullScreen || !model.chromeVisible) && model.phase == .ready)
+        .persistentSystemOverlays(model.fullScreen && !model.chromeVisible ? .hidden : .automatic)
         .preferredColorScheme(model.prefs.theme == .automatic ? nil : (model.prefs.theme.isDark ? .dark : .light))
         .task {
             model.scheme = scheme
@@ -61,6 +62,7 @@ struct ReaderScreen: View {
             Button("Previous page") { model.previousPage() }.keyboardShortcut(.leftArrow, modifiers: [])
             Button("Previous page") { model.previousPage() }.keyboardShortcut(.space, modifiers: .shift)
             Button("Previous page") { model.previousPage() }.keyboardShortcut(.upArrow, modifiers: [])
+            Button("Full screen") { model.toggleFullScreen() }.keyboardShortcut("f", modifiers: [.command, .control])
         }
         .opacity(0)
         .allowsHitTesting(false)
@@ -102,7 +104,7 @@ struct ReaderScreen: View {
             }
             if model.chromeVisible && !model.barVisible {
                 bottomBar(palette).transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
+            } else if !model.fullScreen {
                 quietFooter(palette)
             }
         }
@@ -158,6 +160,12 @@ struct ReaderScreen: View {
                 .lines(1)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
+            Button { model.toggleFullScreen() } label: {
+                Image(systemName: model.fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.body.weight(.semibold)).tapTarget()
+            }
+            .accessibilityLabel(model.fullScreen ? "Exit full screen" : "Full screen")
+            .accessibilityIdentifier("reader-fullscreen")
             Menu {
                 if !model.toc.isEmpty || !model.outline.isEmpty || model.isPDF {
                     Button { model.sheet = .contents } label: { Label(model.isPDF ? "Pages and Outline" : "Contents", systemImage: "list.bullet") }
@@ -184,7 +192,7 @@ struct ReaderScreen: View {
 
     private func bottomBar(_ palette: Palette) -> some View {
         VStack(spacing: 6) {
-            if model.isPDF && model.pageCount > 1 && !model.textMode {
+            if model.isPDF && model.pageCount > 1 {
                 Slider(value: Binding(get: { Double(model.currentPage) }, set: { model.scrub(toPage: Int($0.rounded())) }),
                        in: 0...Double(model.pageCount - 1), step: 1)
                     .tint(palette.accent)

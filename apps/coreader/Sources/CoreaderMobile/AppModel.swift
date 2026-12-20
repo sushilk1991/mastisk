@@ -19,6 +19,30 @@ final class AppModel {
         static let manualAddress = "hub.manualAddress"
         static let hasSynced = "library.hasSynced"
         static let lastLibrarySync = "library.lastSync"
+        /// Which server the library mirror was filled from (`MirrorOwner.key`) and the address typed for it.
+        static let mirrorServer = "library.mirrorServer"
+        static let mirrorAddress = "library.mirrorAddress"
+    }
+
+    /// The address now in use is a different Mastisk from the one this phone's library copy came from,
+    /// and `pending` changes on the phone never reached the old one: the person decides.
+    struct ServerSwitch: Equatable {
+        var pending: Int
+        var oldAddress: String
+        var newAddress: String
+
+        /// "host" or "host:port" of the server the library came from.
+        var oldHost: String {
+            guard let url = URL(string: oldAddress), let host = url.host() else { return "another Mastisk" }
+            return url.port.map { "\(host):\($0)" } ?? host
+        }
+    }
+
+    /// Whether the Mac that hosts Mastisk can show its Apple Books library: found by asking once per server.
+    enum AppleBooksOffer: Equatable {
+        case unknown
+        case available(mac: String)
+        case unavailable
     }
 
     /// Where the app is. Navigation is held here (not in the views) so a link or the debug
@@ -59,6 +83,14 @@ final class AppModel {
     private(set) var libraryProblem: String?
     private(set) var libraryOffline = false
     private(set) var isConnecting = false
+    private(set) var serverSwitch: ServerSwitch?
+    /// A batch of books being added from Files, or sent here from another app.
+    var importSession: BookImportSession?
+    private(set) var appleBooks = AppleBooksOffer.unknown
+    /// What the probe found, so the Apple Books sheet opens with a list.
+    private(set) var appleBookList: [HubAppleBook] = []
+    private var appleBooksProbedFor: URL?
+    private var isProbingAppleBooks = false
     private var remote: RemoteLibrarySync?
     private var remoteURL: URL?
     private var scheduler: SyncScheduler?
@@ -123,6 +155,7 @@ final class AppModel {
         defer { isSyncing = false }
         await configureHub()
         await syncLibrary()
+        Task { await probeAppleBooks() }
         let report = await syncer.run(hub: hub)
         if let status = report.hub { hubStatus = status }
         if report.hub != nil, !report.skipped { lastHubAttempt = Date() }
@@ -338,7 +371,7 @@ final class AppModel {
         let resolution = resolved
         #endif
         hubAddress = resolution
-        configureRemote(resolution.address?.url)
+        await configureRemote(resolution.address?.url)
         guard let url = resolution.address?.url else {
             hub = nil
             screens = nil
@@ -354,6 +387,8 @@ final class AppModel {
             screens = HubScreens(hub: store)
             hubURL = url
             hubProblem = nil
+            appleBooks = .unknown
+            appleBookList = []
             Task {
                 await screens?.showCurrent()
                 hubStatus = await store.status()
@@ -366,13 +401,129 @@ final class AppModel {
         }
     }
 
-    /// The library sync talks to the same address as the Hub store.
-    private func configureRemote(_ url: URL?) {
+    /// The library sync talks to the same address as the Hub store. A different server than the
+    /// one the mirror came from clears the mirror first (`MirrorOwner`), or asks when changes
+    /// on this phone were never sent.
+    private func configureRemote(_ url: URL?) async {
         guard url != remoteURL || remote == nil else { return }
         remoteURL = url
         guard let url, let writer, !libraryIsPinned else { remote = nil; return }
-        remote = RemoteLibrarySync(transport: URLSessionHubTransport(baseURL: url), writer: writer,
-                                   stateFile: storage.librarySyncState, backupRoot: storage.conflictBackups)
+        func make() -> RemoteLibrarySync {
+            RemoteLibrarySync(transport: URLSessionHubTransport(baseURL: url), writer: writer,
+                              stateFile: storage.librarySyncState, backupRoot: storage.conflictBackups)
+        }
+        let first = make()
+        var candidate = first
+        let key = MirrorOwner.key(for: url)
+        switch await MirrorOwner.decide(stored: defaults.string(forKey: Keys.mirrorServer), current: key, pending: { await first.pendingChanges() }) {
+        case .keep(let remember):
+            if remember { rememberMirror(url) }
+            serverSwitch = nil
+        case .reset:
+            await clearMirror(for: url)
+            candidate = make()
+        case .ask(let pending):
+            // Nothing syncs until the person chooses; the next sync asks again if they have not.
+            serverSwitch = ServerSwitch(pending: pending, oldAddress: defaults.string(forKey: Keys.mirrorAddress) ?? "the old server",
+                                        newAddress: url.port.map { "\(url.host() ?? ""):\($0)" } ?? url.host() ?? url.absoluteString)
+            remote = nil
+            return
+        }
+        remote = candidate
+    }
+
+    private func rememberMirror(_ url: URL) {
+        defaults.set(MirrorOwner.key(for: url), forKey: Keys.mirrorServer)
+        defaults.set(url.absoluteString, forKey: Keys.mirrorAddress)
+    }
+
+    /// Empties this phone's library copy: it belongs to another server.
+    private func clearMirror(for url: URL) async {
+        session = nil
+        try? storage.resetLibraryMirror()
+        rememberMirror(url)
+        hasSynced = false
+        lastLibrarySync = nil
+        pendingChanges = 0
+        libraryProblem = nil
+        defaults.removeObject(forKey: Keys.hasSynced)
+        defaults.removeObject(forKey: Keys.lastLibrarySync)
+        books = []
+        notDownloaded = []
+        serverSwitch = nil
+        await reloadBooks()
+    }
+
+    /// The alert's "Discard and switch": the unsent changes are given up.
+    func discardChangesAndSwitch() async {
+        guard let url = remoteURL else { return }
+        await clearMirror(for: url)
+        remoteURL = nil
+        await sync()
+    }
+
+    /// The alert's "Keep the old server": the address goes back to where the library came from.
+    func keepOldServer() async {
+        let old = defaults.string(forKey: Keys.mirrorAddress) ?? ""
+        serverSwitch = nil
+        await saveManualAddress(old)
+        await sync()
+    }
+
+    // MARK: Apple Books on the Mac
+
+    /// Asks the Mac that hosts Mastisk for its Apple Books library, once per server. An iPhone
+    /// cannot read Apple Books itself (its sandbox), so the entry shows only when the server
+    /// can: 404 (a Mastisk without the route) and 503 (no Apple Books, no `coreader` command)
+    /// hide it. No answer at all is not an answer: it is asked again on the next sync.
+    func probeAppleBooks() async {
+        guard let api = hub?.api, let url = hubURL, appleBooksProbedFor != url, !isProbingAppleBooks else { return }
+        isProbingAppleBooks = true
+        defer { isProbingAppleBooks = false }
+        do {
+            let list = try await api.appleBooks()
+            guard url == hubURL else { return }
+            appleBookList = list.books
+            appleBooks = .available(mac: Self.macName(list.mac, server: url))
+            appleBooksProbedFor = url
+        } catch HubError.http(let status, _) where status == 404 || status == 503 {
+            guard url == hubURL else { return }
+            appleBooks = .unavailable
+            appleBooksProbedFor = url
+        } catch {
+            // Unreachable or an odd answer: leave it unknown and ask again later.
+        }
+    }
+
+    /// "Studio Mac": what the Apple Books entry calls the Mac that hosts Mastisk.
+    var appleBooksMac: String {
+        if case .available(let mac) = appleBooks { return mac }
+        return hubURL.map { Self.macName(nil, server: $0) } ?? "your Mac"
+    }
+
+    /// The Mac's own name when Mastisk gives it, else the server's host name.
+    static func macName(_ name: String?, server: URL) -> String {
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+        return (server.host() ?? "your Mac").split(separator: ".").first.map(String.init) ?? "your Mac"
+    }
+
+    /// The sheet refreshed the list: keep it for the next time.
+    func updateAppleBookList(_ list: [HubAppleBook]) { appleBookList = list }
+
+    // MARK: Adding books
+
+    /// Books picked in Files, or handed over by another app ("Open in Coreader"): copied into the
+    /// library, then sent to Mastisk by the next sync, which this starts at once.
+    func importBooks(from urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if library == nil { openLibrary() }
+        if let running = importSession, !running.isFinished {
+            linkNotice = "Books are still being added. Try again in a moment."
+            return
+        }
+        let batch = BookImportSession(urls: urls)
+        importSession = batch
+        Task { await batch.run(app: self) }
     }
 
     func saveManualAddress(_ text: String) async {
