@@ -14,6 +14,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case podcasts
     case roundtables
     case projects, routines, people, inventory, content, quotes
+    case threads
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -33,6 +34,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .capture: "Capture"
         case .settings: "Settings"
         case .roundtables: "Roundtables"
+        case .threads: "Threads"
         case .podcasts: "Podcasts"
         case .learning: "Guru"
         case .review: "Review"
@@ -64,6 +66,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .capture: "square.and.pencil"
         case .settings: "gearshape"
         case .roundtables: "bubble.left.and.bubble.right"
+        case .threads: "text.quote"
         case .podcasts: "headphones"
         case .learning: "graduationcap"
         case .review: "rectangle.stack"
@@ -96,7 +99,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     /// The sidebar's groups, and the More list's (minus the sections that have a tab).
     static let groups: [Group] = [
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
-        Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .search]),
+        Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .threads, .search]),
         Group(title: "Think", sections: [.journal, .openQuestions, .learning, .review]),
         Group(title: "Personal", sections: [.projects, .routines, .people, .inventory, .content, .quotes]),
         Group(title: "Explore", sections: [.suggestions, .podcasts, .roundtables]),
@@ -124,4 +127,5 @@ enum AppRoute: Hashable {
     case inventoryItem(String)
     case contentItem(String)
     case quote(String)
+    case tweetThread(Int)
 }

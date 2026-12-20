@@ -3,7 +3,9 @@ import CoreaderUI
 import SwiftUI
 
 /// A Mastisk article: from the cache at once, refreshed from the server when it can be.
-/// Edit (title and Markdown body) and Delete are in the menu.
+/// What it shows is for reading: the title, summary, text, related pages, pages that link
+/// here and sources. Ids, commit hashes and file paths in the text are left out
+/// (`HumanText`); the page on the server is unchanged. Edit, Write a thread and Delete are in the menu.
 struct ArticleScreen: View {
     let route: ArticleRoute
     @Environment(AppModel.self) private var app
@@ -15,11 +17,15 @@ struct ArticleScreen: View {
     @State private var editing = false
     @State private var confirmingDelete = false
     @State private var deleting = false
+    @State private var writingThread = false
+
+    /// While the page loads, a link that carried only an id shows it as words.
+    private var title: String { snapshot?.value.title ?? HumanText.title(fromID: route.title) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(snapshot?.value.title ?? route.title).font(Typo.display(26, weight: .semibold)).foregroundStyle(palette.ink)
+                Text(title).font(Typo.display(26, weight: .semibold)).foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("article-title")
                 if let snapshot {
@@ -33,17 +39,8 @@ struct ArticleScreen: View {
                         Text(summary).font(Typo.serif(18, italic: true)).foregroundStyle(palette.secondary).lineSpacing(4)
                             .accessibilityIdentifier("article-summary")
                     }
-                    MarkdownView(markdown: snapshot.value.bodyMarkdown).padding(.top, 4)
+                    MarkdownView(markdown: HumanText.body(snapshot.value.bodyMarkdown)).padding(.top, 4)
                     linked(snapshot.value)
-                    ForEach(Array(snapshot.value.sourceList.enumerated()), id: \.offset) { _, source in
-                        if let title = source.title ?? source.url {
-                            if let link = source.url.flatMap(URL.init(string:)), WebReaderController.mayOpen(link) {
-                                Link(title, destination: link).font(Typo.ui(13))
-                            } else {
-                                Text(title).font(Typo.ui(13)).foregroundStyle(palette.secondary)
-                            }
-                        }
-                    }
                 } else if loading {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
@@ -58,7 +55,7 @@ struct ArticleScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    app.ask(scope: .article(id: route.id, title: snapshot?.value.title ?? route.title))
+                    app.ask(scope: .article(id: route.id, title: title))
                 } label: { Label("Ask about this", systemImage: "sparkles") }
                     .accessibilityIdentifier("ask-about-article")
             }
@@ -66,6 +63,9 @@ struct ArticleScreen: View {
                 Menu {
                     Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
                         .disabled(snapshot?.value.updatedAt == nil || snapshot?.isOffline == true)
+                    Button { Task { await writeThread() } } label: { Label("Write a thread", systemImage: AppSection.threads.symbol) }
+                        .disabled(snapshot == nil || writingThread)
+                        .accessibilityIdentifier("write-thread")
                     Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete", systemImage: "trash") }
                         .disabled(snapshot == nil)
                 } label: { Label("More", systemImage: "ellipsis.circle") }
@@ -85,7 +85,7 @@ struct ArticleScreen: View {
             Button("Delete article", role: .destructive) { Task { await delete() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\"\(snapshot?.value.title ?? route.title)\" is removed from Mastisk, with its links. This cannot be undone.")
+            Text("\"\(title)\" is removed from Mastisk, with its links. This cannot be undone.")
         }
     }
 
@@ -96,22 +96,22 @@ struct ArticleScreen: View {
         }
     }
 
-    /// The pages this one links to (Mastisk's `related`), and a way into the graph at this page.
+    /// Pages this one links to and pages that link to it, each a full-width row that opens
+    /// the page, then sources, then a way into the graph at this page.
     @ViewBuilder private func linked(_ article: HubArticle) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !article.related.isEmpty {
-                Text("Linked").sectionLabel(palette)
-                ForEach(article.related, id: \.id) { page in
-                    NavigationLink(value: AppRoute.article(ArticleRoute(id: page.id, title: page.label ?? page.id))) {
-                        HStack {
-                            Text(page.label ?? page.id).font(Typo.ui(15)).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+            pageList("Related", article.related.map { ($0.id, $0.label) })
+            pageList("Linked from", article.backlinks.map { ($0.id, $0.title) })
+            let sources = article.sourceList.compactMap { source in (source.title ?? source.url).map { ($0, source.url.flatMap(URL.init(string:))) } }
+            if !sources.isEmpty {
+                Text("Sources").sectionLabel(palette).padding(.top, 8)
+                ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
+                    if let url = source.1, WebReaderController.mayOpen(url) {
+                        Button { app.follow(.web(url)) } label: { linkRow(source.0, symbol: "arrow.up.right") }
+                            .buttonStyle(.plain)
+                    } else {
+                        Text(source.0).font(Typo.ui(15)).foregroundStyle(palette.secondary).frame(minHeight: 44, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
                     Divider()
                 }
             }
@@ -126,6 +126,43 @@ struct ArticleScreen: View {
         .padding(.top, 8)
     }
 
+    @ViewBuilder private func pageList(_ heading: String, _ pages: [(id: String, title: String?)]) -> some View {
+        if !pages.isEmpty {
+            Text(heading).sectionLabel(palette).padding(.top, 8)
+            ForEach(pages, id: \.id) { page in
+                let name = page.title.flatMap { $0.isEmpty ? nil : $0 } ?? HumanText.title(fromID: page.id)
+                NavigationLink(value: AppRoute.article(ArticleRoute(id: page.id, title: name))) { linkRow(name, symbol: "chevron.right") }
+                    .buttonStyle(.plain)
+                Divider()
+            }
+        }
+    }
+
+    private func linkRow(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Text(text).font(Typo.ui(15)).foregroundStyle(palette.accent).underline().lineLimit(3).multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Image(systemName: symbol).font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    /// A draft thread about this page; it opens as soon as Mastisk has taken it, and shows the
+    /// writing. Nothing is posted anywhere.
+    private func writeThread() async {
+        guard let hub = app.hub, let article = snapshot?.value else { return }
+        writingThread = true
+        defer { writingThread = false }
+        let summary = MarkdownBlocks.plainText(article.summary ?? "")
+        let theme = String("Write about \(article.title). \(summary)".prefix(500))
+        do {
+            app.push(.tweetThread(try await hub.api.createTweetThread(theme: theme)), orOpen: .threads)
+        } catch {
+            errorText = HubErrorText.message(for: error)
+        }
+    }
+
     private func load() async {
         guard let hub = app.hub else { return }
         snapshot = await hub.cachedArticle(id: route.id)
@@ -133,7 +170,8 @@ struct ArticleScreen: View {
             snapshot = try await hub.refreshArticle(id: route.id)
             errorText = nil
         } catch {
-            if snapshot == nil { errorText = HubErrorText.message(for: error) }
+            if case HubError.http(404, _) = error { errorText = "This page is not in your wiki." }
+            else if snapshot == nil { errorText = HubErrorText.message(for: error) }
         }
         loading = false
     }

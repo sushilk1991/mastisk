@@ -35,6 +35,7 @@ struct SectionRouter: View {
         case .inventory: HubPage(.inventory) { screens, openSync in InventoryView(model: screens.inventory, openSync: openSync) }
         case .content: HubPage(.content) { screens, openSync in ContentPipelineView(model: screens.content, openSync: openSync) }
         case .quotes: HubPage(.quotes) { screens, openSync in QuotesView(model: screens.quotes, openSync: openSync) }
+        case .threads: HubPage(.threads) { _, _ in ThreadsView() }
         case .more: MoreView()
         }
     }
@@ -61,6 +62,7 @@ struct RouteDestination: View {
         case .inventoryItem(let id): InventoryItemView(id: id)
         case .contentItem(let slug): ContentItemView(slug: slug)
         case .quote(let id): QuoteDetailView(id: id)
+        case .tweetThread(let id): ThreadDraftView(id: id)
         }
     }
 }

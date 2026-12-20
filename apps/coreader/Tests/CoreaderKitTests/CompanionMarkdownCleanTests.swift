@@ -13,6 +13,20 @@ import Testing
         #expect(MarkdownBlocks.plainText(String(repeating: "word ", count: 50), limit: 22) == "word word word word\u{2026}")
     }
 
+    @Test func engineeringResidueIsHiddenFromReaders() {
+        let text = "Commit 030d2bd set onboarding scans to weekly (`a1b2c3d4e5`).\nSee the fix in 9f8e7d6 and `~/Library/Mobile Documents/x/y.md` for more.\nConfidence: 0.45\nThe vault file lives at /Users/anvi/vault/a.md today.\n```\ngit show 030d2bd\n```\nA decade of deadbeef and 12345678 stays; so does cafe."
+        #expect(HumanText.body(text).split(separator: "\n").map(String.init) == [
+            "A commit set onboarding scans to weekly.",
+            "See the fix in and a local file for more.",
+            "The vault file lives at a local file today.",
+            "```", "git show 030d2bd", "```",
+            "A decade of deadbeef and 12345678 stays; so does cafe.",
+        ])
+        #expect(HumanText.title(fromID: "note-000043-verifier-gap-economics-for-autopilot-pr-") == "Verifier gap economics for autopilot pr")
+        #expect(HumanText.title(fromID: "iPhone") == "iPhone" && HumanText.title(fromID: "Tool use") == "Tool use")
+        #expect(MarkdownBlocks.inline("See [[prompt-caching]].") == "See [Prompt caching](/a/prompt-caching).")
+    }
+
     @Test func frontMatterAndCommentsAreHidden() {
         let note = "---\nid: note-1\ntitle: A: B\ntags:\n  - x\n---\n\n# Title\n<!-- agent: skip -->\nText <!-- inline --> here.\n<!--\nmulti\nline\n-->\nEnd"
         #expect(MarkdownBlocks.parse(note) == [.heading(level: 1, text: "Title"), .paragraph("Text  here."), .paragraph("End")])
