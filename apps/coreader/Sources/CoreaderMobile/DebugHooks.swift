@@ -121,6 +121,7 @@ extension AppModel {
         switch section {
         case .today: detail == "history" ? .digestHistory : .digestDay(detail)
         case .journal: .journalDay(detail)
+        case .learning: Int(detail).map(AppRoute.learningGoal)
         default: nil
         }
     }
