@@ -189,17 +189,23 @@ import Testing
     @Test func digestThreadsBecomeRows() throws {
         let digest = try JSONDecoder().decode(HubDigest.self, from: Data(HubJSON.digest.utf8))
         let rows = HubRows.digestThreads(digest)
-        #expect(rows.map(\.id) == ["agent-skill-composition"] && rows[0].detail == "3 sources · Related: Prompt caching")
+        #expect(rows.map(\.id) == ["agent-skill-composition"] && rows[0].detail == "3 sources" && rows[0].links == ["Prompt caching", "Tool use"])
         // Not counting the wiki-wide open questions; the summary's figures are not repeated.
         #expect(HubRows.digestFigures(digest).map(\.label) == ["Sources read"])
         #expect(HubRows.digestIntro(digest) == "1 of 9 updated pages picked for this digest.")
         #expect(HubRows.digestThreadsHeader(digest) == "Threads, 1 of 9 updated pages")
     }
 
+    @Test func aDigestLinkTitleFindsItsPage() {
+        let related = [HubArticle.Related(id: "prompt-caching", label: "Prompt caching", weight: 0.9), HubArticle.Related(id: "x", label: nil, weight: nil)]
+        #expect(HubRows.articleID(forTitle: " prompt CACHING ", in: related) == "prompt-caching")
+        #expect(HubRows.articleID(forTitle: "Something else", in: related) == nil)
+    }
+
     @Test func aThreadWithoutItsOwnSourcesShowsNoCount() throws {
         let json = HubJSON.digest.replacingOccurrences(of: #""sources": 3"#, with: #""sources": 0"#)
         let rows = HubRows.digestThreads(try JSONDecoder().decode(HubDigest.self, from: Data(json.utf8)))
-        #expect(rows[0].detail == "Related: Prompt caching")
+        #expect(rows[0].detail == "" && rows[0].links == ["Prompt caching", "Tool use"])
     }
 
     @Test func aLongPreviewEndsOnAWholeWord() throws {

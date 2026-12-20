@@ -162,6 +162,8 @@ public struct DigestThreadRow: Sendable, Equatable, Identifiable {
     public var title: String
     public var preview: String
     public var detail: String
+    /// Titles of the pages this one links to; each opens that page (`HubRows.articleID(forTitle:in:)`).
+    public var links: [String]
 }
 
 public enum HubRows {
@@ -171,9 +173,16 @@ public enum HubRows {
             // 0 is what Mastisk stores for a page written from other pages rather than from a
             // source of its own: not "no evidence", so it is not shown.
             if let sources = thread.sources, sources > 0 { detail.append(sources == 1 ? "1 source" : "\(sources) sources") }
-            if !thread.links.isEmpty { detail.append("Related: " + thread.links[0]) }
-            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: MarkdownBlocks.plainText(thread.body ?? "", limit: 110), detail: detail.joined(separator: " · "))
+            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: MarkdownBlocks.plainText(thread.body ?? "", limit: 110),
+                                   detail: detail.joined(separator: " · "), links: thread.links)
         }
+    }
+
+    /// The page a digest link names. The digest sends titles only; they are the labels of the
+    /// thread page's own `related` list, so that list answers exactly.
+    public static func articleID(forTitle title: String, in related: [HubArticle.Related]) -> String? {
+        let wanted = fold(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        return related.first { fold($0.label ?? "") == wanted }?.id
     }
 
     /// The line under the date. The server's own summary restates the figures shown as

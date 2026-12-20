@@ -184,6 +184,32 @@ public struct MastiskAPI: Sendable {
         try await get(HubAppleBookList.self, "/api/library/apple-books", timeout: 90)
     }
 
+    // MARK: Tweet threads (drafts only: nothing is posted)
+
+    public func tweetThreads(limit: Int = 50) async throws -> [HubTweetThread] {
+        try await get([HubTweetThread].self, "/api/tweet-threads", query: ["limit": String(limit)])
+    }
+
+    public func tweetThread(id: Int) async throws -> HubTweetThread {
+        try await get(HubTweetThread.self, "/api/tweet-threads/\(id)")
+    }
+
+    /// Starts a draft from `theme` (up to 500 characters; empty lets Mastisk pick one from
+    /// recent work) and returns its id; the writing takes a minute or two (`tweetThread`).
+    public func createTweetThread(theme: String) async throws -> Int {
+        struct Body: Encodable { var theme: String; var window_days = 7; var include_web = true; var use_browser_context = false }
+        struct Created: Decodable { var id: Int }
+        return try await decode(Created.self, from: send(.post, "/api/tweet-threads", body: json(Body(theme: theme)), timeout: 30)).id
+    }
+
+    public func regenerateTweetThread(id: Int) async throws {
+        _ = try await send(.post, "/api/tweet-threads/\(id)/regenerate", timeout: 30)
+    }
+
+    public func deleteTweetThread(id: Int) async throws {
+        _ = try await send(.delete, "/api/tweet-threads/\(id)")
+    }
+
     // MARK: Writes
 
     /// Copies Apple Books books into the Mastisk library (Apple Books is only read). Results

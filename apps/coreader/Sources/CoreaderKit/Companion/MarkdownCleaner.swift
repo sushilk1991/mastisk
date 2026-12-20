@@ -130,7 +130,7 @@ public enum MarkdownCleaner {
         return replacingEach(wiki, in: text, groups: true) { groups in
             let first = groups[0].trimmingCharacters(in: .whitespaces)
             let second = groups.count > 1 ? groups[1].trimmingCharacters(in: .whitespaces) : ""
-            let label = first
+            let label = HumanText.title(fromID: first)
             let target = second.isEmpty ? slug(first) : second
             guard !label.isEmpty, !target.isEmpty else { return label }
             let escaped = label.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")

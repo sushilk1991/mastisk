@@ -171,6 +171,11 @@ public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
         public var url: String?
         public var date: String?
     }
+    /// A page that links here.
+    public struct Backlink: Sendable, Equatable, Codable {
+        public var id: String
+        public var title: String?
+    }
     public var id: String
     public var kind: String
     public var title: String
@@ -182,10 +187,11 @@ public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
     public var heroImageURL: String?
     public var sections: [Section]
     public var related: [Related]
+    public var backlinks: [Backlink]
     public var sourceList: [Source]
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, summary, bodyMarkdown = "body_md", updatedAt = "updated_at", readingTime, heroImageURL = "heroImageUrl", sections, related, sourceList
+        case id, kind, title, summary, bodyMarkdown = "body_md", updatedAt = "updated_at", readingTime, heroImageURL = "heroImageUrl", sections, related, backlinks = "backlinkList", sourceList
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -199,7 +205,47 @@ public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
         heroImageURL = try c.decodeIfPresent(String.self, forKey: .heroImageURL)
         sections = try c.list(.sections)
         related = try c.list(.related)
+        backlinks = try c.list(.backlinks)
         sourceList = try c.list(.sourceList)
+    }
+}
+
+// MARK: Tweet threads
+
+/// `/api/tweet-threads`: a draft X thread Mastisk writes from the wiki. Nothing here posts anywhere.
+public struct HubTweetThread: Sendable, Equatable, Decodable, Identifiable {
+    public enum Status: String, Sendable, Decodable { case pending, running, done, failed }
+    public struct Source: Sendable, Equatable, Decodable {
+        public var title: String?
+        public var url: String?
+    }
+    public var id: Int
+    public var title: String?
+    public var theme: String
+    public var status: Status
+    /// One string per post.
+    public var posts: [String]
+    public var sources: [Source]
+    public var error: String?
+    public var createdAt: String
+
+    /// Still being written: the screen polls until it is not.
+    public var isWorking: Bool { status == .pending || status == .running }
+
+    /// The thread as one text, a blank line between posts.
+    public var allText: String { posts.joined(separator: "\n\n") }
+
+    enum CodingKeys: String, CodingKey { case id, title, theme, status, posts = "thread", sources, error, createdAt = "created_at" }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""
+        status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .failed
+        posts = try c.list(.posts)
+        sources = try c.list(.sources)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
     }
 }
 
