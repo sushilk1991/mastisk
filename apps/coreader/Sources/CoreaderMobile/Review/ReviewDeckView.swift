@@ -134,38 +134,47 @@ private struct CardFlip: View {
     }
 }
 
-/// The entry on Today: today's lesson from Guru and how many highlights are due for review.
+/// What Today shows about learning: today's lesson and the highlights due for review.
+@MainActor
+@Observable
+final class GuruGlance {
+    private(set) var today: GuruToday?
+    private(set) var due = 0
+
+    func load(_ app: AppModel) async {
+        today = try? await app.hub?.api.guruToday()
+        due = (try? await app.writer?.reviewQueue().count) ?? 0
+    }
+}
+
+/// The entry on Today. It is a section only while there is something to show.
 struct GuruTodaySection: View {
+    let glance: GuruGlance
     @Environment(AppModel.self) private var app
-    @Environment(\.palette) private var palette
-    @State private var today: GuruToday?
-    @State private var due = 0
 
     var body: some View {
-        Section {
-            if let lesson = today?.lesson {
-                NavigationLink(value: AppRoute.lesson(lesson.id)) {
-                    ListRow(lesson.isCompleted ? "Lesson done: \(lesson.title)" : lesson.title,
-                            subtitle: "\(GuruText.topicPrefix(lesson))Day \(lesson.dayNumber) · \(GuruText.minutes(lesson)) min",
-                            symbol: AppSection.learning.symbol)
+        if glance.today?.lesson != nil || (glance.today?.activeGoals ?? 0) > 0 || glance.due > 0 {
+            Section {
+                if let lesson = glance.today?.lesson {
+                    NavigationLink(value: AppRoute.lesson(lesson.id)) {
+                        ListRow(lesson.isCompleted ? "Lesson done: \(lesson.title)" : lesson.title,
+                                subtitle: "\(GuruText.topicPrefix(lesson))Day \(lesson.dayNumber) · \(GuruText.minutes(lesson)) min",
+                                symbol: AppSection.learning.symbol)
+                    }
+                    .accessibilityIdentifier("today-lesson")
+                } else if (glance.today?.activeGoals ?? 0) > 0 {
+                    Button { app.show(.learning) } label: {
+                        HStack { ListRow("Write today's lesson", subtitle: "Guru has a lesson ready to write", symbol: AppSection.learning.symbol); Spacer() }
+                    }
+                    .accessibilityIdentifier("today-write-lesson")
                 }
-                .accessibilityIdentifier("today-lesson")
-            } else if (today?.activeGoals ?? 0) > 0 {
-                Button { app.show(.learning) } label: {
-                    HStack { ListRow("Write today's lesson", subtitle: "Guru has a lesson ready to write", symbol: AppSection.learning.symbol); Spacer() }
+                if glance.due > 0 {
+                    NavigationLink(value: AppRoute.section(.review)) {
+                        ListRow("Review · \(glance.due) due", subtitle: "Recall what you highlighted", symbol: AppSection.review.symbol)
+                    }
+                    .accessibilityIdentifier("today-review")
                 }
-                .accessibilityIdentifier("today-write-lesson")
             }
-            if due > 0 {
-                NavigationLink(value: AppRoute.section(.review)) {
-                    ListRow("Review · \(due) due", subtitle: "Recall what you highlighted", symbol: AppSection.review.symbol)
-                }
-                .accessibilityIdentifier("today-review")
-            }
-        }
-        .task {
-            today = try? await app.hub?.api.guruToday()
-            due = (try? await app.writer?.reviewQueue().count) ?? 0
         }
     }
 }

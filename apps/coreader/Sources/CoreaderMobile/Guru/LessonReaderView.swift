@@ -160,7 +160,7 @@ struct LessonReaderView: View {
                     .accessibilityHidden(true)
                 Text(lesson.isCompleted ? "Lesson done" : "That's the lesson").font(Typo.display(28, weight: .semibold)).foregroundStyle(palette.ink)
                 if !quiz.questions.isEmpty {
-                    Text("\(quiz.passed) of \(quiz.questions.count) recalled").font(Typo.ui(17)).foregroundStyle(palette.secondary)
+                    Text(quiz.next == nil ? "\(quiz.passed) of \(quiz.questions.count) recalled" : "\(quiz.answered) of \(quiz.questions.count) answered").font(Typo.ui(17)).foregroundStyle(palette.secondary)
                     if !quiz.missed.isEmpty {
                         Text("Guru will bring back \(quiz.missed.joined(separator: ", ")) in a later lesson.")
                             .font(Typo.ui(14)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
