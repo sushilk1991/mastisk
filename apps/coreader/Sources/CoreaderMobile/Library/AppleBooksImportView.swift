@@ -63,7 +63,7 @@ struct AppleBooksImportView: View {
         }
         .listStyle(.plain)
         .accessibilityIdentifier("apple-books-list")
-        .searchable(text: $query, prompt: "Title or author")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
         .overlay {
             if visible.isEmpty {
                 ContentUnavailableView(query.isEmpty ? "No books in Apple Books on \(app.appleBooksMac)" : "No books match", systemImage: "magnifyingglass")
