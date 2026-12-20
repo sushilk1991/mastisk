@@ -1,11 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+import contextlib
+import logging
+from pathlib import Path
 
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+
+from mastisk import article_edit
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
+from mastisk.paths import vault_dir
+from mastisk.vault_io import write_vault_text
 
 router = APIRouter(tags=["articles"])
+log = logging.getLogger("mastisk.routes.articles")
 
 
 @router.get("/articles")
@@ -80,3 +89,79 @@ def unpin(article_id: str):
         q.unpin_article(conn, article_id)
         q.add_signal(conn, article_id=article_id, kind="unpinned")
     return {"ok": True}
+
+
+class ArticlePatch(BaseModel):
+    """An edit of the title and the Markdown body, made from the version at ``base_updated_at``."""
+
+    title: str = Field(max_length=300)
+    body_md: str = Field(max_length=200_000)
+    base_updated_at: str
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("title must not be blank")
+        return value.strip()
+
+
+def _vault_file(vault_path: str | None) -> Path | None:
+    """The article's mirror file, only when it is inside this daemon's vault."""
+    if not vault_path:
+        return None
+    root = vault_dir().resolve(strict=False)
+    target = Path(vault_path).resolve(strict=False)
+    return target if target.is_relative_to(root) else None
+
+
+@router.patch("/articles/{article_id}")
+def edit_article(article_id: str, req: ArticlePatch):
+    """Save a user's edit. 409 when the article changed since ``base_updated_at``."""
+    with connect() as conn, q.txn(conn):
+        row = conn.execute("SELECT * FROM articles WHERE id = ?", (article_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "article not found")
+        if row["updated_at"] != req.base_updated_at:
+            raise HTTPException(409, "article changed since it was opened")
+        old_sections = [
+            dict(r) for r in conn.execute(
+                "SELECT heading AS h, body, kind FROM article_sections WHERE article_id = ? ORDER BY idx",
+                (article_id,),
+            )
+        ]
+        sections = article_edit.rebuild_sections(row["body_md"] or "", old_sections, req.body_md)
+        conn.execute(
+            """UPDATE articles SET title = ?, body_md = ?, updated_by = 'user',
+                                   updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+            (req.title, req.body_md, article_id),
+        )
+        q.replace_sections(conn, article_id, sections)
+    mirror = _vault_file(row["vault_path"])
+    if mirror is not None and mirror.exists():
+        from mastisk.agents.compiler import _render_markdown
+
+        try:
+            write_vault_text(mirror, _render_markdown({
+                "id": article_id, "kind": row["kind"], "title": req.title,
+                "confidence": row["confidence"], "reading_minutes": row["reading_minutes"],
+                "summary": row["summary"] or "", "sections": sections,
+            }))
+        except OSError:
+            log.exception("article %s saved, but its vault file was not updated", article_id)
+    with connect() as conn:
+        return q.get_article(conn, article_id)
+
+
+@router.delete("/articles/{article_id}", status_code=204)
+def delete_article(article_id: str) -> None:
+    """Remove an article, its sections and links (cascades), and its vault file."""
+    with connect() as conn, q.txn(conn):
+        row = conn.execute("SELECT vault_path FROM articles WHERE id = ?", (article_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "article not found")
+        conn.execute("DELETE FROM articles WHERE id = ?", (article_id,))
+    mirror = _vault_file(row["vault_path"])
+    if mirror is not None:
+        with contextlib.suppress(FileNotFoundError):
+            mirror.unlink()
