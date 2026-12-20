@@ -49,13 +49,16 @@ public struct Locator: Codable, Sendable, Hashable {
     public var fraction: Double
     /// Human label: "p. 42", or a chapter title.
     public var label: String?
+    /// PDF reading position only: the book was last read as reflowed text, not as pages.
+    public var reflowed: Bool?
 
-    public init(cfi: String? = nil, page: Int? = nil, rects: [[Double]]? = nil, fraction: Double = 0, label: String? = nil) {
+    public init(cfi: String? = nil, page: Int? = nil, rects: [[Double]]? = nil, fraction: Double = 0, label: String? = nil, reflowed: Bool? = nil) {
         self.cfi = cfi
         self.page = page
         self.rects = rects
         self.fraction = fraction
         self.label = label
+        self.reflowed = reflowed
     }
 }
 

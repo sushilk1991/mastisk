@@ -39,9 +39,9 @@ extension Book {
 
 extension Locator {
     /// Where a PDF is when page `index` (zero-based) of `count` is showing. A one-page
-    /// document counts as finished, as on the Mac.
-    public static func pdfPage(_ index: Int, of count: Int) -> Locator {
+    /// document counts as finished, as on the Mac. `reflowed` records that it is read as text.
+    public static func pdfPage(_ index: Int, of count: Int, reflowed: Bool = false) -> Locator {
         let page = max(index, 0)
-        return Locator(page: page, fraction: count > 1 ? Book.clampedFraction(Double(page) / Double(count - 1)) : 1, label: "p. \(page + 1)")
+        return Locator(page: page, fraction: count > 1 ? Book.clampedFraction(Double(page) / Double(count - 1)) : 1, label: "p. \(page + 1)", reflowed: reflowed ? true : nil)
     }
 }
