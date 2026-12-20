@@ -174,7 +174,7 @@ final class GraphRenderer: NSObject, MTKViewDelegate {
         u.edgeWidth = Float(min(max(0.55 * pow(viewport.scale / fitScale, 0.25), 0.55), 1.4))
         let zoomed = Float(min(max(viewport.scale / fitScale, 1), 6))
         u.edgeColor = look.edge
-        u.edgeColor.w = min(look.edge.w * (1 + 0.3 * (zoomed - 1)), 0.16)
+        u.edgeColor.w = min(look.edge.w * (1 + 0.3 * (zoomed - 1)), 0.16) * (dimOthers ? 0.35 : 1)
         encoder.setVertexBytes(&u, length: MemoryLayout<GraphUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&u, length: MemoryLayout<GraphUniforms>.stride, index: 0)
         encoder.setVertexBuffer(positions, offset: 0, index: 1)

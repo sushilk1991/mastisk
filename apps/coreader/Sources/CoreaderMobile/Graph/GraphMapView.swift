@@ -75,6 +75,8 @@ final class GraphMapUIView: UIView, UIGestureRecognizerDelegate {
     private var isAtFit = true
     private var lastSize = CGSize.zero
     private var litEdges: [UInt32] = []
+    /// Dots grow on a small graph, where there is room: 1 for a wiki-sized one.
+    private var sizeScale: Float = 1
     private var flagged: [Int] = []
 
     private var link: CADisplayLink?
@@ -139,7 +141,8 @@ final class GraphMapUIView: UIView, UIGestureRecognizerDelegate {
             labelViews.values.forEach(recycle); labelViews = [:]; widthCache = [:]
             flagged = []; litEdges = []
             let kinds = newData.nodes.map { UInt8(truncatingIfNeeded: $0.kind) }
-            let sizes = newData.nodes.map { GraphStyle.radius(degree: $0.degree) }
+            sizeScale = min(max(pow(10_000 / Float(max(newData.nodes.count, 1)), 0.3), 1), 4)
+            let sizes = newData.nodes.map { GraphStyle.radius(degree: $0.degree) * sizeScale }
             renderer?.onFirstFrame = { GraphBench.firstFrameAt = CACurrentMediaTime() }
             renderer?.load(newScene, kinds: kinds, sizes: sizes)
             refit()
@@ -309,7 +312,7 @@ final class GraphMapUIView: UIView, UIGestureRecognizerDelegate {
             let p = viewport.point(x: Double(scene.positions[node * 2]), y: Double(scene.positions[node * 2 + 1]), in: size)
             let dx = p.x - point.x, dy = p.y - point.y
             guard abs(dx) < 40, abs(dy) < 40 else { continue }
-            let radius = CGFloat(GraphStyle.radius(degree: data.nodes[node].degree)) * boost
+            let radius = CGFloat(GraphStyle.radius(degree: data.nodes[node].degree) * sizeScale) * boost
             let reach = max(22, radius + 8)
             let distance = (dx * dx + dy * dy).squareRoot()
             guard distance <= reach else { continue }
@@ -397,7 +400,7 @@ final class GraphMapUIView: UIView, UIGestureRecognizerDelegate {
             let p = viewport.point(x: Double(scene.positions[node * 2]), y: Double(scene.positions[node * 2 + 1]), in: size)
             guard screen.contains(p) else { continue }
             let width = labelWidth(of: node), height = ceil(regularFont.lineHeight) + 2
-            let radius = CGFloat(GraphStyle.radius(degree: data.nodes[node].degree)) * boost
+            let radius = CGFloat(GraphStyle.radius(degree: data.nodes[node].degree) * sizeScale) * boost
             let frame = CGRect(x: p.x - width / 2, y: p.y + radius + 2, width: width, height: height)
             let important = node == state.selected
             if !important && taken.contains(where: { $0.intersects(frame.insetBy(dx: -2, dy: -1)) }) { continue }

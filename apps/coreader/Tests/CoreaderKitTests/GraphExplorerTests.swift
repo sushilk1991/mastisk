@@ -39,7 +39,7 @@ private let compact = """
         #expect(scene.count == 6 && scene.edges.count == 8)
         #expect(scene.labelOrder.first == 0, "the hub is labelled first")
         #expect(scene.paintOrder.last == 0 && Set(scene.paintOrder) == Set((0..<6).map(UInt32.init)), "hubs are painted last, over the rest")
-        #expect(scene.positions.allSatisfy(\.isFinite))
+        #expect(scene.positions.allSatisfy { $0.isFinite })
     }
 
     @Test func aLargeWikiLaysOutEveryPageApartByKindAndIsStable() {

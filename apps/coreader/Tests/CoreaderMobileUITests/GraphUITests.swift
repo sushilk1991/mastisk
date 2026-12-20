@@ -20,6 +20,14 @@ final class GraphUITests: XCTestCase {
         app.launch()
     }
 
+    /// Kept with the test results so the screens can be looked at (`xcresulttool export attachments`).
+    private func snap(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
     /// Waits for the picture: the fit button only exists once the map is on screen.
@@ -35,6 +43,7 @@ final class GraphUITests: XCTestCase {
         XCTAssertEqual(chip.value as? String, "shown")
         chip.tap()
         XCTAssertEqual(chip.value as? String, "hidden")
+        snap("chip-off")
         chip.tap()
         XCTAssertEqual(chip.value as? String, "shown")
     }
@@ -50,11 +59,13 @@ final class GraphUITests: XCTestCase {
             hit = title.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(hit, "tapping the map never selected a page")
+        snap("selected")
         let neighbours = element("graph-focus")
         XCTAssertTrue(neighbours.waitForExistence(timeout: 5))
         neighbours.tap()
         let overview = element("graph-overview")
         XCTAssertTrue(overview.waitForExistence(timeout: 5), "no Overview chip after Neighbours")
+        snap("neighbours")
         overview.tap()
         XCTAssertFalse(overview.waitForExistence(timeout: 2))
     }

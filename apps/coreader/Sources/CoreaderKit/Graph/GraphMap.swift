@@ -17,7 +17,7 @@ public enum GraphMap {
     ]
 
     /// Bump when the layout changes, so saved layouts of the old one are not reused.
-    private static let layoutVersion: UInt8 = 2
+    private static let layoutVersion: UInt8 = 3
 
     /// `[x0, y0, x1, y1, ...]`, both in 0...1; the longer side of the picture spans it, the
     /// shorter is centred. Call it off the main actor.
@@ -98,8 +98,11 @@ public enum GraphMap {
                 let out = (ox * ox + oy * oy).squareRoot()
                 // A mild pull to the middle of the disc, a hard one past its edge.
                 let wall = max(out - radius[kind] * 0.8, 0) / max(out, 1e-3)
-                fx[i] -= ox * 0.02 + ox * wall * 0.6
-                fy[i] -= oy * 0.02 + oy * wall * 0.6
+                // A page with no links has nothing holding it, and the others' push would carry it
+                // to the edge of the disc: it is pulled in harder.
+                let gravity: Float = data.nodes[i].degree == 0 ? 0.12 : 0.02
+                fx[i] -= ox * gravity + ox * wall * 0.6
+                fy[i] -= oy * gravity + oy * wall * 0.6
                 vx[i] = (vx[i] + fx[i] * alpha) * 0.6
                 vy[i] = (vy[i] + fy[i] * alpha) * 0.6
                 // A page never jumps more than a few units in a step: a hub with a hundred
