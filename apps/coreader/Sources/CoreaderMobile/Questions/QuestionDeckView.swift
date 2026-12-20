@@ -48,7 +48,7 @@ private struct DeckContent: View {
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
         }
-        .overlay(alignment: .top) { toast }
+        .overlay(alignment: .bottom) { toast }
         .searchable(text: $model.text, prompt: "Search questions")
         .onSubmit(of: .search) { Task { await model.reload() } }
         .onChange(of: model.text) { _, text in if text.isEmpty { Task { await model.reload() } } }
@@ -166,8 +166,8 @@ private struct DeckContent: View {
             .padding(.horizontal, 18).frame(minHeight: 44)
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().stroke(palette.rule))
-            .padding(.top, 96)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .padding(.bottom, 96)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("deck-toast")
         }
     }
@@ -262,6 +262,24 @@ private struct QuestionCardFace: View {
     var tint: (color: Color, label: String, amount: Double)?
     @Environment(\.palette) private var palette
 
+    /// The whole question: large when it fits, smaller when it does not, and only a very long
+    /// one scrolls (with a fade at the foot so it does not look cut off).
+    private var questionText: some View {
+        ViewThatFits(in: .vertical) {
+            text(21)
+            text(17)
+            ScrollView { text(17) }
+                .scrollBounceBehavior(.basedOnSize)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+        }
+    }
+
+    private func text(_ size: CGFloat) -> some View {
+        Text(card.text).font(Typo.serif(size)).lineSpacing(5).foregroundStyle(palette.ink)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .textSelection(.enabled)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             NavigationLink(value: AppRoute.article(ArticleRoute(id: card.articleID, title: card.articleTitle))) {
@@ -274,12 +292,7 @@ private struct QuestionCardFace: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the page this question is from")
             .accessibilityIdentifier("deck-source")
-            ScrollView {
-                Text(card.text).font(Typo.serif(21)).lineSpacing(5).foregroundStyle(palette.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .scrollBounceBehavior(.basedOnSize)
+            questionText
             if let kind = card.articleKind { Text(kind).sectionLabel(palette) }
         }
         .padding(20)
