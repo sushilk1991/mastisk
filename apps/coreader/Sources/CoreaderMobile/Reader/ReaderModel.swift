@@ -132,6 +132,8 @@ final class ReaderModel: Identifiable {
     private(set) var pageCount = 0
     /// PDF only: the text of the pages as a reflowed column in the reading typeface.
     var textMode = false
+    /// Opens Ask over this book with the passage; set by the app.
+    var onAsk: @MainActor (String) -> Void = { _ in }
     /// A highlight with a note is about to be deleted: ask first.
     var confirmingDelete: String?
 
@@ -532,6 +534,15 @@ final class ReaderModel: Identifiable {
         pdf?.clearSelection()
         selection = nil
         markEdit = nil
+    }
+
+    func askAboutSelection() async {
+        guard let text = await markedOrSelectedText(), !text.isEmpty else { return }
+        web?.clearSelection()
+        pdf?.clearSelection()
+        selection = nil
+        markEdit = nil
+        onAsk(text)
     }
 
     /// The trash button on a tapped highlight: at once, unless it carries a note.

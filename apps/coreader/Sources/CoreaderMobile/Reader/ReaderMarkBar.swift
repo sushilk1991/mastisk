@@ -74,9 +74,10 @@ struct ReaderMarkBar: View {
                 barButton("square.and.pencil", "Add note", id: "selection-note") { Task { await model.beginSelectionNote() } }
             }
             barButton("doc.on.doc", "Copy", id: "mark-copy") { Task { await model.copySelection() } }
-            // Ask joins the selection bar when the Ask slice lands `app.ask(scope:selection:)`.
             if editing {
                 barButton("trash", "Delete highlight", id: "mark-delete") { Task { await model.deleteMarked() } }
+            } else {
+                barButton("sparkles", "Ask about this passage", id: "mark-ask") { Task { await model.askAboutSelection() } }
             }
         }
         .padding(.horizontal, 6)

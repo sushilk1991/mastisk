@@ -255,6 +255,7 @@ final class AppModel {
                                   return try await self.localFile(for: entry)
                               },
                               onBookChanged: { [weak self] updated in self?.replace(updated) })
+        session?.onAsk = { [weak self] text in self?.ask(scope: .book(entry), selection: text) }
     }
 
     func closeReader() {

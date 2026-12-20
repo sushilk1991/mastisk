@@ -355,13 +355,6 @@ final class CoreaderMobileUITests: XCTestCase {
         XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 30))
     }
 
-    /// Saves a screenshot when `UITEST_SHOTS` names a folder (for review, not for assertions).
-    private func shot(_ name: String) {
-        guard let dir = env["UITEST_SHOTS"], !dir.isEmpty else { return }
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
-    }
-
     /// Taps down the page until a highlight answers with its edit bar.
     /// `near` narrows the sweep to a fine band round a known row (a PDF line is a few points tall).
     private func findHighlight(x: CGFloat, near row: CGFloat? = nil) -> Bool {
@@ -384,7 +377,7 @@ final class CoreaderMobileUITests: XCTestCase {
         shot("epub-selection-bar")
         // One bar only: the system's Copy / Look Up menu must not open over the selection.
         XCTAssertFalse(app.menuItems["Look Up"].exists || app.buttons["Look Up"].exists, "the system selection menu is on screen next to the reader's bar")
-        for id in ["color-yellow", "color-green", "selection-note", "mark-copy"] {
+        for id in ["color-yellow", "color-green", "selection-note", "mark-copy", "mark-ask"] {
             XCTAssertTrue(element(id).exists, "\(id) is missing from the bar")
         }
         element("color-green").tap()
