@@ -229,17 +229,16 @@ private struct NotebookRow: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 AnnotationRow(annotation: note.annotation)
-                HStack(spacing: 4) {
-                    if showsBook {
-                        Text(note.entry.book.title).font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).lines(1)
-                        Text("·").font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-                    }
-                    Text("Open in book").font(Typo.ui(12)).foregroundStyle(palette.secondary)
+                if showsBook {
+                    Text(note.entry.book.title).font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).lines(1)
                 }
             }
+            // The chevron says the row opens something; an "Open in book" line under every
+            // row only repeated it. VoiceOver hears it as a hint instead.
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
         }
         .contentShape(Rectangle())
+        .accessibilityHint("Opens the book at this passage")
     }
 }
 

@@ -63,7 +63,9 @@ struct AnnotationRow: View {
                     Text(annotation.quote).font(Typo.serif(15, italic: true)).foregroundStyle(palette.ink).lines(4)
                 }
                 if !annotation.note.isEmpty {
-                    Text(annotation.note).font(Typo.ui(14)).foregroundStyle(palette.ink).lines(4)
+                    // Notes are Markdown: *emphasis* shows as italics, not asterisks.
+                    Text((try? AttributedString(markdown: annotation.note, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(annotation.note))
+                        .font(Typo.ui(14)).foregroundStyle(palette.ink).lines(4)
                 }
                 if let label = annotation.locator.label ?? annotation.chapter {
                     Text(label).font(Typo.ui(11)).foregroundStyle(palette.tertiary)
