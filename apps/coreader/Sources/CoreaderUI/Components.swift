@@ -168,7 +168,8 @@ public struct FilterChip: View {
     }
 }
 
-/// One figure over its label: "12" / "min read".
+/// One figure over its label: "12" / "min read". It fills the height it is given, so tiles
+/// set side by side in `StatTiles` share one height.
 public struct StatTile: View {
     private let value: String
     private let label: String
@@ -180,13 +181,54 @@ public struct StatTile: View {
     }
 
     public var body: some View {
-        Card(padding: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value).font(Typo.display(18, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
-                Text(label).font(Typo.ui(12)).foregroundStyle(palette.secondary)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(Typo.display(18, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
+            Text(label).font(Typo.ui(12)).foregroundStyle(palette.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A row of figures: equal widths across the whole width and one height. Labels stay on one
+/// line when they fit; otherwise they wrap, all tiles growing together; at the accessibility
+/// text sizes the tiles stack.
+public struct StatTiles: View {
+    private let items: [(value: String, label: String)]
+    private let tileIdentifier: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// `tileIdentifier` is each tile's accessibility identifier, for UI tests.
+    public init(_ items: [(value: String, label: String)], tileIdentifier: String = "stat-tile") {
+        self.items = items
+        self.tileIdentifier = tileIdentifier
+    }
+
+    public var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 8) { tiles(lineLimit: nil) }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(lineLimit: 1)
+                row(lineLimit: 2)
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private func row(lineLimit: Int) -> some View {
+        HStack(alignment: .top, spacing: 8) { tiles(lineLimit: lineLimit) }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func tiles(lineLimit: Int?) -> some View {
+        ForEach(items.indices, id: \.self) { index in
+            StatTile(value: items[index].value, label: items[index].label)
+                .lineLimit(lineLimit)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier(tileIdentifier)
+        }
     }
 }
 

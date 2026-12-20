@@ -194,13 +194,12 @@ public enum HubRows {
     }
 
     /// The figures about the day. Mastisk's "Open questions" is a total over the whole
-    /// wiki, not part of this digest, so it is not among them; "New concepts" is a
-    /// seven-day count, and says so.
+    /// wiki, not part of this digest, so it is not among them. "New concepts" (a
+    /// seven-day count) keeps Mastisk's own label: any qualifier wraps in a third of a phone.
     public static func digestFigures(_ digest: HubDigest) -> [HubDigest.Counter] {
         digest.counters.compactMap { counter in
             switch counter.label {
             case "Open questions": nil
-            case "New concepts": HubDigest.Counter(label: "New concepts, 7 days", value: counter.value)
             default: counter
             }
         }

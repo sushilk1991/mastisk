@@ -11,9 +11,6 @@ struct TodayView: View {
     @Environment(AppModel.self) private var app
     @State private var choosingFocus = false
     @Environment(\.palette) private var palette
-    /// The stat tiles wrap onto as many rows as the width and text size need, so none is
-    /// ever cut off at the edge.
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 92
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,12 +27,7 @@ struct TodayView: View {
                         .accessibilityIdentifier("ask-about-digest")
                         let figures = HubRows.digestFigures(digest)
                         if !figures.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-                                ForEach(figures, id: \.label) { counter in
-                                    StatTile(value: "\(counter.value)", label: counter.label)
-                                        .accessibilityIdentifier("today-stat")
-                                }
-                            }
+                            StatTiles(figures.map { ("\($0.value)", $0.label) }, tileIdentifier: "today-stat")
                         }
                     }
                     let sections = TodayExtrasSections(extras: extras, todos: todos.state.value ?? [], choosingFocus: $choosingFocus)

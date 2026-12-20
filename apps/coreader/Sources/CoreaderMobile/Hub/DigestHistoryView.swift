@@ -79,7 +79,6 @@ struct DigestDayView: View {
     @Environment(\.palette) private var palette
     @State private var digest: HubDigest?
     @State private var problem: String?
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 92
 
     init(day: String) { _day = State(initialValue: day) }
 
@@ -95,9 +94,7 @@ struct DigestDayView: View {
                     }
                     let figures = HubRows.digestFigures(digest)
                     if !figures.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-                            ForEach(figures, id: \.label) { StatTile(value: "\($0.value)", label: $0.label) }
-                        }
+                        StatTiles(figures.map { ("\($0.value)", $0.label) })
                     }
                     HStack {
                         Button { step(digest.prevDate) } label: { Label("Earlier", systemImage: "chevron.left") }

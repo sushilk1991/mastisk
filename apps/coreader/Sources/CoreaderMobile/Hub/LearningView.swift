@@ -10,7 +10,6 @@ struct LearningView: View {
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 92
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,11 +17,11 @@ struct LearningView: View {
             HubListState(model: model) { learning in
                 List {
                     Section {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-                            StatTile(value: "\(learning.streak)", label: learning.streak == 1 ? "Day streak" : "Day streak")
-                            StatTile(value: "\(learning.dueReviews)", label: "Reviews due")
-                            StatTile(value: "\(learning.goals.filter { $0.status == "active" }.count)", label: "Active goals")
-                        }
+                        StatTiles([
+                            ("\(learning.streak)", "Day streak"),
+                            ("\(learning.dueReviews)", "Reviews due"),
+                            ("\(learning.goals.filter { $0.status == "active" }.count)", "Active goals"),
+                        ])
                         if let lesson = learning.lessonTitle {
                             Label("Today: \(lesson)", systemImage: "graduationcap").font(Typo.ui(15)).foregroundStyle(palette.ink)
                         }
