@@ -10,6 +10,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case openQuestions
     case suggestions
     case learning
+    case podcasts
+    case roundtables
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -28,6 +30,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "Insights"
         case .capture: "Capture"
         case .settings: "Settings"
+        case .roundtables: "Roundtables"
+        case .podcasts: "Podcasts"
         case .learning: "Learning"
         case .suggestions: "Suggestions"
         case .openQuestions: "Open questions"
@@ -50,6 +54,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "chart.bar.xaxis"
         case .capture: "square.and.pencil"
         case .settings: "gearshape"
+        case .roundtables: "bubble.left.and.bubble.right"
+        case .podcasts: "headphones"
         case .learning: "graduationcap"
         case .suggestions: "lightbulb"
         case .openQuestions: "questionmark.bubble"
@@ -76,7 +82,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .search]),
         Group(title: "Think", sections: [.journal, .openQuestions, .learning]),
-        Group(title: "Explore", sections: [.suggestions]),
+        Group(title: "Explore", sections: [.suggestions, .podcasts, .roundtables]),
         Group(title: "App", sections: [.capture, .settings]),
     ]
 }
@@ -90,6 +96,7 @@ enum AppRoute: Hashable {
     case askThread
     /// A section opened from the More list.
     case section(AppSection)
+    case roundtable(Int)
     case learningGoal(Int)
     case digestHistory
     case digestDay(String)

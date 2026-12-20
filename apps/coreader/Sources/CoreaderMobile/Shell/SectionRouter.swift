@@ -21,6 +21,8 @@ struct SectionRouter: View {
         case .insights: InsightsScreen()
         case .capture: CaptureView()
         case .settings: SettingsView()
+        case .roundtables: HubPage(.roundtables) { screens, openSync in RoundtablesView(model: screens.roundtables, openSync: openSync) }
+        case .podcasts: HubPage(.podcasts) { screens, openSync in PodcastsView(model: screens.podcasts, openSync: openSync) }
         case .learning: HubPage(.learning) { screens, openSync in LearningView(model: screens.learning, openSync: openSync) }
         case .suggestions: HubPage(.suggestions) { screens, openSync in SuggestionsView(model: screens.suggestions, openSync: openSync) }
         case .openQuestions: HubPage(.openQuestions) { screens, openSync in OpenQuestionsView(model: screens.openQuestions, openSync: openSync) }
@@ -41,6 +43,7 @@ struct RouteDestination: View {
         case .article(let route): ArticleScreen(route: route)
         case .askThread: AskThreadView()
         case .section(let section): SectionRouter(section: section)
+        case .roundtable(let id): RoundtableDetailView(id: id)
         case .learningGoal(let id): LearningGoalView(id: id)
         case .digestHistory: DigestHistoryView()
         case .digestDay(let day): DigestDayView(day: day)

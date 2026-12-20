@@ -122,6 +122,7 @@ extension AppModel {
         case .today: detail == "history" ? .digestHistory : .digestDay(detail)
         case .journal: .journalDay(detail)
         case .learning: Int(detail).map(AppRoute.learningGoal)
+        case .roundtables: Int(detail).map(AppRoute.roundtable)
         default: nil
         }
     }
