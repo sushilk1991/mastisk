@@ -442,12 +442,59 @@ final class CoreaderMobileUITests: XCTestCase {
         shot("pdf-reopened")
     }
 
+    /// Appearance, "Page turn": Swipe or Scroll, the same setting EPUB uses.
+    private func setPageTurn(_ name: String) {
+        openReaderMenu()
+        app.buttons["Appearance"].tap()
+        let flow = element("reader-flow")
+        XCTAssertTrue(flow.waitForExistence(timeout: 5), "Appearance has no Page turn control")
+        flow.buttons[name].tap()
+        app.buttons["Done"].tap()
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 1)
+    }
+
+    func testPDFSwipesOnePagePerScreenAndRemembersReflow() throws {
+        let title = try requireTitle("UITEST_PDF_TITLE")
+        try launch(route: "read:\(title)@0")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open")
+        let position = element("reader-position")
+        poll(10, "the PDF did not report its first page") { position.label.contains("Page 1 of") }
+        setPageTurn("Swipe")
+        shot("pdf-swipe-p1")
+        // One swipe sideways is one page, not a scroll.
+        element("reader-surface").swipeLeft(velocity: .fast)
+        poll(10, "swiping left did not turn to page 2") { position.label.contains("Page 2 of") }
+        shot("pdf-swipe-p2")
+        element("reader-surface").swipeRight(velocity: .fast)
+        poll(10, "swiping right did not turn back to page 1") { position.label.contains("Page 1 of") }
+        // Reflowed text pages the same way, and the choice survives closing the book.
+        openReaderMenu()
+        app.buttons["Reflow as Text"].tap()
+        XCTAssertTrue(element("pdf-text").waitForExistence(timeout: 10), "text mode did not open")
+        element("pdf-text").swipeLeft(velocity: .fast)
+        poll(10, "swiping the reflowed text did not turn to page 2") { position.label.contains("Page 2 of") }
+        shot("pdf-text-swipe-p2")
+        // The position is written a second after the page turn; then close the app and open the book again.
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 3)
+        app.terminate()
+        try launch(route: "read:\(title)")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open again")
+        XCTAssertTrue(element("pdf-text").waitForExistence(timeout: 20), "the book did not reopen as reflowed text")
+        poll(10, "the reflowed book did not reopen at page 2") { element("reader-position").label.contains("Page 2 of") }
+        shot("pdf-text-reopened")
+        openReaderMenu()
+        app.buttons["Show Pages"].tap()
+        XCTAssertTrue(element("reader-surface").waitForExistence(timeout: 5))
+        poll(10, "Show Pages did not come back to page 2") { element("reader-position").label.contains("Page 2 of") }
+    }
+
     func testPDFReadsAsOneContinuousScrollWithAPageScrubber() throws {
         let title = try requireTitle("UITEST_PDF_TITLE")
         try launch(route: "read:\(title)@0")
         XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open")
         let position = element("reader-position")
         poll(10, "the PDF did not report its first page") { position.label.contains("Page 1 of") }
+        setPageTurn("Scroll")
         // A swipe up scrolls through the page instead of turning it: we are still on the same
         // page after a short swipe, and further on after several.
         for _ in 0..<4 { element("reader-surface").swipeUp(velocity: .fast) }
@@ -464,6 +511,8 @@ final class CoreaderMobileUITests: XCTestCase {
         XCTAssertTrue(scrubber.waitForExistence(timeout: 5), "the PDF footer has no page scrubber")
         scrubber.adjust(toNormalizedSliderPosition: 1.0)
         poll(10, "the scrubber did not jump to the last page") { !position.label.contains("Page 1 of") && position.label.contains("Page ") }
+        // Back to the default, so the saved preference does not leak into other tests.
+        setPageTurn("Swipe")
         // The page sheet lists thumbnails.
         openReaderMenu()
         app.buttons["Pages and Outline"].tap()
@@ -548,7 +597,7 @@ final class CoreaderMobileUITests: XCTestCase {
         openReaderMenu()
         app.buttons["Appearance"].tap()
         app.buttons["Automatic theme"].tap()
-        app.buttons["Pages"].tap()
+        app.buttons["Swipe"].tap()
         app.buttons["Done"].tap()
     }
 

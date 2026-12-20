@@ -210,6 +210,15 @@ private struct ReaderAppearance: View {
     @Bindable var model: ReaderModel
     @Environment(\.palette) private var palette
 
+    /// One setting for every format: swipe a page at a time, or scroll.
+    private var pageTurn: some View {
+        Picker("Page turn", selection: $model.prefs.flow) {
+            ForEach(ReaderPrefs.Flow.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("reader-flow")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -234,14 +243,14 @@ private struct ReaderAppearance: View {
                     }
                     .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                 }
+                Section {
+                    pageTurn
+                } header: {
+                    Text("Page turn")
+                } footer: {
+                    Text(model.prefs.flow == .paginated ? "Swipe sideways to turn the page, or tap the left or right edge." : "Scroll up and down; pages run together.")
+                }
                 if !model.isPDF {
-                    Section("Layout") {
-                        Picker("Layout", selection: $model.prefs.flow) {
-                            ForEach(ReaderPrefs.Flow.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("reader-flow")
-                    }
                     Section("Text") {
                         Picker("Font", selection: $model.prefs.face) {
                             ForEach(ReaderPrefs.Face.allCases) { Text($0.title).tag($0) }
