@@ -149,6 +149,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sushil.coreader.mobile
         PRODUCT_NAME: Coreader
         PRODUCT_MODULE_NAME: CoreaderMobile
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         # Where the app looks for Mastisk before anyone types an address. Empty by default:
         # pass COREADER_MASTISK_URL=https://host:port to xcodebuild, never commit a real host.
