@@ -456,7 +456,8 @@ struct LessonChatSheet: View {
             messages += stored
         } catch {
             messages.removeAll { $0.id == -1 }
-            draft = held
+            // Something typed since (the sheet may have closed and reopened) wins over the failed one.
+            if draft.isEmpty { draft = held }
             problem = HubErrorText.message(for: error)
         }
     }
