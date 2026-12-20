@@ -72,15 +72,9 @@ struct InventoryView: View {
     }
 
     private func row(_ item: HubInventoryItem) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).font(Typo.ui(16)).foregroundStyle(palette.ink).lines(2)
-                Text(InventoryText.subtitle(item)).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-            }
-            Spacer(minLength: 8)
+        PersonalRow(title: item.name, subtitle: InventoryText.subtitle(item)) {
             if let value = item.value { Text(PersonalFormat.number(value)).font(Typo.ui(15).monospacedDigit()).foregroundStyle(palette.secondary) }
         }
-        .frame(minHeight: 44)
     }
 }
 

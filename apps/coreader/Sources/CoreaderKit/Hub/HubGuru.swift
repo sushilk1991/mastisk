@@ -241,10 +241,6 @@ extension MastiskAPI {
         _ = try await send(.post, "/api/learning/goals/\(goalID)/regenerate-syllabus")
     }
 
-    public func setGoal(id: Int, paused: Bool) async throws {
-        _ = try await send(.post, "/api/learning/goals/\(id)/\(paused ? "pause" : "resume")")
-    }
-
     /// Queues today's lesson. A lesson that exists already answers 409; the job id is for `guruJob`.
     public func generateLesson() async throws -> Int? {
         struct Queued: Decodable { var jobID: Int?; enum CodingKeys: String, CodingKey { case jobID = "job_id" } }

@@ -377,10 +377,8 @@ struct LearningGoalView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-            } else if let problem {
-                Section { Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger) }
             } else {
-                Section { ProgressView().frame(maxWidth: .infinity) }
+                Section { LoadingOrProblem(problem) }
             }
         }
         .listStyle(.insetGrouped)

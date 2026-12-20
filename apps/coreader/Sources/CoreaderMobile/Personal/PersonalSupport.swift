@@ -29,6 +29,27 @@ struct HubRecordPage<Value: Sendable & Equatable, Content: View>: View {
     }
 }
 
+/// A row in a list of records: a name, one quiet line under it, and what trails (a chip, a
+/// count, a figure).
+struct PersonalRow<Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Typo.ui(16, weight: .medium)).foregroundStyle(palette.ink).lines(2)
+                Text(subtitle).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 44)
+    }
+}
+
 /// A line under a list when the last write was refused or Mastisk could not be reached.
 struct ProblemSection: View {
     let text: String?

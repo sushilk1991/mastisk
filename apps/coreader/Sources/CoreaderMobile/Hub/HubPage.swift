@@ -40,14 +40,14 @@ struct HubPage<Content: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if app.screens != nil {
-                // Pull to refresh does the refreshing; this button only appears when there is
-                // something to look at (offline, waiting or refused changes).
-                if !syncValue.isEmpty {
+                // Screens reload themselves (pull to refresh, on open): there is no refresh
+                // button. This one only appears when something needs a look: offline or refused.
+                if let problem = syncProblem {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { app.hubSheet = .sync } label: {
-                            Label("Sync", systemImage: syncIcon)
+                            Label("Sync", systemImage: problem.symbol)
                         }
-                        .accessibilityValue(syncValue)
+                        .accessibilityValue(problem.words)
                         .accessibilityIdentifier("sync-button")
                     }
                 }
@@ -59,20 +59,13 @@ struct HubPage<Content: View>: View {
         }
     }
 
-    /// What VoiceOver adds to "Sync": the state the icon shows.
-    private var syncValue: String {
-        guard let status = app.hubStatus else { return "" }
-        var parts: [String] = []
-        if status.failedCount > 0 { parts.append("\(status.failedCount) refused") }
-        if status.pendingCount > 0 { parts.append("\(status.pendingCount) waiting to send") }
-        if status.isReachable == false { parts.append("offline") }
-        return parts.joined(separator: ", ")
-    }
-
-    private var syncIcon: String {
-        let status = app.hubStatus
-        if (status?.failedCount ?? 0) > 0 { return "exclamationmark.arrow.triangle.2.circlepath" }
-        return (status?.pendingCount ?? 0) > 0 ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath"
+    /// Why the Sync button shows (nil: nothing to look at). Waiting changes alone do not
+    /// count: the strip above each screen already says so.
+    private var syncProblem: (symbol: String, words: String)? {
+        guard let status = app.hubStatus else { return nil }
+        if status.failedCount > 0 { return ("exclamationmark.triangle", "\(status.failedCount) refused") }
+        if status.isReachable == false { return ("wifi.slash", "offline") }
+        return nil
     }
 }
 
@@ -122,6 +115,28 @@ struct HubBannerStack: View {
         case .offline: "wifi.slash"
         case .pending: "clock"
         case .failed, .queueRecovered: "exclamationmark.triangle"
+        }
+    }
+}
+
+/// A label with its small icon after the text, for a "next" or a menu button.
+struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) { configuration.title; configuration.icon.font(.system(size: 10, weight: .bold)) }
+    }
+}
+
+/// Where a value will be: a spinner, or why it did not arrive.
+struct LoadingOrProblem: View {
+    let problem: String?
+    @Environment(\.palette) private var palette
+    init(_ problem: String?) { self.problem = problem }
+
+    var body: some View {
+        if let problem {
+            Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
         }
     }
 }

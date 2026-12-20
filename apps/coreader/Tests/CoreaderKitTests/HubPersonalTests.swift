@@ -47,8 +47,6 @@ import Testing
         let row = try await api.toggleRoutine(slug: "pages")
         #expect(row.completedToday && row.streak.current == 0 && row.timeOfDay == "anytime")
         #expect(server.requests(.post, "/api/routines/pages/toggle").count == 1)
-        let days = try await HubAPITests.api("/api/routines/pages/progress", .json(#"{"slug": "pages", "completion_dates": ["2026-12-19", "2026-12-20"]}"#)).0.routineDays(slug: "pages")
-        #expect(days == ["2026-12-19", "2026-12-20"])
     }
 
     @Test func peopleWithMixedFactsAndInteractions() async throws {

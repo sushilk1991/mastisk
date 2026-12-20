@@ -54,16 +54,10 @@ struct PeopleView: View {
     }
 
     private func row(_ person: HubPerson) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(person.name).font(Typo.ui(16, weight: .medium)).foregroundStyle(palette.ink).lines(2)
-                Text(PeopleText.subtitle(person)).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-            }
-            Spacer(minLength: 8)
+        PersonalRow(title: person.name, subtitle: PeopleText.subtitle(person)) {
             if person.isFollowUpDue() { Chip("Follow up", symbol: "bell.fill") }
             else if person.birthdaySoon { Chip("Birthday", symbol: "gift") }
         }
-        .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
     }
 }
