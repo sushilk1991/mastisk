@@ -13,7 +13,6 @@ struct InsightsScreen: View {
     @State private var growth: HubGrowth?
     @State private var readingRange = Range.weeks
     @State private var growthSeries = Growth.pages
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 130
 
     enum Range: String, CaseIterable, Identifiable { case days = "30 days", weeks = "12 weeks"; var id: String { rawValue } }
     enum Growth: String, CaseIterable, Identifiable { case pages = "Pages", notes = "Notes"; var id: String { rawValue } }
@@ -47,12 +46,13 @@ struct InsightsScreen: View {
 
     // MARK: Tiles
 
+    /// Two rows of two: four tiles side by side are too narrow on a phone. `StatTiles` keeps each row one height.
     private func tiles(_ insights: ReadingInsights) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-            StatTile(value: "\(insights.streak)", label: insights.streak == 1 ? "day streak" : "day streak")
-            StatTile(value: ReadingInsights.duration(minutes: insights.minutesThisWeek), label: "read this week")
-            StatTile(value: "\(insights.booksFinishedThisYear)", label: "finished this year")
-            StatTile(value: insights.highlightsTotal.formatted(), label: "highlights and notes")
+        VStack(spacing: 8) {
+            StatTiles([("\(insights.streak)", "day streak"),
+                       (ReadingInsights.duration(minutes: insights.minutesThisWeek), "read this week")])
+            StatTiles([("\(insights.booksFinishedThisYear)", "finished this year"),
+                       (insights.highlightsTotal.formatted(), "highlights and notes")])
         }
         .accessibilityIdentifier("insights-tiles")
     }
@@ -76,12 +76,19 @@ struct InsightsScreen: View {
         }
     }
 
+    /// The line under the title describes the range the chart shows.
     private func readingDetail(_ insights: ReadingInsights) -> String {
-        "\(ReadingInsights.duration(minutes: insights.minutesLast30Days)) over \(insights.activeDays) of the last 30 days"
+        switch readingRange {
+        case .days:
+            return "\(ReadingInsights.duration(minutes: insights.minutesLast30Days)) over \(insights.activeDays) of the last 30 days"
+        case .weeks:
+            let minutes = Int(insights.weeklyMinutes.reduce(0) { $0 + $1.value })
+            return "\(ReadingInsights.duration(minutes: minutes)) over the last \(insights.weeklyMinutes.count) weeks"
+        }
     }
 
     private func highlightsCard(_ insights: ReadingInsights) -> some View {
-        card("Highlights per week", detail: "\(insights.booksFinished) \(insights.booksFinished == 1 ? "book" : "books") finished in all") {
+        card("Highlights per week", detail: highlightsDetail(insights)) {
             if insights.weeklyHighlights.contains(where: { $0.value > 0 }) {
                 SeriesChart(insights.weeklyHighlights.map { .init(date: $0.date, value: $0.value) }, unit: "highlights",
                             granularity: .weekOfYear, height: 150)
@@ -89,6 +96,11 @@ struct InsightsScreen: View {
                 empty("Highlights and notes you make show up here.")
             }
         }
+    }
+
+    private func highlightsDetail(_ insights: ReadingInsights) -> String {
+        let total = Int(insights.weeklyHighlights.reduce(0) { $0 + $1.value })
+        return "\(total.formatted()) in the last \(insights.weeklyHighlights.count) weeks"
     }
 
     // MARK: Wiki
