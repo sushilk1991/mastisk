@@ -1,5 +1,17 @@
 import Foundation
 
+/// What `GET /api/library/apple-books` answers: the books, and the name of the Mac they are on
+/// (nil from a Mastisk that does not say).
+public struct HubAppleBookList: Decodable, Sendable, Equatable {
+    public var books: [HubAppleBook]
+    public var mac: String?
+
+    public init(books: [HubAppleBook], mac: String? = nil) {
+        self.books = books
+        self.mac = mac
+    }
+}
+
 /// A book in the Apple Books library on the Mac that hosts Mastisk.
 public struct HubAppleBook: Decodable, Sendable, Equatable, Identifiable {
     public var id: String

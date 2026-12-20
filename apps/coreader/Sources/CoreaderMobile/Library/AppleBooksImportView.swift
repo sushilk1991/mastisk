@@ -2,9 +2,11 @@ import CoreaderKit
 import Observation
 import SwiftUI
 
-/// Pick books from iCloud Books (and the Apple Books library) on the Mac that hosts Mastisk and copy them into
-/// the Coreader library. Apple Books itself is only read; the copies reach the phone through
-/// the normal library sync. Uses system styles only, so it follows whatever theme the app has.
+/// Pick books from Apple Books on the Mac that hosts Mastisk and copy them into the Coreader
+/// library. An iPhone cannot read the Books app's library (its sandbox), so the Mac does the
+/// reading; Apple Books itself is only read, and the copies reach the phone through the normal
+/// library sync. The entry that opens this sheet shows only when the server offers it
+/// (`AppModel.probeAppleBooks`). Uses system styles only, so it follows whatever theme the app has.
 struct AppleBooksImportView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -23,21 +25,21 @@ struct AppleBooksImportView: View {
                     }
                 }
         }
-        .task { await model.load(app.hub?.api) }
+        .task { await model.load(app.hub?.api, mac: app.appleBooksMac, preloaded: app.appleBookList) { app.updateAppleBookList($0) } }
     }
 
     @ViewBuilder
     private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView("Reading iCloud Books on your Mac…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView("Reading Apple Books on \(app.appleBooksMac)…").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             ContentUnavailableView {
-                Label("iCloud Books isn't available", systemImage: "books.vertical")
+                Label("Can't read Apple Books on \(app.appleBooksMac)", systemImage: "books.vertical")
             } description: {
                 Text(message)
             } actions: {
-                Button("Try again") { Task { await model.load(app.hub?.api) } }
+                Button("Try again") { Task { await model.load(app.hub?.api, mac: app.appleBooksMac) { app.updateAppleBookList($0) } } }
             }
         case .ready:
             list
@@ -55,7 +57,7 @@ struct AppleBooksImportView: View {
                     }
                 }
             } header: {
-                Text("These books come from iCloud Books on the Mac that runs Mastisk. Importing copies them into your library; Apple Books is not changed.")
+                Text("These books are in Apple Books on \(app.appleBooksMac). Importing copies them into your library, and they sync to this iPhone. Apple Books is not changed.")
                     .textCase(nil).font(.footnote).padding(.bottom, 4)
             }
         }
@@ -64,7 +66,7 @@ struct AppleBooksImportView: View {
         .searchable(text: $query, prompt: "Title or author")
         .overlay {
             if visible.isEmpty {
-                ContentUnavailableView(query.isEmpty ? "No books in Apple Books" : "No books match", systemImage: "magnifyingglass")
+                ContentUnavailableView(query.isEmpty ? "No books in Apple Books on \(app.appleBooksMac)" : "No books match", systemImage: "magnifyingglass")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -185,14 +187,17 @@ final class AppleBooksImportModel {
         if !selection.insert(book.id).inserted { selection.remove(book.id) }
     }
 
-    func load(_ api: MastiskAPI?) async {
-        phase = .loading
-        guard let api else { phase = .failed("Connect to Mastisk first (Settings)."); return }
+    /// Shows `preloaded` (what the probe found) at once, then asks again for the current list.
+    func load(_ api: MastiskAPI?, mac: String, preloaded: [HubAppleBook] = [], remember: @escaping ([HubAppleBook]) -> Void) async {
+        guard let api else { phase = .failed("Connect to Mastisk first: Settings, then Server."); return }
+        if !preloaded.isEmpty, all.isEmpty { all = preloaded; phase = .ready } else if phase != .ready { phase = .loading }
         do {
-            all = try await api.appleBooks()
+            all = try await api.appleBooks().books
+            remember(all)
             phase = .ready
         } catch {
-            phase = .failed(Self.message(error))
+            // A list already on screen stays; only an empty screen gets the explanation.
+            if phase != .ready { phase = .failed(Self.message(error, mac: mac)) }
         }
     }
 
@@ -200,6 +205,7 @@ final class AppleBooksImportModel {
     /// copy-protected book, a timeout) leaves the rest alone. Then the library syncs so
     /// the copies come down to the phone.
     func importSelected(_ api: MastiskAPI?, app: AppModel) async {
+        let mac = app.appleBooksMac
         guard let api, !selection.isEmpty, !isImporting else { return }
         isImporting = true
         let chosen = all.filter { selection.contains($0.id) }
@@ -211,7 +217,7 @@ final class AppleBooksImportModel {
                 let result = try await api.importAppleBooks(ids: [book.id]).first
                 progress[book.id] = result?.succeeded == true ? .imported : .failed(result?.error ?? "Mastisk did not report a result.")
             } catch {
-                progress[book.id] = .failed(Self.message(error))
+                progress[book.id] = .failed(Self.message(error, mac: mac))
             }
         }
         isImporting = false
@@ -221,11 +227,14 @@ final class AppleBooksImportModel {
         await app.reloadBooks()
     }
 
-    private static func message(_ error: Error) -> String {
+    /// What went wrong and what to do about it. Apple Books is read on the Mac, so most fixes are there.
+    private static func message(_ error: Error, mac: String) -> String {
         switch error as? HubError {
-        case .http(_, let message): message
-        case .unreachable: "Could not reach Mastisk. Is Tailscale on?"
-        case .badResponse(let why): "Mastisk answered unexpectedly: \(why)"
+        case .http(404, _)?: "This Mastisk is too old to share Apple Books. Update Mastisk on \(mac), then try again."
+        case .http(503, let message)?: "\(message) Apple Books is read on \(mac), not on this iPhone."
+        case .http(_, let message)?: message
+        case .unreachable?: "Could not reach Mastisk. Turn Tailscale on for this iPhone and check that \(mac) is awake."
+        case .badResponse(let why)?: "Mastisk answered unexpectedly: \(why)"
         case nil: error.localizedDescription
         }
     }

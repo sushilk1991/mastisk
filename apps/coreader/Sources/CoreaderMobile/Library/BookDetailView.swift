@@ -7,6 +7,8 @@ struct BookDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var errorText: String?
+    @State private var sharePayload: BookSharing.Payload?
+    @State private var isPreparingShare = false
 
     var body: some View {
         if let entry = app.entry(id: bookID) {
@@ -95,6 +97,21 @@ struct BookDetailView: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if isPreparingShare {
+                    ProgressView()
+                } else {
+                    Menu {
+                        BookShareButtons(entry: entry) { kind in share(kind, entry) }
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("book-share")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { ShareSheet(items: $0.items).presentationDetents([.medium, .large]) }
         // The notes graph is built once and shared with the Graph screen; this only asks for
         // it when nothing has built it yet.
         .task { if let writer = app.writer { await app.graphStore.loadBooks(writer, tick: app.libraryTick, refresh: false) } }
@@ -126,6 +143,17 @@ struct BookDetailView: View {
                 }
                 .accessibilityIdentifier("related-books")
             }
+        }
+    }
+
+    private func share(_ kind: BookSharing.Kind, _ entry: BookEntry) {
+        isPreparingShare = true
+        errorText = nil
+        Task {
+            let prepared = await BookSharing.prepare(kind, entry: entry, app: app)
+            isPreparingShare = false
+            sharePayload = prepared.payload
+            errorText = prepared.problem
         }
     }
 

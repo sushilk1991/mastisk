@@ -9,8 +9,10 @@ Apple Books' own files are only read. The phone then syncs the new books like an
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -73,13 +75,25 @@ def _run(verb: str, ids: list[str], timeout: int) -> tuple[Any, str]:
     raise HTTPException(503, message or f"coreader exited with status {done.returncode}.")
 
 
+@functools.cache
+def _mac_name() -> str:
+    """The Mac's name as System Settings shows it, for the phone's "From Apple Books on ..."."""
+    try:
+        name = subprocess.run(
+            ["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=2, check=False
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    return name or socket.gethostname().removesuffix(".local")
+
+
 @router.get("")
 def list_books() -> dict[str, Any]:
     """Every EPUB and PDF in Apple Books: id, title, author, format, size (bytes),
     imported (an earlier import of it is in the library), downloaded (false: in iCloud, not on
-    this Mac yet; an import fetches it), bookId."""
+    this Mac yet; an import fetches it), bookId. ``mac`` names the Mac the books are on."""
     books, _ = _run("list", [], _LIST_TIMEOUT)
-    return {"books": books}
+    return {"books": books, "mac": _mac_name()}
 
 
 @router.post("/import")

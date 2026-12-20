@@ -139,11 +139,10 @@ public struct MastiskAPI: Sendable {
         try await get(HubConversation.self, "/api/ask/conversations/\(HubRequest.segment(id))")
     }
 
-    /// The books in Apple Books on the Mac that hosts Mastisk. A 503 carries the reason
-    /// (no Apple Books library, no `coreader` command) in its message.
-    public func appleBooks() async throws -> [HubAppleBook] {
-        struct Page: Decodable { var books: [HubAppleBook] }
-        return try await get(Page.self, "/api/library/apple-books", timeout: 90).books
+    /// The books in Apple Books on the Mac that hosts Mastisk. 404: this Mastisk predates the
+    /// route. 503 carries the reason (no Apple Books library, no `coreader` command) in its message.
+    public func appleBooks() async throws -> HubAppleBookList {
+        try await get(HubAppleBookList.self, "/api/library/apple-books", timeout: 90)
     }
 
     // MARK: Writes

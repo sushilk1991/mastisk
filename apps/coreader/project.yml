@@ -172,6 +172,34 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.sushil.coreader.mobile
             CFBundleURLSchemes: [coreader]
+        # "Open in Coreader" / the share sheet's app row for books in Files, Mail and Safari.
+        # Opened books are copied into the library (not edited in place), so the Inbox copy is cleared after.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: Kindle book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.amazon.mobi, com.amazon.azw3]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.amazon.mobi
+            UTTypeDescription: Mobipocket book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [mobi, prc]
+              public.mime-type: [application/x-mobipocket-ebook]
+          - UTTypeIdentifier: com.amazon.azw3
+            UTTypeDescription: Kindle book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [azw3, azw, kf8]
+              public.mime-type: [application/vnd.amazon.ebook]
 
   # XCUITest bundle for the phone app. Run it against a Debug build with a synthetic library
   # (docs/iphone.md, "UI tests"): it reads COREADER_LIBRARY and friends from the test
