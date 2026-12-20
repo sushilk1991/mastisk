@@ -127,6 +127,7 @@ final class AppModel {
 
     func start() async {
         openLibrary()
+        if GraphBench.isRequested { graphSource = .wiki; show(.graph) }
         await configureHub()
         await reloadBooks()
         #if DEBUG

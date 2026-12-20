@@ -128,6 +128,46 @@ public struct Chip: View {
     }
 }
 
+/// A switch that shows or hides one kind of thing on a chart or map: a big dot in the kind's
+/// colour, its name and a count. On, it is tinted with the kind's colour and carries a check;
+/// off, it is an outline with a hollow dot and struck-through text, so the state reads without
+/// colour. Wrap it in a `Button`.
+public struct FilterChip: View {
+    private let title: String
+    private let count: Int
+    private let tint: Color
+    private let isOn: Bool
+    @Environment(\.palette) private var palette
+
+    public init(_ title: String, count: Int, tint: Color, isOn: Bool) {
+        self.title = title
+        self.count = count
+        self.tint = tint
+        self.isOn = isOn
+    }
+
+    public var body: some View {
+        HStack(spacing: 6) {
+            ZStack {
+                Circle().strokeBorder(tint, lineWidth: 2).frame(width: 14, height: 14)
+                if isOn { Circle().fill(tint).frame(width: 14, height: 14) }
+            }
+            .accessibilityHidden(true)
+            Text(title).strikethrough(!isOn)
+            Text(count.formatted()).monospacedDigit().foregroundStyle(isOn ? palette.secondary : palette.tertiary)
+        }
+        .font(Typo.ui(13, weight: .medium))
+        .foregroundStyle(isOn ? palette.ink : palette.tertiary)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+        .background(isOn ? tint.opacity(0.16) : Color.clear, in: Capsule())
+        .overlay(Capsule().strokeBorder(isOn ? tint : palette.tertiary.opacity(0.5), style: StrokeStyle(lineWidth: isOn ? 1.5 : 1, dash: isOn ? [] : [3, 3])))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 /// One figure over its label: "12" / "min read".
 public struct StatTile: View {
     private let value: String

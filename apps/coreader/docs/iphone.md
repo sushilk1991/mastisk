@@ -20,7 +20,7 @@ target.
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, add a note to a book. Tap a row: opens the book at that passage (chevron and "Open in book"). Long press or swipe: edit note, copy, delete (with Undo). |
 | Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (kind filter All / Concepts / Entities / Sources / Synthesis with the wiki's counts, newest page of each kind, search for the rest; read; Edit title and Markdown body with Preview, conflicts answered 409; Delete behind a confirmation, by swipe or from the page menu), Notes (list; read; Edit the Markdown body, front matter untouched; delete with a confirmation), To-dos (Inbox of captures Mastisk was unsure about, Today with overdue first, days, Anytime, Someday, Logbook; quick add with a natural date; swipe or tap to reschedule, edit and set a reminder), Ask. Capture (+, says what a capture will become and what it became; optional kind and due date; Change to...; offline items listed) and the Sync screen are sheets from each page's toolbar. |
 | Ask | Thread list (history by day, search, swipe to delete, New thread) and the thread (scope chip that can be cleared, Research toggle, pending timer: the API does not stream, numbered source cards with `[Sn]` links, Copy and Share per answer). iPad: list and thread side by side. A thread can be about an article, a note, a book or a digest day (`HubAskScope`; the server keeps it on the conversation). "Ask about this" is on the article, note sheet, book page and Today; each calls `app.ask(scope:selection:)`, which opens the newest thread about that scope (with a New thread button) or an empty one, and carries a `selection` with the next question. Over an open book it is a sheet, so the reading place stays. |
-| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph) as a Canvas map: pinch, pan, tap a node for a card (Open, Neighbours), double tap or search to open a neighbourhood, chips filter by kind; iPad adds an inspector. At most 350 nodes are laid out and drawn (`GraphSceneBuilder`), whatever the wiki's size. |
+| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph): **every page and link**, as the web graph draws them (23,190 pages and 93,110 links in the 19 Dec copy, all four kinds, Concepts included). One Metal view draws links and pages as two instanced draws, so pan and zoom only change a few numbers; labels are levels of detail (best linked first, none overlapping). Pan, pinch, +/- and fit buttons, tap a page for a card (Open, Neighbours) with its links lit and the rest faded, double tap or search to bring a neighbourhood into view, kind chips (`FilterChip`: tinted with a check when on, dashed and struck through when off) show and hide kinds; iPad adds an inspector. The layout (`GraphMap`: Barnes-Hut force layout, a disc per kind) is computed once off the main actor and saved in Caches by a fingerprint of the graph. |
 | Insights | Streak, reading time per day and week, highlights per week, books finished, wiki growth (`/api/stats/growth`), clusters, most connected pages. From Today, More or the sidebar. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
@@ -82,7 +82,7 @@ the private tailnet only, so Tailscale must be on for the phone. There are no cr
   `SyncScheduler`, `LinkTarget`, `LibraryWriter` + `BookEdits` (every write),
   `ShelfLogic`, `HubAddress`, `HubScreens` (state reducer, banners, rows, Sync rows, Ask
   transcript), `MarkdownBlocks`, `CompanionSync` + `CompanionStorage`.
-- `Sources/CoreaderMobile/`: SwiftUI views over those. `Reader/WebReaderController.swift` repeats
+- `Sources/CoreaderMobile/`: SwiftUI views over those (the graph's GPU map is `Graph/GraphRenderer.swift` + `GraphShaders.metal`; `Graph/GraphBench.swift` times it, see below). `Reader/WebReaderController.swift` repeats
   the Mac reader's safety rules: book content is untrusted, only the bundled scripts run (CSP),
   only the main frame may message the app, links open only as http(s)/mailto.
 - The web reader (`Sources/CoreaderApp/Web`) is shared with the Mac, not copied.
@@ -149,3 +149,13 @@ Not built (the Mac has them): AI chat and quick Explain, search inside a book, s
 snips (images show in the Notebook as empty rows), reading-time log (the phone shows the Mac's in Insights but does not write its own) and daily review,
 paper tools, PDF theme tint and outline, Dynamic Type scaling (type is the Mac's fixed scale),
 an app icon.
+
+## Graph performance (how to measure)
+
+Release build, `COREADER_GRAPH_BENCH=/abs/path/compact.json` (a saved `/api/graph/compact`) opens the
+wiki graph by itself, times the first frame, pans and zooms for 9 s and writes `graph-bench.json` to the
+app's Documents. iPhone 17 Pro simulator (iOS 26.5), 23,190 pages and 93,110 links: screen open to first
+frame 133 ms with the layout saved (decode 55 ms), 2.1 s the first time (layout 2.0 s); 540 frames while
+panning and zooming, every one on the 60 Hz display's interval, none late; GPU time per frame 0.17 ms on
+average (10 ms worst), CPU encode 0.16 ms. The simulator runs on the Mac's GPU: a phone's numbers will
+differ, and the first layout is slower there. Not measured on a device.
