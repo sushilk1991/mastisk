@@ -37,8 +37,8 @@ public enum MarkdownBlocks {
         }
         let joined = parts.map(visibleText).joined(separator: " ")
         let flat = joined.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard let limit, flat.count > limit else { return flat }
-        return flat.prefix(limit).trimmingCharacters(in: .whitespaces) + "\u{2026}"
+        guard let limit else { return flat }
+        return HubRows.clipped(flat, limit)
     }
 
     /// Inline Markdown as the reader sees it, without the marks.

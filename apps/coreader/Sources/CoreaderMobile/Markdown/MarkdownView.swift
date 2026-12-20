@@ -144,14 +144,22 @@ private struct TableBlockView: View {
     let header: [String]
     let rows: [[String]]
     @Environment(\.palette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var characterWidth: CGFloat = 7.5
+
+    /// Each column is as wide as its longest cell, between 56 and 240 points; longer text
+    /// wraps. Fixed widths keep the rows from overlapping inside the sideways scroll.
+    private func width(ofColumn column: Int) -> CGFloat {
+        let longest = ([header] + rows).compactMap { $0.indices.contains(column) ? MarkdownBlocks.plainText($0[column]).count : nil }.max() ?? 0
+        return min(max(CGFloat(longest) * characterWidth + 4, 56), 240)
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 8) {
-                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, cell in cellView(cell, bold: true) } }
+                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { column, cell in cellView(cell, column: column, bold: true) } }
                 Rectangle().fill(palette.rule).frame(height: 1).gridCellColumns(max(header.count, 1))
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, cell in cellView(cell, bold: false) } }
+                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { column, cell in cellView(cell, column: column, bold: false) } }
                 }
             }
             .padding(12)
@@ -160,9 +168,9 @@ private struct TableBlockView: View {
         .accessibilityIdentifier("markdown-table")
     }
 
-    private func cellView(_ cell: String, bold: Bool) -> some View {
+    private func cellView(_ cell: String, column: Int, bold: Bool) -> some View {
         InlineText(cell).font(Typo.ui(14, weight: bold ? .semibold : .regular)).foregroundStyle(palette.ink)
-            .frame(maxWidth: 240, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            .frame(width: width(ofColumn: column), alignment: .leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 

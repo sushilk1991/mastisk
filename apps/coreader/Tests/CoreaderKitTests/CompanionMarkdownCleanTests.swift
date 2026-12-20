@@ -10,7 +10,7 @@ import Testing
         #expect(MarkdownBlocks.plainText("a <strong>bold</strong> &amp; <code>&lt;system-reminder&gt;</code> <a href=\"https://x.test\">link</a>") == "a bold & <system-reminder> link")
         #expect(MarkdownBlocks.plainText("*Italic in markdown* and [[Page|page-id]]") == "Italic in markdown and Page")
         #expect(MarkdownBlocks.plainText("<p>One</p><p>Two</p>") == "One Two")
-        #expect(MarkdownBlocks.plainText(String(repeating: "word ", count: 50), limit: 20) == "word word word word\u{2026}")
+        #expect(MarkdownBlocks.plainText(String(repeating: "word ", count: 50), limit: 22) == "word word word word\u{2026}")
     }
 
     @Test func frontMatterAndCommentsAreHidden() {
