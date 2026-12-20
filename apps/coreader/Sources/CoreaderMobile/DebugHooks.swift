@@ -119,6 +119,7 @@ extension AppModel {
     /// The screen a section pushes for `detail`, so a screenshot run can open it directly.
     private static func detailRoute(_ section: AppSection, _ detail: String) -> AppRoute? {
         switch section {
+        case .today: detail == "history" ? .digestHistory : .digestDay(detail)
         case .journal: .journalDay(detail)
         default: nil
         }

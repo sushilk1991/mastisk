@@ -83,5 +83,7 @@ enum AppRoute: Hashable {
     case askThread
     /// A section opened from the More list.
     case section(AppSection)
+    case digestHistory
+    case digestDay(String)
     case journalDay(String)
 }

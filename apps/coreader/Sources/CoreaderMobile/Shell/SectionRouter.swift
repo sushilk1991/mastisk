@@ -39,6 +39,8 @@ struct RouteDestination: View {
         case .article(let route): ArticleScreen(route: route)
         case .askThread: AskThreadView()
         case .section(let section): SectionRouter(section: section)
+        case .digestHistory: DigestHistoryView()
+        case .digestDay(let day): DigestDayView(day: day)
         case .journalDay(let day): JournalDayScreen(day: day)
         }
     }

@@ -50,6 +50,10 @@ struct TodayView: View {
                         .accessibilityIdentifier("today-journal")
                     }
                     Section {
+                        NavigationLink(value: AppRoute.digestHistory) {
+                            ListRow("Earlier digests", subtitle: "Pick a day to see what surfaced", symbol: "calendar")
+                        }
+                        .accessibilityIdentifier("today-digest-history")
                         NavigationLink(value: AppRoute.section(.insights)) {
                             ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)
                         }
