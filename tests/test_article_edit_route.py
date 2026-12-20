@@ -73,6 +73,32 @@ def test_edit_conflict_and_validation(client, article):
     assert client.patch("/api/articles/nope", json={**sent, "base_updated_at": article}).status_code == 404
 
 
+@pytest.mark.parametrize("empty", ["", "   ", "\n\n  \n"])
+def test_edit_rejects_an_empty_body_instead_of_deleting_every_section(client, article, empty):
+    r = client.patch("/api/articles/demo", json={"title": "Demo", "body_md": empty, "base_updated_at": article})
+    assert r.status_code == 422, r.text
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM article_sections WHERE article_id = 'demo'").fetchone()[0] == 3
+        assert conn.execute("SELECT body_md FROM articles WHERE id = 'demo'").fetchone()[0] == BODY
+
+
+def test_edit_writes_the_markdown_as_typed_into_the_vault_file(client, article, vault_tmp):
+    edited = (
+        "## TL;DR\nShort **answer** with *style*.\n\n"
+        "## Detail\nFirst paragraph with **bold** and [[Other|other]].\n\n"
+        "Second paragraph.\n\n- one\n- two\n\n1. first\n2. second\n"
+    )
+    r = client.patch("/api/articles/demo", json={"title": "Demo", "body_md": edited, "base_updated_at": article})
+    assert r.status_code == 200, r.text
+    text = (vault_tmp / "concepts" / "demo.md").read_text(encoding="utf-8")
+    assert text.startswith("---\nid: demo\nkind: Concept\ntitle: Demo\n")
+    assert text.endswith(edited)  # nothing stripped: bold, lists, paragraph breaks all survive
+    assert r.json()["body_md"] == edited
+    # The PWA still gets HTML from the database.
+    detail = {s["h"]: s["body"] for s in r.json()["sections"]}["Detail"]
+    assert "<strong>bold</strong>" in detail
+
+
 def test_edit_does_not_write_a_vault_path_outside_the_vault(client, article, tmp_path):
     outside = tmp_path / "elsewhere.md"
     outside.write_text("untouched", encoding="utf-8")

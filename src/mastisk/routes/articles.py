@@ -105,6 +105,14 @@ class ArticlePatch(BaseModel):
             raise ValueError("title must not be blank")
         return value.strip()
 
+    @field_validator("body_md")
+    @classmethod
+    def _body_not_blank(cls, value: str) -> str:
+        # An empty body has no sections: saving it would delete every one.
+        if not value.strip():
+            raise ValueError("body must not be empty")
+        return value
+
 
 def _vault_file(vault_path: str | None) -> Path | None:
     """The article's mirror file, only when it is inside this daemon's vault."""
@@ -146,7 +154,7 @@ def edit_article(article_id: str, req: ArticlePatch):
                 "id": article_id, "kind": row["kind"], "title": req.title,
                 "confidence": row["confidence"], "reading_minutes": row["reading_minutes"],
                 "summary": row["summary"] or "", "sections": sections,
-            }))
+            }, body_md=req.body_md))
         except OSError:
             log.exception("article %s saved, but its vault file was not updated", article_id)
     with connect() as conn:
