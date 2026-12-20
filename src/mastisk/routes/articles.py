@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
-from mastisk import article_edit
+from mastisk import article_edit, article_rerender
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
 from mastisk.paths import vault_dir
@@ -159,6 +159,17 @@ def edit_article(article_id: str, req: ArticlePatch):
             log.exception("article %s saved, but its vault file was not updated", article_id)
     with connect() as conn:
         return q.get_article(conn, article_id)
+
+
+class RerenderRequest(BaseModel):
+    dry_run: bool = False
+    limit: int | None = Field(default=None, ge=1)
+
+
+@router.post("/articles/rerender")
+def rerender_articles(req: RerenderRequest):
+    """Regenerate the Markdown of compiled articles from their stored sections. Skips user edits."""
+    return article_rerender.rerender_articles(dry_run=req.dry_run, limit=req.limit)
 
 
 @router.delete("/articles/{article_id}", status_code=204)
