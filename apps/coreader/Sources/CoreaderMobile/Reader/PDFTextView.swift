@@ -11,6 +11,8 @@ struct PDFTextView: View {
     let document: PDFDocument
     @Environment(\.palette) private var palette
     @State private var texts: [Int: String] = [:]
+    /// Pages on screen; the first of them is where the pages view will resume.
+    @State private var visible: Set<Int> = []
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -27,7 +29,8 @@ struct PDFTextView: View {
                         }
                         .id(index)
                         .task { await load(index) }
-                        .onAppear { model.textPage = index }
+                        .onAppear { visible.insert(index); model.textPage = visible.min() ?? index }
+                        .onDisappear { visible.remove(index); if let first = visible.min() { model.textPage = first } }
                     }
                 }
                 .padding(.horizontal, CGFloat(model.prefs.margin) + 4)
