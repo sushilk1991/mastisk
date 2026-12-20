@@ -1,82 +1,204 @@
 import Foundation
 
-/// Mastisk article bodies are Markdown. SwiftUI's `Text` only does inline styling, so the
-/// phone splits a body into blocks and draws each one; this is the splitting.
+/// Mastisk article and note bodies are Markdown, often with HTML and web-capture debris in
+/// them. SwiftUI's `Text` only does inline styling, so the phone cleans the text
+/// (`MarkdownCleaner`), splits it into blocks and draws each one; this is the splitting.
 public enum MarkdownBlock: Sendable, Equatable {
     case heading(level: Int, text: String)
     case paragraph(String)
-    /// `marker` is "•" or the number as written ("3.").
-    case listItem(marker: String, text: String)
+    /// `marker` is "•", a checkbox or the number as written ("3."); `depth` is the nesting.
+    case listItem(marker: String, text: String, depth: Int)
     case quote(String)
-    case code(String)
+    /// A quote that opens with `[!kind] Title`.
+    case callout(kind: String, title: String?, text: String)
+    case code(language: String?, text: String)
+    /// Mermaid source: drawn as a diagram.
+    case diagram(String)
+    case table(header: [String], rows: [[String]])
+    case image(alt: String, url: String)
     case rule
 }
 
 public enum MarkdownBlocks {
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
+        parseCleaned(MarkdownCleaner.clean(markdown))
+    }
+
+    /// The text without any markup, on one line: for list previews and titles.
+    public static func plainText(_ markdown: String, limit: Int? = nil) -> String {
+        let parts: [String] = parse(markdown).compactMap { block in
+            switch block {
+            case .heading(_, let text), .paragraph(let text), .quote(let text), .listItem(_, let text, _): text
+            case .callout(_, let title, let text): [title, text].compactMap { $0 }.joined(separator: " ")
+            case .table(let header, let rows): ([header] + rows).map { $0.joined(separator: " ") }.joined(separator: " ")
+            case .image(let alt, _): alt
+            case .code, .diagram, .rule: nil
+            }
+        }
+        let joined = parts.map(visibleText).joined(separator: " ")
+        let flat = joined.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard let limit, flat.count > limit else { return flat }
+        return flat.prefix(limit).trimmingCharacters(in: .whitespaces) + "\u{2026}"
+    }
+
+    /// Inline Markdown as the reader sees it, without the marks.
+    private static func visibleText(_ inlineMarkdown: String) -> String {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard let attributed = try? AttributedString(markdown: inlineMarkdown, options: options) else { return inlineMarkdown }
+        return String(attributed.characters)
+    }
+
+    private static func parseCleaned(_ markdown: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var quote: [String] = []
-        var code: [String]?
+        var code: (language: String?, closer: String, lines: [String])?
+        var inList = false
+        let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
         func flush() {
-            if !paragraph.isEmpty { blocks.append(.paragraph(inline(paragraph.joined(separator: " ")))); paragraph = [] }
-            if !quote.isEmpty { blocks.append(.quote(inline(quote.joined(separator: " ")))); quote = [] }
+            if !paragraph.isEmpty { appendParagraph(paragraph.joined(separator: " "), to: &blocks); paragraph = [] }
+            if !quote.isEmpty { blocks.append(quoteBlock(quote)); quote = [] }
         }
 
-        for raw in markdown.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(raw)
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if code != nil {
-                if trimmed.hasPrefix("```") {
-                    blocks.append(.code(code!.joined(separator: "\n")))
+            index += 1
+            if let open = code {
+                if trimmed.hasPrefix(open.closer) {
+                    blocks.append(contentsOf: codeBlocks(language: open.language, lines: open.lines))
                     code = nil
                 } else {
-                    code!.append(line)
+                    code!.lines.append(line)
                 }
                 continue
             }
-            if trimmed.hasPrefix("```") { flush(); code = []; continue }
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                flush(); inList = false
+                let language = trimmed.drop { $0 == "`" || $0 == "~" }.split(whereSeparator: \.isWhitespace).first.map(String.init)
+                code = (language, String(trimmed.prefix(3)), [])
+                continue
+            }
             if trimmed.isEmpty { flush(); continue }
-            if let heading = headingParts(trimmed) { flush(); blocks.append(.heading(level: heading.level, text: inline(heading.text))); continue }
-            if isRule(trimmed) { flush(); blocks.append(.rule); continue }
-            if let item = listParts(trimmed) { flush(); blocks.append(.listItem(marker: item.marker, text: inline(item.text))); continue }
+            if let heading = headingParts(trimmed) { flush(); inList = false; blocks.append(.heading(level: heading.level, text: inline(heading.text))); continue }
+            if isRule(trimmed) { flush(); inList = false; blocks.append(.rule); continue }
+            if isTableStart(trimmed, next: index < lines.count ? lines[index] : nil) {
+                flush(); inList = false
+                var group = [trimmed]
+                while index < lines.count {
+                    // A capture can leave blank lines between the rows of one table.
+                    var peek = index
+                    while peek < lines.count, lines[peek].trimmingCharacters(in: .whitespaces).isEmpty { peek += 1 }
+                    guard peek < lines.count else { break }
+                    let candidate = lines[peek].trimmingCharacters(in: .whitespaces)
+                    guard candidate.hasPrefix("|") || (peek == index && candidate.contains("|")) else { break }
+                    group.append(candidate)
+                    index = peek + 1
+                }
+                blocks.append(contentsOf: tableBlocks(group))
+                continue
+            }
+            if let item = listParts(line) {
+                flush(); inList = true
+                blocks.append(.listItem(marker: item.marker, text: inline(item.text), depth: item.depth))
+                continue
+            }
             if trimmed.hasPrefix(">") {
                 if !paragraph.isEmpty { flush() }
-                quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+                inList = false
+                quote.append(String(trimmed.drop { $0 == ">" || $0 == " " }))
                 continue
             }
             if !quote.isEmpty { flush() }
+            // An indented line under a list item belongs to that item.
+            if inList, paragraph.isEmpty, line.first == " " || line.first == "\t", case .listItem(let marker, let text, let depth)? = blocks.last {
+                blocks[blocks.count - 1] = .listItem(marker: marker, text: text + " " + inline(trimmed), depth: depth)
+                continue
+            }
+            inList = false
             paragraph.append(trimmed)
         }
         flush()
         // An unclosed fence still shows what was written.
-        if let code { blocks.append(.code(code.joined(separator: "\n"))) }
+        if let code { blocks.append(contentsOf: codeBlocks(language: code.language, lines: code.lines)) }
         return blocks
     }
 
-    /// `[[Page|label]]` and `[[Page]]` (wiki links) become their visible text, and bare
-    /// `coreader://` and http(s) addresses become links; the rest of the inline Markdown is
-    /// left for `AttributedString(markdown:)`.
-    public static func inline(_ text: String) -> String {
-        autolinked(unwikied(text))
+    private static func appendParagraph(_ text: String, to blocks: inout [MarkdownBlock]) {
+        // A line that is only an image is a figure.
+        if text.hasPrefix("!["), text.hasSuffix(")"), let close = text.range(of: "]("), !text[close.upperBound...].dropLast().contains(")") {
+            let alt = String(text[text.index(text.startIndex, offsetBy: 2)..<close.lowerBound])
+            blocks.append(.image(alt: alt, url: String(text[close.upperBound...].dropLast())))
+        } else {
+            blocks.append(.paragraph(inline(text)))
+        }
     }
 
-    private static func unwikied(_ text: String) -> String {
-        var result = ""
-        var rest = Substring(text)
-        while let open = rest.range(of: "[[") {
-            result += rest[..<open.lowerBound]
-            let after = rest[open.upperBound...]
-            guard let close = after.range(of: "]]") else {
-                result += rest[open.lowerBound...]
-                return result
-            }
-            let inner = after[..<close.lowerBound]
-            result += inner.split(separator: "|", maxSplits: 1).last.map(String.init) ?? ""
-            rest = after[close.upperBound...]
+    private static func quoteBlock(_ lines: [String]) -> MarkdownBlock {
+        if let first = lines.first, first.hasPrefix("[!"), let close = first.firstIndex(of: "]") {
+            let kind = first[first.index(first.startIndex, offsetBy: 2)..<close].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
+            let title = first[first.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            return .callout(kind: kind, title: title.isEmpty ? nil : inline(title), text: inline(lines.dropFirst().joined(separator: " ")))
         }
-        return result + rest
+        return .quote(inline(lines.joined(separator: " ")))
+    }
+
+    /// A "mermaid" fence is a diagram; one that holds prose or HTML instead (the wiki has
+    /// those) is read as text.
+    private static func codeBlocks(language: String?, lines: [String]) -> [MarkdownBlock] {
+        let text = lines.joined(separator: "\n")
+        guard language?.lowercased() == "mermaid" else { return [.code(language: language, text: text)] }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<") { return parse(text) }
+        return [.diagram(text)]
+    }
+
+    // MARK: Tables
+
+    private static func isSeparatorRow(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.contains("-") && t.contains("|") && t.allSatisfy { "|-: \t+".contains($0) } && t.filter({ $0 == "-" }).count >= 3
+    }
+
+    private static func isTableStart(_ line: String, next: String?) -> Bool {
+        if isSeparatorRow(line) { return true }
+        if line.hasPrefix("|") { return true }
+        guard line.contains("|"), let next else { return false }
+        return isSeparatorRow(next)
+    }
+
+    private static func cells(_ line: String) -> [String] {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("|") { text.removeFirst() }
+        if text.hasSuffix("|"), !text.hasSuffix("\\|") { text.removeLast() }
+        var out: [String] = [], current = ""
+        var escaped = false
+        for ch in text {
+            if escaped { current.append(ch == "|" ? "|" : "\\\(ch)"); escaped = false; continue }
+            if ch == "\\" { escaped = true; continue }
+            if ch == "|" { out.append(current); current = "" } else { current.append(ch) }
+        }
+        out.append(current)
+        return out.map { inline($0.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    /// Rows with their separator lines removed. A lone row is text, not a table; a stray
+    /// separator (`|---|---|`) never shows.
+    private static func tableBlocks(_ group: [String]) -> [MarkdownBlock] {
+        let rows = group.filter { !isSeparatorRow($0) }.map(cells).filter { !$0.allSatisfy(\.isEmpty) }
+        guard let header = rows.first else { return [] }
+        if rows.count == 1, group.count == 1 { return [.paragraph(header.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))] }
+        let width = rows.map(\.count).max() ?? 0
+        func padded(_ row: [String]) -> [String] { row + Array(repeating: "", count: width - row.count) }
+        return [.table(header: padded(header), rows: rows.dropFirst().map(padded))]
+    }
+
+    /// `[[Page|label]]` and `[[Page]]` (wiki links) become links the app opens as articles,
+    /// and bare `coreader://` and http(s) addresses become links; the rest of the inline
+    /// Markdown is left for `AttributedString(markdown:)`.
+    public static func inline(_ text: String) -> String {
+        autolinked(MarkdownCleaner.wikiLinks(text))
     }
 
     private static let bareURL = try! NSRegularExpression(pattern: #"(?:coreader|https?)://[^\s<>"\[\]]+"#, options: [.caseInsensitive])
@@ -217,13 +339,21 @@ public enum MarkdownBlocks {
         return line.count >= 3 && chars.count == 1 && (chars.first == "-" || chars.first == "*" || chars.first == "_")
     }
 
-    private static func listParts(_ line: String) -> (marker: String, text: String)? {
-        for bullet in ["- ", "* ", "+ "] where line.hasPrefix(bullet) {
-            return ("•", String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+    private static func listParts(_ line: String) -> (marker: String, text: String, depth: Int)? {
+        let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        let text = line.trimmingCharacters(in: .whitespaces)
+        let depth = min(indent / 2, 4)
+        for bullet in ["- ", "* ", "+ "] where text.hasPrefix(bullet) {
+            let rest = String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            for (box, mark) in [("[ ] ", "\u{2610}"), ("[x] ", "\u{2611}"), ("[X] ", "\u{2611}")] where rest.hasPrefix(box) {
+                return (mark, String(rest.dropFirst(4)), depth)
+            }
+            return ("\u{2022}", rest, depth)
         }
-        let digits = line.prefix { $0.isNumber }
-        if !digits.isEmpty, digits.count <= 3, line.dropFirst(digits.count).hasPrefix(". ") {
-            return ("\(digits).", String(line.dropFirst(digits.count + 2)).trimmingCharacters(in: .whitespaces))
+        let digits = text.prefix { $0.isASCII && $0.isNumber }
+        if !digits.isEmpty, digits.count <= 3, let separator = text.dropFirst(digits.count).first, separator == "." || separator == ")",
+           text.dropFirst(digits.count + 1).first == " " {
+            return ("\(digits).", String(text.dropFirst(digits.count + 2)).trimmingCharacters(in: .whitespaces), depth)
         }
         return nil
     }

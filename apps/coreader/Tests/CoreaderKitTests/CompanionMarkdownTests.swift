@@ -28,21 +28,24 @@ import Testing
         #expect(MarkdownBlocks.parse(body) == [
             .heading(level: 1, text: "Skills"),
             .paragraph("Skills **compose** across lines."),
-            .listItem(marker: "•", text: "first"),
-            .listItem(marker: "•", text: "second"),
-            .listItem(marker: "1.", text: "numbered"),
+            .listItem(marker: "•", text: "first", depth: 0),
+            .listItem(marker: "•", text: "second", depth: 0),
+            .listItem(marker: "1.", text: "numbered", depth: 0),
             .rule,
             .quote("a quote continues"),
             .heading(level: 2, text: "More"),
-            .code("let x = 1\n\nlet y = 2"),
+            .code(language: nil, text: "let x = 1\n\nlet y = 2"),
             .paragraph("Done."),
         ])
     }
 
-    @Test func wikiLinksShowTheirLabel() {
-        #expect(MarkdownBlocks.inline("See [[Tool use]] and [[tool-use|Tools]].") == "See Tool use and Tools.")
+    @Test func wikiLinksShowTheirLabelAndOpenTheArticle() {
+        // The label comes first, the article id second: `[[label|id]]`.
+        #expect(MarkdownBlocks.inline("See [[Tool use]] and [[Tools|tool-use]].") == "See [Tool use](/a/tool-use) and [Tools](/a/tool-use).")
         #expect(MarkdownBlocks.inline("broken [[link") == "broken [[link")
-        #expect(MarkdownBlocks.parse("About [[Prompt caching]]") == [.paragraph("About Prompt caching")])
+        #expect(MarkdownBlocks.parse("About [[Prompt caching]]") == [.paragraph("About [Prompt caching](/a/prompt-caching)")])
+        #expect(MarkdownBlocks.plainText("[[evidence-gated review|evidence-gated-review-authority]] holds") == "evidence-gated review holds")
+        #expect(LinkTarget.parse("/a/tool-use") == .article("tool-use"))
     }
 
     @Test func bareAddressesBecomeLinks() {
@@ -87,7 +90,7 @@ import Testing
 
     @Test func oddInputDoesNotTrap() {
         #expect(MarkdownBlocks.parse("").isEmpty)
-        #expect(MarkdownBlocks.parse("```\nnever closed") == [.code("never closed")])
+        #expect(MarkdownBlocks.parse("```\nnever closed") == [.code(language: nil, text: "never closed")])
         #expect(MarkdownBlocks.parse("####### seven") == [.paragraph("####### seven")])
         #expect(MarkdownBlocks.parse("#nospace") == [.paragraph("#nospace")])
         #expect(MarkdownBlocks.parse("a\r\n\r\nb") == [.paragraph("a"), .paragraph("b")])
