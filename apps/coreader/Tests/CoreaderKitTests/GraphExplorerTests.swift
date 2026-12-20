@@ -32,41 +32,44 @@ private let compact = """
         #expect(graph.search("  ").isEmpty && graph.search("zzz").isEmpty)
     }
 
-    @Test func overviewKeepsTheBestLinkedAndHonoursKindsAndLimit() throws {
+    @Test func everyPageAndLinkGoesToTheMap() throws {
         let graph = try GraphData(compactJSON: Data(compact.utf8))
-        let all = GraphSceneBuilder.overview(graph, kinds: [0, 1, 2], limit: 3)
-        #expect(all.nodes.count == 3 && all.isPartial)
-        #expect(all.nodes.first?.id == 0, "the hub is the first seed")
-        #expect(all.nodes.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
-
-        let sources = GraphSceneBuilder.overview(graph, kinds: [1], limit: 10)
-        #expect(Set(sources.nodes.map(\.id)) == [1, 2, 3] && !sources.isPartial)
-        #expect(sources.edges.count == 1, "only b-c is a link between two sources")
-        #expect(GraphSceneBuilder.overview(graph, kinds: [], limit: 10).nodes.isEmpty)
+        #expect(graph.edgePairs() == [0, 1, 0, 2, 0, 4, 2, 3])
+        let scene = GraphMapScene(graph, positions: GraphMap.layout(graph, iterations: 40))
+        #expect(scene.count == 6 && scene.edges.count == 8)
+        #expect(scene.labelOrder.first == 0, "the hub is labelled first")
+        #expect(scene.paintOrder.last == 0 && Set(scene.paintOrder) == Set((0..<6).map(UInt32.init)), "hubs are painted last, over the rest")
+        #expect(scene.positions.allSatisfy(\.isFinite))
     }
 
-    @Test func focusShowsThePageItsNeighboursAndTheNextRing() throws {
-        let graph = try GraphData(compactJSON: Data(compact.utf8))
-        let scene = GraphSceneBuilder.focus(graph, on: 0, kinds: [0, 1, 2])
-        #expect(scene.focus == 0 && scene.nodes[0].id == 0)
-        #expect(Set(scene.nodes.map(\.id)) == [0, 1, 2, 3, 4], "hub, its three neighbours, and cherry behind banana")
-        #expect(scene.edges.count == 4)
-        let banana = try #require(scene.position(of: 2))
-        #expect(scene.neighbours(of: banana).count == 2)
-        #expect(GraphSceneBuilder.focus(graph, on: 99, kinds: [0]).nodes.isEmpty)
-        #expect(GraphSceneBuilder.focus(graph, on: 0, kinds: [0, 1, 2], limit: 3).nodes.count == 3)
+    @Test func aLargeWikiLaysOutEveryPageApartByKindAndIsStable() {
+        // 6,000 pages in two kinds, each a ring with chords: every page keeps a position, the
+        // two kinds end up in different places, and the same graph gives the same picture.
+        let n = 6_000
+        let nodes = (0..<n).map { (id: "p\($0)", title: "Page \($0)", kind: $0 % 2) }
+        let links = (0..<n).flatMap { [($0, ($0 + 2) % n), ($0, ($0 * 7 + 4) % n)] }
+        let graph = GraphData(kinds: [("Concept", n / 2), ("Source", n / 2)], nodes: nodes, links: links)
+        let first = GraphMap.layout(graph, iterations: 60), second = GraphMap.layout(graph, iterations: 60)
+        #expect(first.count == n * 2 && first == second)
+        func centre(_ kind: Int) -> (Float, Float) {
+            let ids = (0..<n).filter { $0 % 2 == kind }
+            return (ids.map { first[$0 * 2] }.reduce(0, +) / Float(ids.count), ids.map { first[$0 * 2 + 1] }.reduce(0, +) / Float(ids.count))
+        }
+        let a = centre(0), b = centre(1)
+        #expect(hypot(a.0 - b.0, a.1 - b.1) > 0.15, "the two kinds are separate clouds")
+        #expect(GraphMap.fingerprint(graph) == GraphMap.fingerprint(graph))
     }
 
-    @Test func aLargeWikiDrawsInTheLimitAndIsStable() {
-        // 4,000 pages in a ring with chords: the scene must stay at the limit and be repeatable.
-        let n = 4_000
-        let nodes = (0..<n).map { (id: "p\($0)", title: "Page \($0)", kind: $0 % 3) }
-        let links = (0..<n).flatMap { [($0, ($0 + 1) % n), ($0, ($0 * 7 + 3) % n)] }
-        let graph = GraphData(kinds: [("A", 0), ("B", 0), ("C", 0)], nodes: nodes, links: links)
-        let first = GraphSceneBuilder.overview(graph, kinds: [0, 1, 2], limit: 200)
-        let second = GraphSceneBuilder.overview(graph, kinds: [0, 1, 2], limit: 200)
-        #expect(first.nodes.count == 200 && first.isPartial)
-        #expect(first.nodes.map(\.id) == second.nodes.map(\.id) && first.nodes.map(\.x) == second.nodes.map(\.x))
+    @Test func savedLayoutsAreFoundByFingerprintAndOlderOnesGoAway() throws {
+        let temp = TempDirectory()
+        let cache = GraphMapCache(folder: temp.url)
+        let positions: [Float] = [0.1, 0.2, 0.3, 0.4]
+        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == nil)
+        cache.save(positions, "wiki", fingerprint: "aa")
+        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == positions)
+        #expect(cache.load("wiki", fingerprint: "aa", count: 3) == nil, "a different page count is a different graph")
+        cache.save(positions, "wiki", fingerprint: "bb")
+        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == nil && cache.load("wiki", fingerprint: "bb", count: 2) == positions)
     }
 
     @Test func theLocalLibraryGraphReusesTheSameShape() {

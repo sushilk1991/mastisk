@@ -81,6 +81,20 @@ public struct GraphData: Sendable {
 
     public func index(of id: String) -> Int? { index[id] }
 
+    /// Every distinct link once, as `[a0, b0, a1, b1, ...]` with `a < b`: what a renderer
+    /// uploads as one buffer.
+    public func edgePairs() -> [UInt32] {
+        var pairs: [UInt32] = []
+        pairs.reserveCapacity(edgeCount * 2)
+        for node in 0..<nodes.count {
+            for slot in Int(offsets[node])..<Int(offsets[node + 1]) where Int(targets[slot]) > node {
+                pairs.append(UInt32(node))
+                pairs.append(UInt32(targets[slot]))
+            }
+        }
+        return pairs
+    }
+
     /// Nodes linked to `node`, either direction, each once.
     public func neighbours(of node: Int) -> [Int] {
         guard nodes.indices.contains(node) else { return [] }

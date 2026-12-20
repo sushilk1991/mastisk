@@ -17,6 +17,18 @@ final class GraphStore {
         var problem: String?
         /// Bumped whenever `data` was replaced, so a screen can rebuild its scene.
         var generation = 0
+        /// Where every page sits, for the map; nil until `prepareMap` has run for `generation`.
+        var scene: GraphMapScene?
+        var sceneGeneration = -1
+        var isArranging = false
+        var timings = Timings()
+    }
+
+    /// What loading took, for the benchmark and for knowing why a first open is slow.
+    struct Timings {
+        var decodeMs = 0.0
+        var layoutMs = 0.0
+        var layoutWasCached = false
     }
 
     private(set) var wiki = Loaded()
@@ -43,19 +55,72 @@ final class GraphStore {
         }
     }
 
+    /// For the benchmark: the graph from a saved answer, as if Mastisk had sent it.
+    func loadWikiFile(_ url: URL) async {
+        guard wiki.data == nil, let body = try? Data(contentsOf: url) else { return }
+        await adoptWiki(body: body, fetchedAt: Date(), isOffline: false)
+    }
+
     private func adoptWiki(_ snapshot: HubSnapshot<Data>) async {
-        wiki.isOffline = snapshot.isOffline
-        wiki.fetchedAt = snapshot.fetchedAt
-        guard snapshot.value != wikiBody || wiki.data == nil else { return }
-        let body = snapshot.value
+        await adoptWiki(body: snapshot.value, fetchedAt: snapshot.fetchedAt, isOffline: snapshot.isOffline)
+    }
+
+    private func adoptWiki(body: Data, fetchedAt: Date?, isOffline: Bool) async {
+        wiki.isOffline = isOffline
+        wiki.fetchedAt = fetchedAt
+        guard body != wikiBody || wiki.data == nil else { return }
+        let started = Date()
         let decoded = try? await Task.detached(priority: .userInitiated) { try GraphData(compactJSON: body) }.value
         if let decoded {
             wikiBody = body
             wiki.data = decoded
+            wiki.timings.decodeMs = Date().timeIntervalSince(started) * 1000
             wiki.generation += 1
         } else if wiki.data == nil {
             wiki.problem = "Mastisk sent a graph this app cannot read."
         }
+    }
+
+    /// Lays out every page of the loaded graph (`books` or the wiki) for the map: from the saved
+    /// layout when this exact graph has one, else computed off the main actor (about a second on
+    /// a Mac, a few on a phone) and saved. A graph that is replaced meanwhile is not laid out twice.
+    func prepareMap(wiki isWiki: Bool) async {
+        let current = isWiki ? wiki : books
+        guard let data = current.data, current.sceneGeneration != current.generation, !current.isArranging else { return }
+        let generation = current.generation
+        update(isWiki) { $0.isArranging = true }
+        let cache = GraphMapCache(folder: Self.cacheFolder)
+        let name = isWiki ? "wiki" : "books"
+        let built = await Task.detached(priority: .userInitiated) { () -> (GraphMapScene, Double, Bool) in
+            let started = Date()
+            let fingerprint = GraphMap.fingerprint(data)
+            var cached = true
+            var positions = cache.load(name, fingerprint: fingerprint, count: data.nodes.count)
+            if positions == nil {
+                cached = false
+                let laid = GraphMap.layout(data)
+                cache.save(laid, name, fingerprint: fingerprint)
+                positions = laid
+            }
+            return (GraphMapScene(data, positions: positions ?? []), Date().timeIntervalSince(started) * 1000, cached)
+        }.value
+        update(isWiki) {
+            $0.isArranging = false
+            // A newer graph arrived while this one was being laid out: the screen asks again.
+            guard $0.generation == generation else { return }
+            $0.scene = built.0
+            $0.sceneGeneration = generation
+            $0.timings.layoutMs = built.1
+            $0.timings.layoutWasCached = built.2
+        }
+    }
+
+    private func update(_ isWiki: Bool, _ change: (inout Loaded) -> Void) {
+        if isWiki { change(&wiki) } else { change(&books) }
+    }
+
+    private static var cacheFolder: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Coreader/GraphMap", isDirectory: true)
     }
 
     /// Builds the graph of the local books and notes. `tick` is `AppModel.libraryTick`;
