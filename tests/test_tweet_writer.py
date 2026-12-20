@@ -658,6 +658,8 @@ def test_tweet_writer_executes_agent_planned_browser_research():
     ), patch(
         "mastisk.agents.tweet_writer._grok_browser_context",
         side_effect=fake_grok_context,
+    ), patch(
+        "mastisk.agents.tweet_writer._browser_research_unavailable", return_value=None,
     ), patch("mastisk.agents.tweet_writer._x_browser_search_context", side_effect=fake_x_context):
         rows = asyncio.run(TweetWriter()._gather_browser_research_context(
             theme="codex agent hacks",
@@ -889,3 +891,236 @@ def test_tweet_writer_closes_tabs_it_opens():
     # Background tabs get no paint, and X/Grok stall until a frame is drawn.
     assert all("wait_painted(" in script for script in scripts)
     assert all("Page.captureScreenshot" in script for script in scripts)
+
+
+# Model outputs recorded from the writer (synthetic text, real shapes).
+THREAD_TEXT = ["Cold runs catch drift that warm sessions hide.", "A script can diff commands."]
+FENCED = "```json\n" + json.dumps({"title": "t", "thread": THREAD_TEXT}) + "\n```"
+PROSE_WRAPPED = "Here is the thread you asked for:\n" + json.dumps({"thread": THREAD_TEXT}) + "\nHope it helps."
+TWEETS_KEY = json.dumps({"tweets": THREAD_TEXT})
+DICT_ITEMS = json.dumps({"posts": [{"text": t} for t in THREAD_TEXT]})
+REFUSAL_PROSE = "I can't revise the thread yet because your message got cut off before the draft."
+EMPTY_TWEETS = json.dumps({"tweets": [], "warnings": ["The draft was missing."]})
+BROWSER_PLAN = json.dumps({"actions": [{"type": "x_search", "query": "agents md drift"}]})
+
+
+@pytest.mark.parametrize("text", [FENCED, PROSE_WRAPPED, TWEETS_KEY, DICT_ITEMS])
+def test_parse_draft_accepts_the_shapes_models_return(text):
+    from mastisk.agents.tweet_writer import _parse_draft
+
+    assert _parse_draft(text)["thread"] == THREAD_TEXT
+
+
+@pytest.mark.parametrize("text", [REFUSAL_PROSE, "", "[1, 2]", json.dumps({"title": "no list"})])
+def test_parse_draft_rejects_text_without_a_thread(text):
+    from mastisk.agents.tweet_writer import _parse_draft
+
+    assert _parse_draft(text) is None
+
+
+def test_try_parse_json_keeps_the_browser_plan_working():
+    from mastisk.agents.tweet_writer import _try_parse_json
+
+    assert _try_parse_json("```json\n" + BROWSER_PLAN + "\n```")["actions"][0]["query"] == "agents md drift"
+
+
+def test_call_llm_retries_when_the_reply_has_no_thread():
+    from mastisk.agents.tweet_writer import TweetWriter
+
+    replies = iter([REFUSAL_PROSE, TWEETS_KEY])
+    prompts: list[str] = []
+
+    async def fake_run_intelligence(prompt, **kwargs):
+        prompts.append(prompt)
+        return {"text": next(replies)}, "claude"
+
+    with patch(
+        "mastisk.agents.tweet_writer.run_intelligence",
+        new_callable=AsyncMock,
+        side_effect=fake_run_intelligence,
+    ):
+        draft, _ = asyncio.run(TweetWriter()._call_llm("draft this"))
+
+    assert draft["thread"] == THREAD_TEXT
+    assert "not valid JSON" in prompts[1]
+
+
+def test_call_llm_error_says_what_the_model_returned():
+    from mastisk.agents.tweet_writer import TweetWriter
+
+    async def fake_run_intelligence(prompt, **kwargs):
+        return {"text": REFUSAL_PROSE}, "claude"
+
+    with patch(
+        "mastisk.agents.tweet_writer.run_intelligence",
+        new_callable=AsyncMock,
+        side_effect=fake_run_intelligence,
+    ), pytest.raises(RuntimeError, match=r"claude did not return .*thread\[\].*cut off"):
+        asyncio.run(TweetWriter()._call_llm("draft this"))
+
+
+def test_validate_draft_names_the_keys_it_found():
+    from mastisk.agents.tweet_writer import _validate_draft
+
+    with pytest.raises(RuntimeError, match=r"missing thread\[\] \(it has: angle, title\)"):
+        _validate_draft({"title": "t", "angle": "a"})
+
+
+def test_prompt_keeps_schema_and_evidence_when_identity_is_huge(db, vault_tmp, data_tmp):
+    """A 37 KB learnings.md used to push the schema and evidence past the prompt cap."""
+    from mastisk.agents.tweet_writer import TweetWriter, _analyze_thread_intent
+    from mastisk.settings import get_settings
+
+    limit = get_settings().tweet.prompt_char_limit
+    writer = TweetWriter()
+    sources = [{"kind": "note", "ref": "1", "title": "Zebra evidence", "body": "b" * 1200,
+                "summary": "s", "ts": "2026-12-01"}]
+    with patch.object(TweetWriter, "load_identity", return_value="# About the user\n" + "x" * 37000):
+        prompt = writer._render_prompt(
+            theme="agent files", intent=_analyze_thread_intent("agent files"),
+            previous_tweets=[], feedback=[], local_sources=sources,
+            web_context=[], browser_context=None,
+        )
+
+    assert len(prompt) <= limit
+    assert "[identity truncated]" in prompt
+    assert '"thread": ["tweet 1", "tweet 2"]' in prompt
+    assert "Zebra evidence" in prompt
+
+
+def test_prompt_trims_identity_further_when_the_evidence_is_large(db, vault_tmp, data_tmp):
+    from mastisk.agents.tweet_writer import TweetWriter, _analyze_thread_intent
+    from mastisk.settings import get_settings
+
+    limit = get_settings().tweet.prompt_char_limit
+    sources = [{"kind": "note", "ref": "1", "title": "Zebra evidence", "body": "b" * 1200,
+                "summary": "s", "ts": "2026-12-01"}]
+    with patch.object(TweetWriter, "load_identity", return_value="x" * 37000), \
+            patch.object(get_settings().tweet, "prompt_char_limit", 15000):
+        prompt = TweetWriter()._render_prompt(
+            theme="agent files", intent=_analyze_thread_intent("agent files"),
+            previous_tweets=[], feedback=[], local_sources=sources,
+            web_context=[], browser_context=None,
+        )
+    assert len(prompt) == 15000
+    assert "Zebra evidence" in prompt
+    assert limit > 15000
+
+
+def test_prompt_fails_clearly_when_nothing_but_identity_can_shrink(db, vault_tmp, data_tmp):
+    from mastisk.agents.tweet_writer import TweetWriter, _analyze_thread_intent
+    from mastisk.settings import get_settings
+
+    with patch.object(get_settings().tweet, "prompt_char_limit", 3000), pytest.raises(
+        RuntimeError, match=r"limit is 3000 \(tweet.prompt_char_limit\)",
+    ):
+        TweetWriter()._render_prompt(
+            theme="t", intent=_analyze_thread_intent("t"), previous_tweets=[],
+            feedback=[], local_sources=[], web_context=[], browser_context=None,
+        )
+
+
+def test_browser_research_is_skipped_with_a_warning_when_harness_is_missing():
+    from mastisk.agents.tweet_writer import TweetWriter, _analyze_thread_intent
+
+    warnings: list[str] = []
+    with patch("mastisk.agents.tweet_writer.shutil.which", return_value=None), patch(
+        "mastisk.agents.tweet_writer.run_intelligence", new_callable=AsyncMock,
+    ) as planner:
+        rows = asyncio.run(TweetWriter()._gather_browser_research_context(
+            theme="agents", intent=_analyze_thread_intent("agents"),
+            local_sources=[], browser_context=None, warnings=warnings,
+        ))
+
+    assert rows == []
+    assert warnings == ["X/Grok research skipped: browser-harness is not installed."]
+    planner.assert_not_called()
+
+
+def test_browser_research_is_skipped_when_the_cdp_url_is_unreachable():
+    from mastisk.agents.tweet_writer import _browser_research_unavailable
+
+    with patch("mastisk.agents.tweet_writer.shutil.which", return_value="/bin/browser-harness"), patch(
+        "mastisk.agents.tweet_writer._cdp_endpoint_ready", return_value=False,
+    ):
+        assert "not reachable" in _browser_research_unavailable("http://127.0.0.1:1")
+    with patch("mastisk.agents.tweet_writer.shutil.which", return_value="/bin/browser-harness"):
+        assert _browser_research_unavailable("") is None
+
+
+def test_browser_research_warns_when_every_action_finds_nothing():
+    from mastisk.agents.tweet_writer import TweetWriter, _analyze_thread_intent
+
+    async def plan(*args, **kwargs):
+        return {"text": BROWSER_PLAN}, "claude"
+
+    warnings: list[str] = []
+    with patch(
+        "mastisk.agents.tweet_writer._browser_research_unavailable", return_value=None,
+    ), patch(
+        "mastisk.agents.tweet_writer.run_intelligence", new_callable=AsyncMock, side_effect=plan,
+    ), patch(
+        "mastisk.agents.tweet_writer._x_browser_search_context", side_effect=RuntimeError("tab died"),
+    ):
+        rows = asyncio.run(TweetWriter()._gather_browser_research_context(
+            theme="agents", intent=_analyze_thread_intent("agents"),
+            local_sources=[], browser_context=None, warnings=warnings,
+        ))
+
+    assert rows == []
+    assert warnings == ["X/Grok research returned nothing."]
+
+
+def test_tweet_writer_end_to_end_with_tweets_key_and_no_browser(db, vault_tmp, data_tmp):
+    """The recorded failure: the model answers {"tweets": [...]} and browser-harness is absent."""
+    from mastisk.agents.tweet_writer import TweetWriter
+
+    _seed_note(db, body="Codex and Claude read different instruction files.", summary="Instruction files drift.")
+    thread_id = _seed_thread(db, theme="instruction files drift", include_web=True)
+    _enqueue(thread_id)
+
+    async def fake_run_intelligence(prompt, **kwargs):
+        if prompt.startswith("You are planning browser research"):
+            return {"text": BROWSER_PLAN}, "ollama"
+        return {"text": json.dumps({"title": "Drift", "tweets": [
+            "Codex reads AGENTS.md and never sees the rule I added to CLAUDE.md.",
+            "So I diff the two files before blaming the model.",
+        ]})}, "claude"
+
+    with patch("mastisk.agents.tweet_writer.shutil.which", return_value=None), patch.object(
+        TweetWriter, "_fetch_public_web_results", new_callable=AsyncMock, return_value=[],
+    ), patch(
+        "mastisk.agents.tweet_writer.run_intelligence", new_callable=AsyncMock, side_effect=fake_run_intelligence,
+    ):
+        asyncio.run(TweetWriter().run_once())
+
+    row = db.execute("SELECT * FROM tweet_threads WHERE id=?", (thread_id,)).fetchone()
+    assert row["status"] == "done", row["error"]
+    assert json.loads(row["thread_json"])[0].startswith("Codex reads AGENTS.md")
+    assert json.loads(row["warnings_json"]) == ["X/Grok research skipped: browser-harness is not installed."]
+
+
+def test_tweet_writer_asks_the_polish_pass_to_fix_a_rejected_draft(db, vault_tmp, data_tmp):
+    """A banned word in the first draft used to fail the job; now the polish pass is told to fix it."""
+    from mastisk.agents.tweet_writer import TweetWriter
+
+    _seed_note(db, body="Level unlock bugs hide behind green tests.", summary="Unlock bugs.")
+    thread_id = _seed_thread(db, theme="", include_web=False)
+    _enqueue(thread_id)
+    prompts: list[str] = []
+
+    async def fake_run_intelligence(prompt, **kwargs):
+        prompts.append(prompt)
+        if prompt.startswith("Revise"):
+            return {"text": json.dumps({"thread": ["An off-by-one in the level gate passed every test."]})}, "claude"
+        return {"text": json.dumps({"thread": ["An off-by-one in level unlock passed every test."]})}, "claude"
+
+    with patch(
+        "mastisk.agents.tweet_writer.run_intelligence", new_callable=AsyncMock, side_effect=fake_run_intelligence,
+    ):
+        asyncio.run(TweetWriter().run_once())
+
+    row = db.execute("SELECT status, error, thread_json FROM tweet_threads WHERE id=?", (thread_id,)).fetchone()
+    assert row["status"] == "done", row["error"]
+    assert "level gate" in json.loads(row["thread_json"])[0]
+    assert "The draft was rejected: tweet draft failed anti-slop checks: unlock" in prompts[1]
