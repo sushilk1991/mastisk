@@ -117,11 +117,6 @@ public struct MastiskAPI: Sendable {
         try await get(HubJournalDay.self, "/api/journal/\(HubRequest.segment(day))")
     }
 
-    public func feed(limit: Int = 50) async throws -> [HubFeedEntry] {
-        struct Page: Decodable { var feed: [HubFeedEntry] }
-        return try await get(Page.self, "/api/feed", query: ["limit": String(limit)]).feed
-    }
-
     /// The wiki as one graph, in the compact form (`GraphData(compactJSON:)` reads it).
     /// About 4 MB for a wiki of 20,000 pages, so it gets a longer timeout; the bytes are
     /// returned undecoded so the caller can cache them and decode off its actor.
@@ -131,10 +126,6 @@ public struct MastiskAPI: Sendable {
 
     public func growth(weeks: Int = 12) async throws -> HubGrowth {
         try await get(HubGrowth.self, "/api/stats/growth", query: ["weeks": String(weeks)])
-    }
-
-    public func coreaderStatus() async throws -> HubCoreaderStatus {
-        try await get(HubCoreaderStatus.self, "/api/coreader")
     }
 
     /// Asks the wiki. Answers can take a minute, so this waits longer than other calls.

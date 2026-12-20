@@ -31,8 +31,6 @@ struct GraphScreen: View {
     @State private var isSearching = false
     /// The graph the map was built from: (source, generation).
     @State private var attached: String?
-    /// A page another screen asked to see, waiting for the graph.
-    @State private var pendingShow: String?
 
     private var loaded: GraphStore.Loaded { source == .wiki ? app.graphStore.wiki : app.graphStore.books }
     private var data: GraphData? { loaded.data }
@@ -254,12 +252,6 @@ struct GraphScreen: View {
             .padding(.horizontal, 6)
         }
         .frame(minHeight: 44)
-    }
-
-    private struct TrailingIcon: LabelStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 4) { configuration.title; configuration.icon.font(.system(size: 10, weight: .bold)) }
-        }
     }
 
     private func toggle(_ kind: Int) {

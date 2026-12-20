@@ -432,7 +432,6 @@ public struct HubCalendarEvent: Sendable, Equatable, Codable, Identifiable {
 
     /// The start as a moment; nil for an all-day event or text that is not a date.
     public var startDate: Date? { allDay ? nil : Self.parse(start) }
-    public var endDate: Date? { allDay ? nil : Self.parse(end) }
 
     static func parse(_ text: String) -> Date? {
         let plain = ISO8601DateFormatter()
@@ -521,12 +520,6 @@ extension MastiskAPI {
     @discardableResult
     public func toggleRoutine(slug: String) async throws -> HubRoutine {
         try await decode(HubRoutine.self, from: send(.post, "/api/routines/\(HubRequest.segment(slug))/toggle"))
-    }
-
-    /// The days of the last `days` on which the routine was done, `YYYY-MM-DD`.
-    public func routineDays(slug: String, days: Int = 30) async throws -> [String] {
-        struct Progress: Decodable { var completionDates: [String]; enum CodingKeys: String, CodingKey { case completionDates = "completion_dates" } }
-        return try await get(Progress.self, "/api/routines/\(HubRequest.segment(slug))/progress", query: ["days": String(days)]).completionDates
     }
 
     public func people() async throws -> [HubPerson] {

@@ -119,6 +119,28 @@ struct HubBannerStack: View {
     }
 }
 
+/// A label with its small icon after the text, for a "next" or a menu button.
+struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) { configuration.title; configuration.icon.font(.system(size: 10, weight: .bold)) }
+    }
+}
+
+/// Where a value will be: a spinner, or why it did not arrive.
+struct LoadingOrProblem: View {
+    let problem: String?
+    @Environment(\.palette) private var palette
+    init(_ problem: String?) { self.problem = problem }
+
+    var body: some View {
+        if let problem {
+            Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+}
+
 /// The empty, loading and failed states every list shares.
 struct HubListState<Value: Sendable & Equatable, Content: View>: View {
     let model: HubListModel<Value>

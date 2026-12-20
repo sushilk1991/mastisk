@@ -297,10 +297,6 @@ final class GraphMapModel {
 
     func pinchEnded() { pinch = nil; kick() }
 
-    func zoomOut() {
-        targetScale = min(max(scale / 1.6, Self.zoomRange.lowerBound), Self.zoomRange.upperBound); kick()
-    }
-
     // MARK: Drawing
 
     func draw(_ context: inout GraphicsContext, size: CGSize, look: GraphLook, hidden: Set<Int>) {

@@ -223,10 +223,8 @@ private struct SearchDetailSheet: View {
                                     app.show(.articles, pushing: [.article(ArticleRoute(id: link.articleID, title: link.title ?? link.articleID))])
                                 } label: { Label(link.title ?? link.articleID, systemImage: "doc.text").frame(minHeight: 44, alignment: .leading) }
                             }
-                        } else if let problem {
-                            Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
                         } else {
-                            ProgressView().frame(maxWidth: .infinity)
+                            LoadingOrProblem(problem)
                         }
                     } else {
                         Text(SearchView.snippet(result.snippet, palette: palette)).font(Typo.serif(17)).foregroundStyle(palette.ink)

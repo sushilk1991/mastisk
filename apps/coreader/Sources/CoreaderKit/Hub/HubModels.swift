@@ -781,23 +781,3 @@ public struct HubJournalDay: Sendable, Equatable, Codable {
         tasks = try c.list(.tasks)
     }
 }
-
-/// One line of `GET /api/feed`: routes/feed_route.py via db/queries.py `_feed_row_for_ui`.
-/// `age` is the server's own short form ("5m", "2h").
-public struct HubFeedEntry: Sendable, Equatable, Decodable {
-    public var age: String?
-    public var agent: String
-    public var verb: String
-    public var object: String
-    public var touchedPages: Int?
-    enum CodingKeys: String, CodingKey { case age = "t", agent, verb, object = "obj", touchedPages = "touched" }
-}
-
-/// `GET /api/coreader`: routes/coreader.py via coreader/sync.py `status`.
-public struct HubCoreaderStatus: Sendable, Equatable, Decodable {
-    public var enabled: Bool
-    public var libraryRoot: String?
-    public var libraryExists: Bool?
-    public var books: Int?
-    enum CodingKeys: String, CodingKey { case enabled, libraryRoot = "library_root", libraryExists = "library_exists", books }
-}

@@ -45,18 +45,12 @@ struct ProjectsView: View {
     ]
 
     private func row(_ project: HubProject) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(project.name).font(Typo.ui(16, weight: .medium)).foregroundStyle(palette.ink).lines(2)
-                Text(ProjectText.subtitle(project)).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-            }
-            Spacer(minLength: 8)
+        PersonalRow(title: project.name, subtitle: ProjectText.subtitle(project)) {
             if project.openTaskCount > 0 {
                 Text("\(project.openTaskCount)").font(Typo.ui(13, weight: .medium).monospacedDigit()).foregroundStyle(palette.secondary)
                     .accessibilityLabel("\(project.openTaskCount) open to-dos")
             }
         }
-        .frame(minHeight: 44)
     }
 }
 

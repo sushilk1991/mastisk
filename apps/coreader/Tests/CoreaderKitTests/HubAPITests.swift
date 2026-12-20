@@ -103,12 +103,6 @@ import Testing
 
         let day = try await Self.api("/api/journal/2026-12-15", .json(HubJSON.journalDay)).0.journalDay("2026-12-15")
         #expect(day.mood == 4 && day.energy == nil && day.sections["Log"] == "- 09:00 coffee" && day.tasks.count == 1)
-
-        let feed = try await Self.api("/api/feed", .json(HubJSON.feed)).0.feed()
-        #expect(feed.first?.object == "Agent skill composition" && feed.first?.age == "5m" && feed.first?.touchedPages == 2)
-
-        let status = try await Self.api("/api/coreader", .json(HubJSON.coreader)).0.coreaderStatus()
-        #expect(status.enabled && status.books == 3 && status.libraryRoot == "/Users/a/Coreader")
     }
 
     @Test func captureResultIdIsANoteNumberOrATaskUid() async throws {

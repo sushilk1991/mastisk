@@ -134,8 +134,6 @@ final class QuestionDeckModel {
         Task { await fill() }
     }
 
-    func clearToast() { toast = nil }
-
     private func show(toast words: String) {
         toast = words
         toastToken += 1

@@ -17,11 +17,6 @@ final class HubListModel<Value: Sendable & Equatable> {
         self.refresh = refresh
     }
 
-    /// Shows what is saved, so the screen is never blank while the network answers.
-    func showCache() async {
-        state.reduce(.cacheRead(await cached()))
-    }
-
     func reload() async {
         state.reduce(.cacheRead(await cached()))
         state.reduce(.refreshStarted)

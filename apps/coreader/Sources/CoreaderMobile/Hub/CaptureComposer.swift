@@ -357,10 +357,8 @@ struct JournalDayView: View {
                     if let entry {
                         let log = entry.sections["Log"] ?? entry.bodyMarkdown ?? ""
                         MarkdownView(markdown: log)
-                    } else if let problem {
-                        Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
                     } else {
-                        ProgressView().frame(maxWidth: .infinity)
+                        LoadingOrProblem(problem)
                     }
                 }
                 .padding(20)
