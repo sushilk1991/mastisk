@@ -103,15 +103,16 @@ struct TodayExtrasSections: View {
     /// Between the digest header and the to-dos.
     @ViewBuilder var focusSection: some View {
         Section {
-            ForEach(0..<3, id: \.self) { slot in
-                if slot < extras.focus.count {
-                    focusRow(extras.focus[slot], slot: slot + 1)
-                } else {
-                    Button { choosingFocus = true } label: {
-                        Label("Choose a to-do", systemImage: "plus.circle").foregroundStyle(palette.accent).frame(minHeight: 44, alignment: .leading)
-                    }
-                    .accessibilityIdentifier("focus-add")
+            ForEach(Array(extras.focus.prefix(3).enumerated()), id: \.element.uid) { slot, task in
+                focusRow(task, slot: slot + 1)
+            }
+            // One way to fill the free slots, not a row per empty slot.
+            if extras.focus.count < 3 {
+                Button { choosingFocus = true } label: {
+                    Label(extras.focus.isEmpty ? "Choose up to three to-dos" : "Choose another to-do", systemImage: "plus.circle")
+                        .foregroundStyle(palette.accent).frame(minHeight: 44, alignment: .leading)
                 }
+                .accessibilityIdentifier("focus-add")
             }
         } header: {
             HStack {

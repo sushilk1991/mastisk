@@ -96,7 +96,9 @@ struct TodayView: View {
     /// What is due today and what is overdue: the top of the To-dos page.
     @ViewBuilder private var todaySection: some View {
         let today = TodoDay.string(Date())
-        let due = TodoAgenda(todos.state.value ?? [], today: today).today
+        // A to-do in the Top 3 focus is not listed twice.
+        let focused = Set(extras.focus.map(\.uid))
+        let due = TodoAgenda(todos.state.value ?? [], today: today).today.filter { !focused.contains($0.task.uid) }
         Section {
             if due.isEmpty {
                 Text(todos.state.value == nil ? "To-dos have not loaded yet." : "Nothing due today.").foregroundStyle(palette.secondary)
