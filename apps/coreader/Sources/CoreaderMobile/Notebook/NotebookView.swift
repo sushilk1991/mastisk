@@ -234,7 +234,7 @@ private struct NotebookRow: View {
                         Text(note.entry.book.title).font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.tertiary).lines(1)
                         Text("·").font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                     }
-                    Text("Open in book").font(Typo.ui(12)).foregroundStyle(palette.accent)
+                    Text("Open in book").font(Typo.ui(12)).foregroundStyle(palette.secondary)
                 }
             }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.tertiary).accessibilityHidden(true)

@@ -40,6 +40,11 @@ struct PDFTextView: View {
             }
             .background(palette.page)
             .onAppear { proxy.scrollTo(model.textPage, anchor: .top) }
+            .onChange(of: model.textJump) { _, page in
+                guard let page else { return }
+                model.textJump = nil
+                proxy.scrollTo(page, anchor: .top)
+            }
         }
         .accessibilityIdentifier("pdf-text")
     }

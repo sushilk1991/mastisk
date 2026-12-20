@@ -268,11 +268,13 @@ private struct ReaderAppearance: View {
                     }
                 } else {
                     Section {
+                        Toggle("Trim page margins", isOn: $model.prefs.trimsPDFMargins)
+                            .accessibilityIdentifier("reader-trim")
                         Toggle("Reflow as text", isOn: Binding(get: { model.textMode }, set: { _ in model.toggleTextMode() }))
                         Stepper(value: $model.prefs.fontSize, in: 13...32, step: 1) { Text("Text size \(Int(model.prefs.fontSize))") }
                             .disabled(!model.textMode)
                     } footer: {
-                        Text("Text mode shows the page text in the reading typeface. Highlighting works on the pages view.")
+                        Text("Trimming crops each page to its text, so print fills the width. Text mode shows the page text in the reading typeface; highlighting works on the pages view.")
                     }
                 }
             }

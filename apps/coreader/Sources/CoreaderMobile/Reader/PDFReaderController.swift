@@ -64,6 +64,8 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
     private var fitted = true
     private var fitScale: CGFloat = 1
     private var penStart: CGPoint?
+    /// Each page's crop box before trimming, by page index; empty while untrimmed.
+    private var untrimmed: [Int: CGRect] = [:]
     private var scrollToken: NSKeyValueObservation?
 
     override init() {
@@ -195,6 +197,54 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
         view.minScaleFactor = fit * 0.8
         view.maxScaleFactor = fit * 5
         if fitted || force { view.scaleFactor = fit }
+    }
+
+    /// Crops every page to the text column found on a sample of pages, so that "fit to width" fills
+    /// the screen with print instead of margin. Only the in-memory crop box changes: the file is
+    /// never written, highlights stay in page coordinates, and the original boxes come back when off.
+    func setTrimsMargins(_ on: Bool) {
+        guard let document, on != !untrimmed.isEmpty else { return }
+        let keep = pageIndex
+        if on {
+            guard let margins = Self.textMargins(of: document) else { return }
+            for index in 0..<document.pageCount {
+                guard let page = document.page(at: index) else { continue }
+                let box = page.bounds(for: .cropBox)
+                untrimmed[index] = box
+                page.setBounds(CGRect(x: box.minX + box.width * margins.left, y: box.minY,
+                                      width: box.width * (1 - margins.left - margins.right), height: box.height), for: .cropBox)
+            }
+        } else {
+            for (index, box) in untrimmed { document.page(at: index)?.setBounds(box, for: .cropBox) }
+            untrimmed = [:]
+        }
+        view.layoutDocumentView()
+        refit(force: true)
+        go(toPage: keep)
+    }
+
+    /// The left and right margins, as fractions of the page width, that most pages can lose
+    /// without touching text. Nil when there is little to gain (or no text: a scan).
+    private static func textMargins(of document: PDFDocument) -> (left: CGFloat, right: CGFloat)? {
+        let count = document.pageCount
+        guard count > 0 else { return nil }
+        let samples = Set((0..<min(count, 16)).map { count > 16 ? $0 * (count - 1) / 15 : $0 })
+        var lefts: [CGFloat] = [], rights: [CGFloat] = []
+        for index in samples {
+            guard let page = document.page(at: index) else { continue }
+            let box = page.bounds(for: .cropBox)
+            guard box.width > 0, let text = page.selection(for: box)?.bounds(for: page).intersection(box), !text.isNull,
+                  // A title page or a short last page says nothing about the column.
+                  text.width > box.width * 0.35 else { continue }
+            lefts.append((text.minX - box.minX) / box.width)
+            rights.append((box.maxX - text.maxX) / box.width)
+        }
+        guard lefts.count >= 2 else { return nil }
+        // Not the single widest page: one full-bleed table must not undo the trim for the book.
+        let slack = lefts.count >= 8 ? 1 : 0
+        let pad: CGFloat = 0.015
+        let left = max(lefts.sorted()[slack] - pad, 0), right = max(rights.sorted()[slack] - pad, 0)
+        return left + right >= 0.08 ? (left, right) : nil
     }
 
     @objc private func scaleChanged() {

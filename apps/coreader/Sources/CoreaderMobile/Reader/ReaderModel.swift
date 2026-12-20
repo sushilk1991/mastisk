@@ -42,6 +42,8 @@ struct ReaderPrefs: Codable, Equatable {
     var margin: Double = 24
     var justify = false
     var flow: Flow = .paginated
+    /// PDF: crop each page to its text column when fitting the width, so a wide white margin does not shrink the print.
+    var trimsPDFMargins = true
 
     static let key = "reader.prefs.v1"
 
@@ -58,6 +60,7 @@ struct ReaderPrefs: Codable, Equatable {
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? d.margin
         justify = try c.decodeIfPresent(Bool.self, forKey: .justify) ?? d.justify
         flow = try c.decodeIfPresent(Flow.self, forKey: .flow) ?? d.flow
+        trimsPDFMargins = try c.decodeIfPresent(Bool.self, forKey: .trimsPDFMargins) ?? d.trimsPDFMargins
     }
 
     static func load() -> ReaderPrefs {
@@ -141,6 +144,8 @@ final class ReaderModel: Identifiable {
     private(set) var chapter = ""
     private(set) var pageLabel = ""
     var chromeVisible = true
+    /// Nothing but the page: no bars, no status bar, no footer line. A tap in the middle still shows the controls.
+    private(set) var fullScreen = false
     /// A quiet line on how to turn the page, shown the first time any book is opened.
     private(set) var showsTurnHint = false
     var sheet: Sheet?
@@ -271,8 +276,15 @@ final class ReaderModel: Identifiable {
         prefs.webPayload(theme: prefs.theme.resolved(scheme), isArticle: entry.book.format == .article)
     }
 
+    func toggleFullScreen() {
+        fullScreen.toggle()
+        chromeVisible = !fullScreen
+        showsTurnHint = false
+    }
+
     private func applyAppearance() {
         guard phase == .ready else { return }
+        pdf?.setTrimsMargins(prefs.trimsPDFMargins)
         web?.apply(settings: webSettings)
         applyPDFTone()
     }
@@ -325,6 +337,7 @@ final class ReaderModel: Identifiable {
             pageCount = count
             self.outline = outline
             phase = .ready
+            pdf?.setTrimsMargins(prefs.trimsPDFMargins)
             applyPDFTone()
             presentTurnHint()
         case .openFailed(let reason):
@@ -453,22 +466,31 @@ final class ReaderModel: Identifiable {
         sheet = nil
     }
 
-    /// The PDF page now on screen (zero-based).
-    var currentPage: Int { Int((fraction * Double(max(pageCount - 1, 0))).rounded()) }
+    /// The PDF page now on screen (zero-based), in the pages view or the text view.
+    var currentPage: Int { textMode ? textPage : Int((fraction * Double(max(pageCount - 1, 0))).rounded()) }
 
     /// The page scrubber: jump while dragging, keep the sheet state alone.
     func scrub(toPage page: Int) {
         guard page != currentPage else { return }
-        pdf?.go(toPage: page)
+        if textMode { textJump = page } else { pdf?.go(toPage: page) }
     }
 
     func toggleTextMode() {
         textMode.toggle()
-        if !textMode { pdf?.go(toPage: textPage) } else { textPage = pdf?.pageIndex ?? 0 }
+        if textMode { textPage = pdf?.pageIndex ?? 0 } else { pdf?.go(toPage: textPage) }
     }
 
-    /// The page the text view is showing, so the pages view lands on it again.
-    var textPage = 0
+    /// The first page the text view is showing: the pages view lands on it again, and the
+    /// scrubber and page label follow it.
+    var textPage = 0 {
+        didSet {
+            guard textMode, pageCount > 0, textPage != oldValue else { return }
+            relocated(Locator.pdfPage(textPage, of: pageCount), chapter: "", pageLabel: "Page \(textPage + 1) of \(pageCount)")
+        }
+    }
+
+    /// Set by the scrubber in text mode; the text view scrolls there and clears it.
+    var textJump: Int?
 
     func go(toPage page: Int) {
         pdf?.go(toPage: page)
