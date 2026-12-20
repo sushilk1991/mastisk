@@ -456,8 +456,9 @@ struct LessonChatSheet: View {
             messages += stored
         } catch {
             messages.removeAll { $0.id == -1 }
-            // Something typed since (the sheet may have closed and reopened) wins over the failed one.
-            if draft.isEmpty { draft = held }
+            // Never drop text: anything typed since (the sheet may have closed and reopened, and
+            // another send may have failed too) stays, and the failed question is added back.
+            draft = draft.isEmpty ? held : draft + "\n" + held
             problem = HubErrorText.message(for: error)
         }
     }
