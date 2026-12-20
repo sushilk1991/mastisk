@@ -158,7 +158,11 @@ struct TodayExtrasSections: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(event.summary).font(Typo.ui(16)).foregroundStyle(palette.ink).lines(2)
                 if let location = event.location, !location.isEmpty {
-                    Label(location, systemImage: "mappin").font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: "mappin").accessibilityHidden(true)
+                        Text(location).lines(1)
+                    }
+                    .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                 }
                 if let prep = event.prep, !prep.isEmpty {
                     Text(prep).font(Typo.ui(13)).foregroundStyle(palette.secondary).lines(3)

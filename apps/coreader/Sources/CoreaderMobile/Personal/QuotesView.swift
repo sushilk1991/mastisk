@@ -44,6 +44,7 @@ struct QuotesView: View {
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
                 if sourceType == "book" {
                     let books = HubQuoteFilter.sources(quotes, sourceType: "book")
                     Picker("Book", selection: $source) {
@@ -117,8 +118,10 @@ struct QuoteDetailView: View {
         }) { detail, model in
             List {
                 Section {
-                    Text(detail.quote.text).font(Typo.display(20)).foregroundStyle(palette.ink).textSelection(.enabled)
-                    Text(QuoteText.source(detail.quote)).font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(detail.quote.text).font(Typo.display(20)).foregroundStyle(palette.ink).textSelection(.enabled)
+                        Text(QuoteText.source(detail.quote)).font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                    }
                     ShareLink(item: detail.quote.text) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 44, alignment: .leading) }
                 }
                 Section("Thoughts") {

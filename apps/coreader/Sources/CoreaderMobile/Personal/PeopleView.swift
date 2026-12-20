@@ -91,6 +91,7 @@ struct PersonDetailView: View {
         }) { detail, model in
             List {
                 Section {
+                    VStack(alignment: .leading, spacing: 8) {
                     Text(detail.person.name).font(Typo.display(22)).foregroundStyle(palette.ink)
                     if let birthday = PersonalFormat.day(detail.person.birthday) {
                         Label("Birthday \(birthday)", systemImage: "gift").font(Typo.ui(14)).foregroundStyle(palette.secondary)
@@ -101,6 +102,7 @@ struct PersonDetailView: View {
                     if let follow = PersonalFormat.day(detail.person.followUpAt) {
                         Label("Follow up \(follow)", systemImage: "bell").font(Typo.ui(14))
                             .foregroundStyle(detail.person.isFollowUpDue() ? palette.danger : palette.secondary)
+                    }
                     }
                 }
                 if !detail.person.facts.isEmpty {

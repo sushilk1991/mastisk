@@ -104,9 +104,12 @@ struct ProjectDetailView: View {
 
     private func headerSection(_ detail: HubProjectDetail) -> some View {
         Section {
-            Text(detail.project.name).font(Typo.display(22)).foregroundStyle(palette.ink)
-            Text(ProjectText.subtitle(detail.project) + (detail.project.status == "active" ? "" : " · \(detail.project.status.capitalized)"))
-                .font(Typo.ui(13)).foregroundStyle(palette.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(detail.project.name).font(Typo.display(22)).foregroundStyle(palette.ink)
+                Text(ProjectText.subtitle(detail.project) + (detail.project.status == "active" ? "" : " · \(detail.project.status.capitalized)"))
+                    .font(Typo.ui(13)).foregroundStyle(palette.secondary)
+            }
+            .accessibilityElement(children: .combine)
             StatTiles([
                 (detail.milestones.isEmpty ? "None" : "\(detail.milestonesDone) of \(detail.milestones.count)", "Milestones"),
                 ("\(openTasks.count)", "Open to-dos"),

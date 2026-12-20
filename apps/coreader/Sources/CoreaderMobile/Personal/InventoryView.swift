@@ -47,6 +47,7 @@ struct InventoryView: View {
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
             }
             Section {
                 if shown.isEmpty { Text("No items match.").foregroundStyle(palette.secondary) }
@@ -104,10 +105,13 @@ struct InventoryItemView: View {
         }) { detail, model in
             List {
                 Section {
-                    Text(detail.item.name).font(Typo.display(22)).foregroundStyle(palette.ink)
-                    if let value = detail.item.value {
-                        Text(PersonalFormat.number(value)).font(Typo.display(18, weight: .semibold).monospacedDigit()).foregroundStyle(palette.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(detail.item.name).font(Typo.display(22)).foregroundStyle(palette.ink)
+                        if let value = detail.item.value {
+                            Text(PersonalFormat.number(value)).font(Typo.display(18, weight: .semibold).monospacedDigit()).foregroundStyle(palette.accent)
+                        }
                     }
+                    .accessibilityElement(children: .combine)
                 }
                 Section {
                     field("Status", detail.item.status.capitalized)

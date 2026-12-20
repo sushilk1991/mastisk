@@ -131,8 +131,11 @@ struct ContentItemView: View {
         }) { detail, model in
             List {
                 Section {
-                    Text(detail.item.title).font(Typo.display(22)).foregroundStyle(palette.ink)
-                    Text(ContentText.subtitle(detail.item)).font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(detail.item.title).font(Typo.display(22)).foregroundStyle(palette.ink)
+                        Text(ContentText.subtitle(detail.item)).font(Typo.ui(13)).foregroundStyle(palette.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
                     Menu {
                         ContentStageMenu(current: detail.item.status) { stage in move(to: stage, model) }
                     } label: {
