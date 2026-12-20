@@ -7,6 +7,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case today, library, notebook, todos, ask, articles, notes, graph, insights, capture, settings
     case journal
     case search
+    case openQuestions
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -25,6 +26,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "Insights"
         case .capture: "Capture"
         case .settings: "Settings"
+        case .openQuestions: "Open questions"
         case .search: "Search"
         case .journal: "Journal"
         case .more: "More"
@@ -44,6 +46,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "chart.bar.xaxis"
         case .capture: "square.and.pencil"
         case .settings: "gearshape"
+        case .openQuestions: "questionmark.bubble"
         case .search: "magnifyingglass"
         case .journal: "book.closed"
         case .more: "ellipsis"
@@ -66,7 +69,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     static let groups: [Group] = [
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .search]),
-        Group(title: "Think", sections: [.journal]),
+        Group(title: "Think", sections: [.journal, .openQuestions]),
         Group(title: "App", sections: [.capture, .settings]),
     ]
 }
