@@ -11,7 +11,7 @@ struct DigestThreadCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { app.push(.article(ArticleRoute(id: row.id, title: row.title)), orOpen: .articles) } label: {
+            Button { app.open(.article(ArticleRoute(id: row.id, title: row.title))) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.accent)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
@@ -42,23 +42,18 @@ struct DigestThreadCell: View {
     }
 
     /// The digest names a linked page by title. Its thread page lists the same pages with their
-    /// ids, so that answers exactly; the search covers a list that has changed since.
+    /// ids, so that answers exactly. A title that list does not have opens as its slug, and the
+    /// page itself looks for it by name or says it is not written yet.
     private func open(_ title: String) async {
-        guard let hub = app.hub else { return }
-        var related = await hub.cachedArticle(id: row.id)?.value.related ?? []
-        var id = HubRows.articleID(forTitle: title, in: related)
-        if id == nil, let fresh = try? await hub.refreshArticle(id: row.id) {
-            related = fresh.value.related
+        var id: String?
+        if let hub = app.hub {
+            var related = await hub.cachedArticle(id: row.id)?.value.related ?? []
             id = HubRows.articleID(forTitle: title, in: related)
+            if id == nil, let fresh = try? await hub.refreshArticle(id: row.id) {
+                related = fresh.value.related
+                id = HubRows.articleID(forTitle: title, in: related)
+            }
         }
-        if id == nil {
-            let hits = (try? await hub.api.search(title, limit: 5)) ?? []
-            id = HubRows.articleID(forTitle: title, in: hits.filter { $0.kind == "article" }.map { .init(id: $0.targetID, label: $0.title) })
-        }
-        guard let id else {
-            app.linkNotice = "\"\(title)\" is not in your wiki."
-            return
-        }
-        app.push(.article(ArticleRoute(id: id, title: title)), orOpen: .articles)
+        app.open(.article(ArticleRoute(id: id ?? MarkdownCleaner.slug(title), title: title)))
     }
 }

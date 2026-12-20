@@ -3,7 +3,7 @@ import CoreaderUI
 import SwiftUI
 
 /// Open questions as a deck: one card at a time with its page above it. Swipe right to
-/// answer, left to dismiss, up to put it off for two weeks. Today's deck is 15 cards.
+/// answer, left to put it off for two weeks, up to dismiss. Today's deck is 15 cards.
 struct QuestionDeckView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -136,8 +136,8 @@ private struct DeckContent: View {
 
     private var actionBar: some View {
         HStack(spacing: 22) {
-            round("xmark", "Dismiss", id: "deck-dismiss") { handle(.dismissed) }
             round("clock", "Snooze 14 days", id: "deck-snooze") { handle(.snoozed) }
+            round("xmark", "Dismiss", id: "deck-dismiss") { handle(.dismissed) }
             round("sparkles", "Ask the wiki", id: "deck-ask") { askWiki() }
             round("square.and.pencil", "Answer", prominent: true, id: "deck-answer") { handle(.answered) }
         }
@@ -219,7 +219,7 @@ private struct TopCard: View {
                             onDecide(.answered)
                         } else {
                             withAnimation(.easeIn(duration: 0.18)) {
-                                drag = CGSize(width: intent == .dismissed ? -600 : 0, height: intent == .snoozed ? -700 : 0)
+                                drag = CGSize(width: intent == .snoozed ? -600 : 0, height: intent == .dismissed ? -700 : 0)
                             }
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { onDecide(intent); drag = .zero; armed = nil }
                         }
@@ -232,11 +232,12 @@ private struct TopCard: View {
     }
 
     private static func intent(for t: CGSize) -> QuestionDeckModel.Outcome? {
-        if abs(t.width) > abs(t.height) {
-            if t.width > threshold { return .answered }
-            if t.width < -threshold { return .dismissed }
-        } else if t.height < -threshold { return .snoozed }
-        return nil
+        switch QuestionTriage.swipeOutcome(width: t.width, height: t.height, threshold: threshold) {
+        case .answered?: .answered
+        case .snoozed?: .snoozed
+        case .dismissed?: .dismissed
+        case nil: nil
+        }
     }
 
     /// The colour and word the card takes on while it is dragged.
@@ -247,10 +248,10 @@ private struct TopCard: View {
         let label: String
         if abs(t.width) >= abs(t.height) {
             amount = min(abs(t.width) / Self.threshold, 1)
-            if t.width > 0 { color = .green; label = "Answer" } else { color = .gray; label = "Dismiss" }
+            if t.width > 0 { color = .green; label = "Answer" } else { color = .orange; label = "Snooze 14 days" }
         } else if t.height < 0 {
             amount = min(abs(t.height) / Self.threshold, 1)
-            color = .orange; label = "Snooze 14 days"
+            color = .gray; label = "Dismiss"
         } else { return nil }
         return amount > 0.05 ? (color, label, amount) : nil
     }

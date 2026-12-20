@@ -64,6 +64,12 @@ struct NotebookView: View {
                             .accessibilityIdentifier("notebook-row")
                             .accessibilityHint("Opens the book at this passage")
                             .contextMenu {
+                                // The note's own text sits in a row that opens the book, so its links are here.
+                                ForEach(MarkdownBlocks.pageLinks(in: note.annotation.note)) { page in
+                                    Button { app.open(.article(ArticleRoute(id: page.id, title: page.title))) } label: {
+                                        Label("Open \(page.title)", systemImage: "doc.text")
+                                    }
+                                }
                                 Button { editing = note } label: { Label("Edit Note", systemImage: "square.and.pencil") }
                                 Button { copy(note) } label: { Label("Copy", systemImage: "doc.on.doc") }
                                 Button(role: .destructive) { Task { await remove(note) } } label: { Label("Delete", systemImage: "trash") }

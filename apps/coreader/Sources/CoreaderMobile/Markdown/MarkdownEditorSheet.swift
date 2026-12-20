@@ -123,7 +123,7 @@ struct MarkdownEditorSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if showsTitle { Text(title).font(Typo.display(26, weight: .semibold)).foregroundStyle(palette.ink) }
-                MarkdownView(markdown: text)
+                MarkdownView(markdown: text, followsLinks: false)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)

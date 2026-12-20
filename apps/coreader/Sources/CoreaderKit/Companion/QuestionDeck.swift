@@ -55,6 +55,17 @@ public struct QuestionTriage: Sendable, Equatable, Codable {
     /// How many decisions `undo` can reach.
     public static let undoDepth = 20
 
+    /// What a drag of `width` by `height` points (up is negative) decides once it passes
+    /// `threshold`: right answers, left snoozes, up dismisses. Down, and a drag that has not
+    /// gone far enough, decide nothing.
+    public static func swipeOutcome(width: Double, height: Double, threshold: Double = 110) -> Outcome? {
+        if abs(width) > abs(height) {
+            if width > threshold { return .answered }
+            if width < -threshold { return .snoozed }
+        } else if height < -threshold { return .dismissed }
+        return nil
+    }
+
     public var decisions: [String: Decision] = [:]
     /// Oldest first; ids of the latest decisions.
     public var recent: [String] = []

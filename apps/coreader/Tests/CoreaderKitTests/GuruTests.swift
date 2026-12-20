@@ -113,6 +113,17 @@ import Testing
         #expect(triage.quotaToday(now: day1, calendar: cal) == 30)
     }
 
+    @Test func swipeRightAnswersLeftSnoozesUpDismisses() {
+        func outcome(_ w: Double, _ h: Double) -> QuestionTriage.Outcome? { QuestionTriage.swipeOutcome(width: w, height: h) }
+        #expect(outcome(200, 10) == .answered)
+        #expect(outcome(-200, -30) == .snoozed)
+        #expect(outcome(10, -200) == .dismissed)
+        #expect(outcome(-30, -200) == .dismissed)
+        // Short drags and a drag down decide nothing; a diagonal goes the way it is mostly going.
+        #expect(outcome(100, 0) == nil && outcome(-100, 0) == nil && outcome(0, -100) == nil && outcome(0, 300) == nil)
+        #expect(outcome(150, -140) == .answered && outcome(-150, -140) == .snoozed)
+    }
+
     @Test func undoReachesTwentyDecisionsAndSurvivesAReload() throws {
         var triage = QuestionTriage()
         for n in 0..<25 { triage.record(.dismissed, for: "q\(n)") }

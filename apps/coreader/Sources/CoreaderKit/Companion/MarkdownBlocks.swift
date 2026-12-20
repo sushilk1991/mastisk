@@ -201,6 +201,27 @@ public enum MarkdownBlocks {
         autolinked(MarkdownCleaner.wikiLinks(text))
     }
 
+    /// The wiki pages a text links to (`[[Page|id]]` or `[label](/a/id)`), once each, in order:
+    /// what a note can offer as "Open page" where its own text cannot be tapped.
+    public struct PageLink: Sendable, Equatable, Identifiable {
+        public var id: String
+        public var title: String
+    }
+
+    public static func pageLinks(in text: String) -> [PageLink] {
+        let linked = MarkdownCleaner.wikiLinks(text)
+        let ns = linked as NSString
+        var seen = Set<String>(), found: [PageLink] = []
+        for match in pageLink.matches(in: linked, range: NSRange(location: 0, length: ns.length)) {
+            let label = ns.substring(with: match.range(at: 1)).replacingOccurrences(of: #"\"#, with: "", options: [], range: nil)
+            guard case .article(let id, let title)? = LinkTarget.parse(ns.substring(with: match.range(at: 2))), seen.insert(id).inserted else { continue }
+            found.append(PageLink(id: id, title: title ?? label))
+        }
+        return found
+    }
+
+    private static let pageLink = try! NSRegularExpression(pattern: #"\[((?:\\.|[^\]\\])*)\]\((/a/[^)]*)\)"#)
+
     private static let bareURL = try! NSRegularExpression(pattern: #"(?:coreader|https?)://[^\s<>"\[\]]+"#, options: [.caseInsensitive])
     private static let markdownLink = try! NSRegularExpression(pattern: #"\[(?:\\.|[^\]\\])*\]\([^)]*\)"#)
 
@@ -274,7 +295,8 @@ public enum MarkdownBlocks {
 
     private static func address(_ target: LinkTarget) -> String {
         switch target {
-        case .article(let id): "/a/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.replacingOccurrences(of: "/", with: "%2F") ?? id)
+        case .article(let id, let title): MarkdownCleaner.articleAddress(id: id, title: title)
+        case .note(let id): "/notes/\(id)"
         case .book(let url), .web(let url), .mail(let url): url.absoluteString
         }
     }

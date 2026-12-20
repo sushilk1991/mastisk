@@ -8,9 +8,14 @@ import SwiftUI
 /// drawn by Pele in a web view (`DiagramView`).
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
+    /// False in a preview of text being edited: a link must not leave the editor.
+    let followsLinks: Bool
     @Environment(AppModel.self) private var app
 
-    init(markdown: String) { blocks = MarkdownBlocks.parse(markdown) }
+    init(markdown: String, followsLinks: Bool = true) {
+        blocks = MarkdownBlocks.parse(markdown)
+        self.followsLinks = followsLinks
+    }
 
     /// The text comes from web pages and from a model that read them, so a link in it is only
     /// followed when `LinkTarget` knows it (a book, an article, a web or mail address), never
@@ -23,11 +28,7 @@ struct MarkdownView: View {
             }
         }
         .textSelection(.enabled)
-        .environment(\.openURL, OpenURLAction { url in
-            guard let target = LinkTarget.parse(url.absoluteString) else { return .discarded }
-            app.follow(target)
-            return .handled
-        })
+        .followsLinks(followsLinks)
     }
 
     private func spacing(before block: MarkdownBlock, after previous: MarkdownBlock) -> CGFloat {
@@ -37,6 +38,26 @@ struct MarkdownView: View {
         case (.heading, _): 8
         default: 14
         }
+    }
+}
+
+extension View {
+    /// Taps on links in this view's text go through `AppModel.follow`: pages push on the screen
+    /// being read, web addresses open in the in-app browser. Text comes from web pages and from
+    /// a model that read them, so only what `LinkTarget` knows is followed, never another app's scheme.
+    func followsLinks(_ enabled: Bool = true) -> some View { modifier(LinkFollower(enabled: enabled)) }
+}
+
+private struct LinkFollower: ViewModifier {
+    let enabled: Bool
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            guard let target = LinkTarget.parse(url.absoluteString) else { return .discarded }
+            if enabled { app.follow(target) }
+            return .handled
+        })
     }
 }
 
@@ -82,15 +103,20 @@ struct MarkdownBlockView: View {
 /// something to tap.
 struct InlineText: View {
     let markdown: String
+    /// False where the text sits inside a tappable row: a link then reads as a name, not as something to tap.
+    let underlinesLinks: Bool
     @Environment(\.palette) private var palette
-    init(_ markdown: String) { self.markdown = markdown }
+    init(_ markdown: String, underlinesLinks: Bool = true) {
+        self.markdown = markdown
+        self.underlinesLinks = underlinesLinks
+    }
 
     var body: Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var attributed = try? AttributedString(markdown: markdown, options: options) else { return Text(markdown) }
         for range in attributed.runs.filter({ $0.link != nil }).map(\.range) {
             attributed[range].foregroundColor = palette.accent
-            attributed[range].underlineStyle = .single
+            if underlinesLinks { attributed[range].underlineStyle = .single }
         }
         return Text(attributed)
     }

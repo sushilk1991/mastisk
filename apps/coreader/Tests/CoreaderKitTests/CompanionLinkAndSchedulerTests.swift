@@ -18,6 +18,8 @@ import Testing
     @Test func aRelativeArticlePathIsAnArticleId() {
         #expect(LinkTarget.parse("/a/note-123456-skills") == .article("note-123456-skills"))
         #expect(LinkTarget.parse("/a/with%20space?x=1") == .article("with space"))
+        #expect(LinkTarget.parse("/notes/2617") == .note(2617))
+        #expect(LinkTarget.parse("/notes/x") == nil && LinkTarget.parse("/blog/6") == nil)
         #expect(LinkTarget.parse("/a/") == nil)
         #expect(LinkTarget.parse("/a/x/y") == nil)
         // An absolute address that merely looks like one is just a web page.
@@ -48,7 +50,7 @@ import Testing
         guard case .answer(_, let sources) = transcript.turns[0].result else { Issue.record("no answer"); return }
         #expect(sources.map(\.title) == ["Skills", "Deep Work", "A page", "Journal 2026-12-01"])
         #expect(sources.map(\.kind) == ["Article", "Book note", "Web", "Journal"])
-        #expect(sources[0].target == .article("note-1-x"))
+        #expect(sources[0].target == .article("note-1-x", title: "Skills"))
         #expect(sources[1].target == .book(URL(string: "coreader://open?book=deep-work&a=h1")!))
         #expect(sources[2].target == .web(URL(string: "https://example.com/p")!))
         #expect(sources[3].target == nil)

@@ -124,22 +124,43 @@ public enum MarkdownCleaner {
     private static let wiki = try! NSRegularExpression(pattern: #"\[\[([^\]\|\n]+)(?:\|([^\]\n]+))?\]\]"#)
 
     /// `[[label|article-id]]` and `[[Page]]` as Markdown links to `/a/<id>`, which the app
-    /// opens as an article. The label is the text before the bar.
+    /// opens as an article. The label rides along as `?title=` when the id alone would not
+    /// read as it, so the page has its name before it has loaded.
     static func wikiLinks(_ text: String) -> String {
         guard text.contains("[[") else { return text }
         return replacingEach(wiki, in: text, groups: true) { groups in
             let first = groups[0].trimmingCharacters(in: .whitespaces)
             let second = groups.count > 1 ? groups[1].trimmingCharacters(in: .whitespaces) : ""
-            let label = HumanText.title(fromID: first)
-            let target = second.isEmpty ? slug(first) : second
-            guard !label.isEmpty, !target.isEmpty else { return label }
+            let (label, id) = wikiTarget(first, second)
+            guard !label.isEmpty, !id.isEmpty else { return label }
             let escaped = label.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
-            let path = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.replacingOccurrences(of: "/", with: "%2F") ?? target
-            return "[\(escaped)](/a/\(path))"
+            return "[\(escaped)](\(articleAddress(id: id, title: label)))"
         }
     }
 
-    static func slug(_ text: String) -> String {
+    /// The label and page id of `[[first|second]]`. Mastisk writes `[[label|id]]`; a few pages
+    /// have `[[id|Label]]`, told apart by which side is a slug. `[[Page]]` is its own label,
+    /// and its slug is the id.
+    static func wikiTarget(_ first: String, _ second: String) -> (label: String, id: String) {
+        if second.isEmpty { return (HumanText.title(fromID: first), slug(first)) }
+        if isSlug(first), !isSlug(second) { return (second, first) }
+        return (HumanText.title(fromID: first), second)
+    }
+
+    private static func isSlug(_ text: String) -> Bool {
+        text.range(of: #"^[a-z0-9][a-z0-9_-]*$"#, options: .regularExpression) != nil
+    }
+
+    /// `/a/<id>`, with `?title=` unless the id already reads as the title.
+    public static func articleAddress(id: String, title: String?) -> String {
+        let path = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.replacingOccurrences(of: "/", with: "%2F") ?? id
+        guard let title, !title.isEmpty, title != HumanText.title(fromID: id) else { return "/a/" + path }
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+#=()")
+        return "/a/" + path + "?title=" + (title.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+    }
+
+    public static func slug(_ text: String) -> String {
         let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
         var out = ""
         for scalar in folded.unicodeScalars {

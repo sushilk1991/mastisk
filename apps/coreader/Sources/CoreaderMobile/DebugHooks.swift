@@ -131,6 +131,7 @@ extension AppModel {
         case .inventory: .inventoryItem(detail)
         case .content: .contentItem(detail)
         case .quotes: .quote(detail)
+        case .notes: Int(detail).map(AppRoute.note)
         default: nil
         }
     }
@@ -154,6 +155,10 @@ extension AppModel {
                 return "error: no book matching \(title)"
             }
             ask(scope: .book(entry), selection: selection)
+            return "done"
+        case .follow(let link):
+            guard let target = LinkTarget.parse(link) else { return "error: not a link" }
+            follow(target)
             return "done"
         case .bookNote(let title, let text):
             guard let writer, let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
