@@ -30,6 +30,7 @@ struct TodayView: View {
                             StatTiles(figures.map { ("\($0.value)", $0.label) }, tileIdentifier: "today-stat")
                         }
                     }
+                    GuruTodaySection()
                     let sections = TodayExtrasSections(extras: extras, todos: todos.state.value ?? [], choosingFocus: $choosingFocus)
                     sections
                     todaySection

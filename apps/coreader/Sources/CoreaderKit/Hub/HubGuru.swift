@@ -181,6 +181,11 @@ public struct GuruChatMessage: Sendable, Equatable, Codable, Identifiable {
     public var role: String
     public var content: String
     public var isGuru: Bool { role == "assistant" }
+    public init(id: Int, role: String, content: String) {
+        self.id = id
+        self.role = role
+        self.content = content
+    }
 }
 
 /// The level choices of the goal sheet. Mastisk keeps the level as free text.
@@ -277,7 +282,7 @@ extension MastiskAPI {
 
 /// One screen of a lesson. Long sections are cut at paragraph boundaries so no page needs
 /// more than a thumb or two of scrolling.
-public struct LessonPage: Sendable, Equatable, Identifiable {
+public struct LessonPage: Sendable, Hashable, Identifiable {
     public var id: Int
     public var heading: String
     /// 1-based part of a long section, and how many parts it has.

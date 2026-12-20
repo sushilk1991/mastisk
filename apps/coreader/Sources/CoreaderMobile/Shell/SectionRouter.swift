@@ -23,9 +23,10 @@ struct SectionRouter: View {
         case .settings: SettingsView()
         case .roundtables: HubPage(.roundtables) { screens, openSync in RoundtablesView(model: screens.roundtables, openSync: openSync) }
         case .podcasts: HubPage(.podcasts) { screens, openSync in PodcastsView(model: screens.podcasts, openSync: openSync) }
-        case .learning: HubPage(.learning) { screens, openSync in LearningView(model: screens.learning, openSync: openSync) }
+        case .learning: HubPage(.learning) { screens, openSync in GuruHomeView(model: screens.learning, openSync: openSync) }
+        case .review: ReviewDeckView()
         case .suggestions: HubPage(.suggestions) { screens, openSync in SuggestionsView(model: screens.suggestions, openSync: openSync) }
-        case .openQuestions: HubPage(.openQuestions) { screens, openSync in OpenQuestionsView(model: screens.openQuestions, openSync: openSync) }
+        case .openQuestions: HubPage(.openQuestions) { _, _ in QuestionDeckView() }
         case .search: HubPage(.search) { _, _ in SearchView() }
         case .journal: HubPage(.journal) { screens, openSync in JournalView(model: screens.journal, openSync: openSync) }
         case .more: MoreView()
@@ -45,6 +46,7 @@ struct RouteDestination: View {
         case .section(let section): SectionRouter(section: section)
         case .roundtable(let id): RoundtableDetailView(id: id)
         case .learningGoal(let id): LearningGoalView(id: id)
+        case .lesson(let id): LessonReaderView(id: id)
         case .digestHistory: DigestHistoryView()
         case .digestDay(let day): DigestDayView(day: day)
         case .journalDay(let day): JournalDayScreen(day: day)
