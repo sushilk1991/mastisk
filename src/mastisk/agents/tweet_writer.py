@@ -6,7 +6,9 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +28,7 @@ from mastisk.agents.registry import resolve_prompt
 from mastisk.bridges.intelligence import run_intelligence
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
+from mastisk.integrations.twitter import _cdp_endpoint_ready
 from mastisk.settings import get_settings
 
 log = logging.getLogger("mastisk.tweet_writer")
@@ -48,6 +51,13 @@ X_THREAD_CRAFT = """X thread craft rules:
 - Add personal language only when the theme or local evidence supports it.
 - End with a concrete next thought, a caveat, or a genuine open question. No tidy maxim.
 """
+
+# The identity block (identity.md, learnings.md, ...) sits at the head of every
+# prompt and learnings.md only grows. Capped so it can never push the schema and
+# evidence at the tail of the prompt past prompt_char_limit.
+_IDENTITY_CHAR_LIMIT = 8000
+_MIN_IDENTITY_CHARS = 1000
+_IDENTITY_TRUNCATED = "\n[identity truncated]"
 
 # Chars of a local source body the keyword ranker reads; _gather_local_sources
 # loads only this much per article.
@@ -319,12 +329,14 @@ class TweetWriter(Agent):
                             )
 
             web_context: list[dict[str, str]] = []
+            research_warnings: list[str] = []
             if bool(row.get("include_web")):
                 web_context = await self._gather_web_context(
                     theme=theme,
                     intent=intent,
                     local_sources=ranked_local,
                     browser_context=browser_context,
+                    warnings=research_warnings,
                 )
 
             if not ranked_local and not web_context and not browser_context:
@@ -342,13 +354,20 @@ class TweetWriter(Agent):
                 browser_context=browser_context,
             )
             draft, model = await self._call_llm(prompt)
+            try:
+                _validate_draft(draft, intent=intent)
+                problem = None
+            except RuntimeError as e:
+                problem = str(e)
             draft, model = await self._revise_draft(
                 draft, model, intent, feedback=feedback, previous_tweets=previous_tweets,
+                problem=problem,
             )
             title, angle, tweets, sources, warnings = _validate_draft(draft, intent=intent)
             tweets = _number_tweets(tweets)
             if browser_warning:
                 warnings.append(_sanitize_warning(browser_warning))
+            warnings.extend(research_warnings)
 
             with connect() as conn:
                 affected = q.update_tweet_thread_done(
@@ -498,6 +517,7 @@ class TweetWriter(Agent):
         intent: ThreadIntent,
         local_sources: list[dict[str, Any]],
         browser_context: dict[str, Any] | None,
+        warnings: list[str] | None = None,
     ) -> list[dict[str, str]]:
         settings = get_settings().tweet
         if not settings.web_search_enabled:
@@ -535,6 +555,7 @@ class TweetWriter(Agent):
             intent=intent,
             local_sources=local_sources,
             browser_context=browser_context,
+            warnings=warnings,
         ))
         return selected
 
@@ -545,9 +566,17 @@ class TweetWriter(Agent):
         intent: ThreadIntent,
         local_sources: list[dict[str, Any]],
         browser_context: dict[str, Any] | None,
+        warnings: list[str] | None = None,
     ) -> list[dict[str, str]]:
+        """X/Grok research through browser-harness. Optional: never raises, and
+        says why in ``warnings`` when it cannot run or finds nothing."""
         settings = get_settings().tweet
         if not settings.x_browser_search_enabled and not settings.grok_browser_search_enabled:
+            return []
+        if reason := _browser_research_unavailable(settings.browser_cdp_url):
+            log.warning("tweet_writer: skipping X/Grok research (%s)", reason)
+            if warnings is not None:
+                warnings.append(f"X/Grok research skipped: {reason}.")
             return []
         actions = await self._plan_browser_research_actions(
             theme=theme,
@@ -601,6 +630,8 @@ class TweetWriter(Agent):
                 selected.append(row)
                 if len(selected) >= settings.x_browser_search_limit:
                     break
+        if not selected and warnings is not None:
+            warnings.append("X/Grok research returned nothing.")
         return selected
 
     async def _plan_browser_research_actions(
@@ -763,23 +794,27 @@ class TweetWriter(Agent):
                 f"url: {browser_context.get('url') or ''}\n"
                 f"text: {_collapse_ws(str(browser_context.get('text') or ''))[:4000]}"
             )
-        prompt = resolve_prompt("tweet_writer", "draft", PROMPT_TEMPLATE).format(
-            identity=self.load_identity(),
-            current_date=_current_date_context(),
-            theme=theme.strip() or "(none)",
-            theme_contract=intent.contract,
-            thread_count_instruction=intent.count_instruction,
-            previous_thread=_render_previous_thread(previous_tweets),
-            feedback_context=_render_feedback_context(feedback, previous_tweets),
-            local_context="\n\n".join(local_lines) or "(none)",
-            web_context="\n\n".join(web_lines) or "(none)",
-            browser_context=browser_text,
-            max_tweet_chars=settings.max_tweet_chars,
-            max_hook_chars=settings.max_hook_chars,
-            x_thread_craft=X_THREAD_CRAFT + "\n\n" + _x_platform_rules(),
-            deslop_rules=DESLOP_RULES + "\n\n" + _x_thread_voice_rules() + "\n\n" + _blog_voice_rules(),
+        template = resolve_prompt("tweet_writer", "draft", PROMPT_TEMPLATE)
+        return _fit_identity(
+            lambda identity: template.format(
+                identity=identity,
+                current_date=_current_date_context(),
+                theme=theme.strip() or "(none)",
+                theme_contract=intent.contract,
+                thread_count_instruction=intent.count_instruction,
+                previous_thread=_render_previous_thread(previous_tweets),
+                feedback_context=_render_feedback_context(feedback, previous_tweets),
+                local_context="\n\n".join(local_lines) or "(none)",
+                web_context="\n\n".join(web_lines) or "(none)",
+                browser_context=browser_text,
+                max_tweet_chars=settings.max_tweet_chars,
+                max_hook_chars=settings.max_hook_chars,
+                x_thread_craft=X_THREAD_CRAFT + "\n\n" + _x_platform_rules(),
+                deslop_rules=DESLOP_RULES + "\n\n" + _x_thread_voice_rules() + "\n\n" + _blog_voice_rules(),
+            ),
+            self.load_identity(),
+            settings.prompt_char_limit,
         )
-        return prompt[: settings.prompt_char_limit]
 
     async def _call_llm(self, prompt: str) -> tuple[dict[str, Any], str]:
         settings = get_settings().tweet
@@ -795,18 +830,23 @@ class TweetWriter(Agent):
             timeout_s=settings.claude_timeout_seconds,
             **editorial_route,
         )
-        parsed = _try_parse_json(result.get("text", "") if isinstance(result, dict) else str(result))
-        if parsed is not None:
-            return parsed, provider
+        text = result.get("text", "") if isinstance(result, dict) else str(result)
+        draft = _parse_draft(text)
+        if draft is not None:
+            return draft, provider
         result, provider = await run_intelligence(
             prompt + JSON_RETRY_SUFFIX,
             timeout_s=settings.claude_timeout_seconds,
             **editorial_route,
         )
-        parsed = _try_parse_json(result.get("text", "") if isinstance(result, dict) else str(result))
-        if parsed is None:
-            raise RuntimeError("LLM did not return valid tweet-thread JSON")
-        return parsed, provider
+        text = result.get("text", "") if isinstance(result, dict) else str(result)
+        draft = _parse_draft(text)
+        if draft is None:
+            raise RuntimeError(
+                f"{provider} did not return a tweet thread as JSON with a thread[] list. "
+                f"It said: {_collapse_ws(text)[:160]!r}"
+            )
+        return draft, provider
 
     async def _revise_draft(
         self,
@@ -816,28 +856,40 @@ class TweetWriter(Agent):
         *,
         feedback: list[dict[str, Any]] | None = None,
         previous_tweets: list[str] | None = None,
+        problem: str | None = None,
     ) -> tuple[dict[str, Any], str]:
         """Run a focused anti-slop pass.
+
+        ``problem`` is why the first draft failed validation; the pass must fix it.
 
         If the revision pass fails validation, keep the original draft. The
         first pass already produced usable structure; quality should degrade
         gracefully rather than fail the job for a polish-pass issue.
         """
         settings = get_settings().tweet
-        prompt = resolve_prompt("tweet_writer", "revision", REVISION_PROMPT_TEMPLATE).format(
-            identity=self.load_identity(),
-            current_date=_current_date_context(),
-            theme_contract=intent.contract,
-            feedback_context=_render_feedback_context(feedback or [], previous_tweets or []),
-            thread_count_instruction=intent.count_instruction,
-            max_tweet_chars=settings.max_tweet_chars,
-            max_hook_chars=settings.max_hook_chars,
-            draft_json=json.dumps(draft, ensure_ascii=False, indent=2),
-            x_thread_craft=X_THREAD_CRAFT + "\n\n" + _x_platform_rules(),
-            deslop_rules=DESLOP_RULES + "\n\n" + _x_thread_voice_rules() + "\n\n" + _blog_voice_rules(),
-        )
+        feedback_context = _render_feedback_context(feedback or [], previous_tweets or [])
+        if problem:
+            rejected = f"- The draft was rejected: {problem}. Fix exactly that and keep the rest."
+            feedback_context = rejected if feedback_context == "(none)" else f"{feedback_context}\n{rejected}"
+        template = resolve_prompt("tweet_writer", "revision", REVISION_PROMPT_TEMPLATE)
         try:
-            revised, provider = await self._call_llm(prompt[: settings.prompt_char_limit])
+            prompt = _fit_identity(
+                lambda identity: template.format(
+                    identity=identity,
+                    current_date=_current_date_context(),
+                    theme_contract=intent.contract,
+                    feedback_context=feedback_context,
+                    thread_count_instruction=intent.count_instruction,
+                    max_tweet_chars=settings.max_tweet_chars,
+                    max_hook_chars=settings.max_hook_chars,
+                    draft_json=json.dumps(draft, ensure_ascii=False, indent=2),
+                    x_thread_craft=X_THREAD_CRAFT + "\n\n" + _x_platform_rules(),
+                    deslop_rules=DESLOP_RULES + "\n\n" + _x_thread_voice_rules() + "\n\n" + _blog_voice_rules(),
+                ),
+                self.load_identity(),
+                settings.prompt_char_limit,
+            )
+            revised, provider = await self._call_llm(prompt)
             _validate_draft(revised, intent=intent)
             return revised, f"{model}+{provider}-polish"
         except Exception as e:
@@ -1296,15 +1348,67 @@ def _is_mastisk_app_context(context: dict[str, Any]) -> bool:
 
 
 def _try_parse_json(text: str) -> dict[str, Any] | None:
-    raw = text.strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```$", "", raw)
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
+    """The first JSON object in ``text``, tolerating code fences and prose around it."""
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", text):
+        try:
+            parsed, _ = decoder.raw_decode(text, match.start())
+        except json.JSONDecodeError:
+            continue
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+# Keys models have used for the tweet list instead of the schema's "thread".
+_THREAD_KEYS = ("thread", "tweets", "posts")
+
+
+def _parse_draft(text: str) -> dict[str, Any] | None:
+    """A draft dict whose ``thread`` is a list, or None if the text has no usable draft."""
+    parsed = _try_parse_json(text)
+    if parsed is None:
         return None
-    return parsed if isinstance(parsed, dict) else None
+    for key in _THREAD_KEYS:
+        raw = parsed.get(key)
+        if isinstance(raw, list):
+            parsed["thread"] = [
+                str(t.get("text") or t.get("tweet") or "") if isinstance(t, dict) else t
+                for t in raw
+            ]
+            return parsed
+    return None
+
+
+def _fit_identity(render: Callable[[str], str], identity: str, limit: int) -> str:
+    """Render a prompt that fits ``limit`` by trimming only the identity block.
+
+    A prompt cut at ``limit`` loses its tail: the JSON schema and the evidence.
+    The model then answers with its own shape, or says the prompt was cut off.
+    """
+    def trimmed(n: int) -> str:
+        if len(identity) <= n:
+            return identity
+        return identity[: n - len(_IDENTITY_TRUNCATED)] + _IDENTITY_TRUNCATED
+
+    prompt = render(trimmed(_IDENTITY_CHAR_LIMIT))
+    if len(prompt) <= limit:
+        return prompt
+    keep = min(len(identity), _IDENTITY_CHAR_LIMIT) - (len(prompt) - limit)
+    if keep < _MIN_IDENTITY_CHARS:
+        raise RuntimeError(
+            f"tweet prompt is {len(prompt)} chars with a minimal identity block; "
+            f"the limit is {limit} (tweet.prompt_char_limit)"
+        )
+    return render(trimmed(keep))
+
+
+def _browser_research_unavailable(cdp_url: str) -> str | None:
+    """Why X/Grok browser research cannot run, or None when it can."""
+    if not shutil.which("browser-harness"):
+        return "browser-harness is not installed"
+    if cdp_url and not _cdp_endpoint_ready(cdp_url.rstrip("/")):
+        return "the browser at tweet.browser_cdp_url is not reachable"
+    return None
 
 
 def _json_list(raw: str | None) -> list:
@@ -1425,7 +1529,9 @@ def _validate_draft(
     angle = str(parsed.get("angle") or "").strip()[:600]
     raw_thread = parsed.get("thread")
     if not isinstance(raw_thread, list):
-        raise RuntimeError("tweet draft missing thread[]")
+        raise RuntimeError(
+            f"tweet draft missing thread[] (it has: {', '.join(sorted(parsed)) or 'nothing'})"
+        )
     tweets = [_collapse_ws(str(t)) for t in raw_thread if _collapse_ws(str(t))]
     if not 1 <= len(tweets) <= 12:
         raise RuntimeError("tweet draft must contain 1..12 tweets")
