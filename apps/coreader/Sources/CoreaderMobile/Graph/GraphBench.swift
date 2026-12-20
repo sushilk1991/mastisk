@@ -10,9 +10,17 @@ import UIKit
 @MainActor
 enum GraphBench {
     /// The variable's value is the path of a saved `/api/graph/compact` answer to load instead of asking Mastisk.
-    static var isRequested: Bool { ProcessInfo.processInfo.environment["COREADER_GRAPH_BENCH"] != nil }
+    /// Debug builds only, like the other debug hooks: Release ignores the variable.
+    static var isRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["COREADER_GRAPH_BENCH"] != nil
+        #else
+        false
+        #endif
+    }
     static var fileURL: URL? {
-        ProcessInfo.processInfo.environment["COREADER_GRAPH_BENCH"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+        guard isRequested else { return nil }
+        return ProcessInfo.processInfo.environment["COREADER_GRAPH_BENCH"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
     }
     private static var running = false
     /// Set by the map when the first frame of a graph has finished on the GPU.
