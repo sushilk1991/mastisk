@@ -161,23 +161,23 @@ def test_normalize_article_data_coerces_bad_numbers():
     assert data["reading_minutes"] == 1
 
 
-def test_strip_html_preserves_paragraph_boundaries():
-    from mastisk.agents.compiler import _strip_html
+def test_html_to_markdown_preserves_paragraph_boundaries():
+    from mastisk.html_markdown import html_to_markdown
 
-    md = _strip_html("<p>One ends here.</p><p>Two starts here.</p>")
+    md = html_to_markdown("<p>One ends here.</p><p>Two starts here.</p>")
     assert md == "One ends here.\n\nTwo starts here."
 
 
-def test_strip_html_unescapes_entities():
-    from mastisk.agents.compiler import _strip_html
+def test_html_to_markdown_unescapes_entities():
+    from mastisk.html_markdown import html_to_markdown
 
-    assert _strip_html("<p>He called it &quot;a browser&quot; &amp; more.</p>") == 'He called it "a browser" & more.'
+    assert html_to_markdown("<p>He called it &quot;a browser&quot; &amp; more.</p>") == 'He called it "a browser" & more.'
 
 
-def test_strip_html_preserves_list_items():
-    from mastisk.agents.compiler import _strip_html
+def test_html_to_markdown_preserves_list_items():
+    from mastisk.html_markdown import html_to_markdown
 
-    md = _strip_html("<p>Intro.</p><ul><li>(2026-07-03) one</li><li>two</li></ul><p>After.</p>")
+    md = html_to_markdown("<p>Intro.</p><ul><li>(2026-07-03) one</li><li>two</li></ul><p>After.</p>")
     assert md == "Intro.\n\n- (2026-07-03) one\n- two\n\nAfter."
 
 

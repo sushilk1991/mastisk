@@ -3,8 +3,8 @@
 Articles are stored twice: ``article_sections`` (HTML bodies, the PWA's source) and
 ``body_md`` (a Markdown projection, what the phone shows and edits). An edit arrives as
 Markdown, so each ``## `` section is compared with the same section of the previous
-``body_md``: unchanged sections keep their stored HTML and kind (the projection is lossy:
-it drops bold, so re-rendering it would strip formatting nobody touched); changed or new
+``body_md``: unchanged sections keep their stored HTML and kind (the projection is lossy,
+so re-rendering it would strip formatting nobody touched); changed or new
 sections are rendered from the Markdown.
 """
 from __future__ import annotations
