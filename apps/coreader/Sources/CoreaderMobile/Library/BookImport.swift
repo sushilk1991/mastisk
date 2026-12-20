@@ -101,7 +101,7 @@ final class BookImportSession: Identifiable {
         while app.isSyncing { try? await Task.sleep(for: .milliseconds(250)) }
         await app.sync()
         if app.libraryOffline {
-            delivery = .waiting("Mastisk is not reachable. They are saved here and will upload when it is.")
+            delivery = .waiting("Mastisk is not reachable. Saved on this phone; it uploads when Mastisk is.")
         } else if let problem = app.libraryProblem {
             delivery = .waiting(problem)
         } else if app.pendingChanges > 0 {

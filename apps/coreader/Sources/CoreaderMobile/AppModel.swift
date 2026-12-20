@@ -30,6 +30,12 @@ final class AppModel {
         var pending: Int
         var oldAddress: String
         var newAddress: String
+
+        /// "host" or "host:port" of the server the library came from.
+        var oldHost: String {
+            guard let url = URL(string: oldAddress), let host = url.host() else { return "another Mastisk" }
+            return url.port.map { "\(host):\($0)" } ?? host
+        }
     }
 
     /// Whether the Mac that hosts Mastisk can show its Apple Books library: found by asking once per server.
@@ -417,7 +423,7 @@ final class AppModel {
         case .ask(let pending):
             // Nothing syncs until the person chooses; the next sync asks again if they have not.
             serverSwitch = ServerSwitch(pending: pending, oldAddress: defaults.string(forKey: Keys.mirrorAddress) ?? "the old server",
-                                        newAddress: url.host() ?? url.absoluteString)
+                                        newAddress: url.port.map { "\(url.host() ?? ""):\($0)" } ?? url.host() ?? url.absoluteString)
             remote = nil
             return
         }

@@ -61,10 +61,10 @@ struct BookShareButtons: View {
     let onPrepare: (BookSharing.Kind) -> Void
 
     var body: some View {
-        Button { onPrepare(.bookAndNotes) } label: { Label("Share Book and Notes", systemImage: "square.and.arrow.up") }
+        Button { onPrepare(.bookAndNotes) } label: { Label("Book and Notes", systemImage: "square.and.arrow.up") }
             .disabled(!BookSharing.hasNotes(entry))
-        Button { onPrepare(.book) } label: { Label("Share Book File", systemImage: "book.closed") }
-        Button { onPrepare(.notes) } label: { Label("Share Notes as Markdown", systemImage: "doc.plaintext") }
+        Button { onPrepare(.book) } label: { Label("Book File", systemImage: "book.closed") }
+        Button { onPrepare(.notes) } label: { Label("Notes (Markdown)", systemImage: "doc.plaintext") }
             .disabled(!BookSharing.hasNotes(entry))
     }
 }

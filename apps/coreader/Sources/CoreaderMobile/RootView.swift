@@ -29,7 +29,7 @@ struct RootView: View {
             }
             Button("Keep the old server", role: .cancel) { Task { await app.keepOldServer() } }
         } message: { change in
-            Text("This phone's library came from another Mastisk, and \(change.pending == 1 ? "1 change" : "\(change.pending) changes") (notes, highlights or books) never reached it. Switching to \(change.newAddress) replaces the library on this phone, so they would be lost. Keep the old server to let them send first.")
+            Text("This phone's library came from \(change.oldHost), and \(change.pending == 1 ? "1 change" : "\(change.pending) changes") (notes, highlights or books) never reached it. Switching to \(change.newAddress) replaces the library on this phone, so they would be lost. Keep the old server to let them send first.")
         }
         .sheet(item: $app.hubSheet) { sheet in
             switch sheet {
