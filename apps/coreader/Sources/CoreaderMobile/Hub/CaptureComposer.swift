@@ -165,25 +165,43 @@ struct CaptureView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// One row when the buttons fit on one line each, else the main actions over "Capture
+    /// another": a button label never wraps.
     private func actions(_ receipt: CaptureReceipt) -> some View {
-        HStack(spacing: 10) {
-            if let place = receipt.open {
-                Button { open(place) } label: { Label("Open", systemImage: "arrow.up.right.square") }
-                    .accessibilityIdentifier("capture-open")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                receiptButtons(receipt)
+                Spacer(minLength: 0)
+                captureAnother
             }
-            if let id = receipt.triageID, !receipt.changeTo.isEmpty {
-                Menu {
-                    ForEach(receipt.changeTo) { kind in
-                        Button(kind.title) { Task { await change(id, to: kind) } }
-                    }
-                } label: { Label("Change to…", systemImage: "arrow.triangle.swap") }
-                    .accessibilityIdentifier("capture-change")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) { receiptButtons(receipt) }
+                captureAnother
             }
-            Spacer(minLength: 0)
-            Button("Capture another") { reset() }.accessibilityIdentifier("capture-another")
         }
         .buttonStyle(.bordered)
         .font(Typo.ui(14))
+    }
+
+    @ViewBuilder private func receiptButtons(_ receipt: CaptureReceipt) -> some View {
+        if let place = receipt.open {
+            Button { open(place) } label: { Label("Open", systemImage: "arrow.up.right.square") }
+                .fixedSize()
+                .accessibilityIdentifier("capture-open")
+        }
+        if let id = receipt.triageID, !receipt.changeTo.isEmpty {
+            Menu {
+                ForEach(receipt.changeTo) { kind in
+                    Button(kind.title) { Task { await change(id, to: kind) } }
+                }
+            } label: { Label("Change to…", systemImage: "arrow.triangle.swap") }
+                .fixedSize()
+                .accessibilityIdentifier("capture-change")
+        }
+    }
+
+    private var captureAnother: some View {
+        Button("Capture another") { reset() }.fixedSize().accessibilityIdentifier("capture-another")
     }
 
     private func queuedCard(_ queuedText: String) -> some View {
