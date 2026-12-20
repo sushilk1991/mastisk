@@ -148,3 +148,26 @@ def test_open_questions_are_paged_with_totals(client, db):
     assert [q["article_id"] for q in first["questions"]] == ["a2", "a1"]
     assert [q["article_id"] for q in rest["questions"]] == ["a0"]
     assert client.get("/api/open-questions?limit=0").status_code == 422
+
+
+def test_open_questions_filter_by_kind_and_text(client, db):
+    rows = [("c1", "Concept", "Attention heads", "<p>why 50% of heads?</p>"),
+            ("s1", "Source", "A podcast", "<p>who pays?</p>"),
+            ("s2", "Source", "Another talk", "<p>what about attention?</p>")]
+    for i, (aid, kind, title, body) in enumerate(rows):
+        db.execute(
+            "INSERT INTO articles (id, slug, kind, title, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (aid, aid, kind, title, f"2026-11-0{i + 1} 10:00:00"),
+        )
+        db.execute(
+            "INSERT INTO article_sections (article_id, idx, heading, body, kind) "
+            "VALUES (?, 0, 'Open questions', ?, 'open')", (aid, body),
+        )
+    db.commit()
+
+    sources = client.get("/api/open-questions?kind=Source").json()
+    assert sources["total"] == 2 and {r["article_id"] for r in sources["questions"]} == {"s1", "s2"}
+    hits = client.get("/api/open-questions?q=attention").json()
+    assert hits["total"] == 2 and {r["article_id"] for r in hits["questions"]} == {"c1", "s2"}
+    assert client.get("/api/open-questions?q=50%25").json()["total"] == 1  # % is literal
+    assert client.get("/api/open-questions?kind=Source&q=attention").json()["total"] == 1

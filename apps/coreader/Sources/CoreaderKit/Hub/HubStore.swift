@@ -258,6 +258,11 @@ public actor HubStore {
         try await submit(.createNote(text: text))
     }
 
+    /// Saves `text` as a note in reply to one open question of a page.
+    public func answerQuestion(articleID: String, heading: String, questionHTML: String, text: String) async throws -> HubWriteOutcome {
+        try await submit(.answerQuestion(articleID: articleID, heading: heading, questionHTML: questionHTML, text: text))
+    }
+
     public func quickCapture(_ text: String) async throws -> HubWriteOutcome {
         try await submit(.quickCapture(text: text, ts: captureTimestamp()))
     }
@@ -379,7 +384,7 @@ public actor HubStore {
     /// refresh what it touched or it would vanish from the screen until the next sync.
     private func refreshLists(touchedBy kind: HubOperation.Kind) async {
         switch kind {
-        case .createNote, .deleteNote: _ = try? await refreshNotes()
+        case .createNote, .answerQuestion, .deleteNote: _ = try? await refreshNotes()
         case .quickCapture, .captureAs, .reclassify:
             _ = try? await refreshNotes(); _ = try? await refreshTasks(); _ = try? await refreshInbox()
         case .createTask, .setTaskChecked, .patchTask, .setTaskReminder: _ = try? await refreshTasks()
@@ -437,7 +442,7 @@ public actor HubStore {
         var deleted: Set<Int> = []
         for operation in queue {
             switch operation.kind {
-            case .createNote(let text), .quickCapture(let text, _):
+            case .createNote(let text), .quickCapture(let text, _), .answerQuestion(_, _, _, let text):
                 rows.insert(HubNoteRow(id: "pending-\(operation.id)", text: text, note: nil, isPending: true), at: 0)
             case .deleteNote(let id): deleted.insert(id)
             default: break

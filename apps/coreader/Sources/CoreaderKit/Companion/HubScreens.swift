@@ -312,6 +312,7 @@ public enum SyncRows {
     public static func describe(_ kind: HubOperation.Kind) -> String {
         switch kind {
         case .createNote(let text): "New note: \(clip(text))"
+        case .answerQuestion(_, _, _, let text): "Answer to an open question: \(clip(text))"
         case .quickCapture(let text, _): "Capture: \(clip(text))"
         case .createTask(let draft): "New task: \(clip(draft.text))"
         case .setTaskChecked(_, let checked): checked ? "Check off a task" : "Reopen a task"
