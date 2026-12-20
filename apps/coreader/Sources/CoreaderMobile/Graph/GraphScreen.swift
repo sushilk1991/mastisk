@@ -45,7 +45,7 @@ struct GraphScreen: View {
                 HStack(spacing: 0) {
                     stage
                     Divider()
-                    inspector.frame(width: 340)
+                    inspector.frame(width: 340).accessibilityIdentifier("graph-inspector")
                 }
             } else {
                 stage
@@ -93,7 +93,7 @@ struct GraphScreen: View {
     /// Lays the loaded graph out for the map (from the saved layout when there is one).
     private func prepare() async {
         await app.graphStore.prepareMap(wiki: source == .wiki)
-        if GraphBench.isRequested, source == .wiki { await GraphBench.run(controller: controller, openedAt: openedAt, loaded: loaded) }
+        if GraphBench.isRequested, source == .wiki { await GraphBench.run(controller: controller, openedAt: openedAt, loaded: { loaded }) }
     }
 
     /// A new source or new data: all kinds on, back to the overview (or to the page another

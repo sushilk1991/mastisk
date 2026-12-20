@@ -34,10 +34,6 @@ final class GraphMapController {
     func drive(_ make: (GraphViewport, Double) -> GraphViewport) { view?.drive(make) }
     var viewport: GraphViewport? { view?.viewport }
     var fitScale: Double { view?.fitScale ?? 1 }
-    var onFirstFrame: (() -> Void)? {
-        get { view?.renderer?.onFirstFrame }
-        set { view?.renderer?.onFirstFrame = newValue }
-    }
 }
 
 struct GraphMapSurface: UIViewRepresentable {
@@ -144,6 +140,7 @@ final class GraphMapUIView: UIView, UIGestureRecognizerDelegate {
             flagged = []; litEdges = []
             let kinds = newData.nodes.map { UInt8(truncatingIfNeeded: $0.kind) }
             let sizes = newData.nodes.map { GraphStyle.radius(degree: $0.degree) }
+            renderer?.onFirstFrame = { GraphBench.firstFrameAt = CACurrentMediaTime() }
             renderer?.load(newScene, kinds: kinds, sizes: sizes)
             refit()
             viewport = fitted

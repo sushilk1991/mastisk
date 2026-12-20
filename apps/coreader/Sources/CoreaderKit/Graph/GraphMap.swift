@@ -16,6 +16,9 @@ public enum GraphMap {
         "Books": (0.5, 0.5),
     ]
 
+    /// Bump when the layout changes, so saved layouts of the old one are not reused.
+    private static let layoutVersion: UInt8 = 2
+
     /// `[x0, y0, x1, y1, ...]`, both in 0...1; the longer side of the picture spans it, the
     /// shorter is centred. Call it off the main actor.
     public static func layout(_ data: GraphData, iterations: Int = 150) -> [Float] {
@@ -75,7 +78,7 @@ public enum GraphMap {
         for _ in 0..<iterations {
             for i in 0..<n { fx[i] = 0; fy[i] = 0 }
             tree.build(x: x, y: y, count: n)
-            tree.repel(x: x, y: y, fx: fx, fy: fy, count: n, strength: 0.035)
+            tree.repel(x: x, y: y, fx: fx, fy: fy, count: n, strength: 0.03)
             var l = 0
             while l < linkCount {
                 let a = Int(links[l * 2]), b = Int(links[l * 2 + 1])
@@ -94,9 +97,9 @@ public enum GraphMap {
                 let ox = x[i] - anchorX[kind], oy = y[i] - anchorY[kind]
                 let out = (ox * ox + oy * oy).squareRoot()
                 // A mild pull to the middle of the disc, a hard one past its edge.
-                let wall = max(out - radius[kind] * 0.95, 0) / max(out, 1e-3)
-                fx[i] -= ox * 0.02 + ox * wall * 1.5
-                fy[i] -= oy * 0.02 + oy * wall * 1.5
+                let wall = max(out - radius[kind] * 0.8, 0) / max(out, 1e-3)
+                fx[i] -= ox * 0.02 + ox * wall * 0.6
+                fy[i] -= oy * 0.02 + oy * wall * 0.6
                 vx[i] = (vx[i] + fx[i] * alpha) * 0.6
                 vy[i] = (vy[i] + fy[i] * alpha) * 0.6
                 // A page never jumps more than a few units in a step: a hub with a hundred
@@ -128,6 +131,7 @@ public enum GraphMap {
     public static func fingerprint(_ data: GraphData) -> String {
         var hash: UInt64 = 14_695_981_039_346_656_037
         func mix(_ byte: UInt8) { hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211 }
+        mix(layoutVersion)
         for node in data.nodes {
             for byte in node.id.utf8 { mix(byte) }
             mix(UInt8(truncatingIfNeeded: node.kind)); mix(UInt8(truncatingIfNeeded: node.degree))

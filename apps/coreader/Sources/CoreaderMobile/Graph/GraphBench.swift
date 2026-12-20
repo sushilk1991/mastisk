@@ -15,13 +15,13 @@ enum GraphBench {
         ProcessInfo.processInfo.environment["COREADER_GRAPH_BENCH"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
     }
     private static var running = false
+    /// Set by the map when the first frame of a graph has finished on the GPU.
+    static var firstFrameAt: CFTimeInterval?
 
-    static func run(controller: GraphMapController, openedAt: CFTimeInterval, loaded: GraphStore.Loaded) async {
+    static func run(controller: GraphMapController, openedAt: CFTimeInterval, loaded: () -> GraphStore.Loaded) async {
         guard !running else { return }
         running = true
         // Time to the first frame: from the screen opening to the first picture finished on the GPU.
-        var firstFrameAt: CFTimeInterval?
-        controller.onFirstFrame = { firstFrameAt = CACurrentMediaTime() }
         for _ in 0..<600 where firstFrameAt == nil { try? await Task.sleep(for: .milliseconds(50)) }
         try? await Task.sleep(for: .seconds(1.5))
         guard let first = firstFrameAt, let fit = controller.viewport else { running = false; return }
@@ -38,6 +38,7 @@ enum GraphBench {
             func p(_ q: Double) -> Double { sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] }
             return ["frames": Double(values.count), "mean": values.reduce(0, +) / Double(values.count), "p50": p(0.5), "p95": p(0.95), "p99": p(0.99), "max": sorted.last!]
         }
+        let loaded = loaded()
         let target = 1000.0 / Double(UIScreen.main.maximumFramesPerSecond)
         let result: [String: Any] = [
             "pages": loaded.data?.nodes.count ?? 0, "links": loaded.data?.edgeCount ?? 0,
