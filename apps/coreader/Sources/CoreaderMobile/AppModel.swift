@@ -26,6 +26,8 @@ final class AppModel {
     var section: AppSection = .library
     var paths: [AppSection: [AppRoute]] = [:]
     var hubSheet: HubSheet?
+    /// Text for the Search screen to start with; it takes it once.
+    var searchSeed: String?
     /// The wiki graph and the local books graph, loaded once and shared by Graph, Insights and a book's Related list.
     let graphStore = GraphStore()
     /// An article id another screen wants to see in the Graph; the Graph screen takes it and clears it.

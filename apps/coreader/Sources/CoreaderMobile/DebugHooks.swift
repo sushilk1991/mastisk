@@ -87,6 +87,7 @@ extension AppModel {
         case .insights: show(.insights)
         case .section(let name, let detail):
             guard let target = AppSection(rawValue: name) else { return "no section \(name)" }
+            if target == .search { searchSeed = detail }
             show(target, pushing: detail.flatMap { Self.detailRoute(target, $0) }.map { [$0] } ?? [])
         case .hubToday: show(.today)
         case .hubArticles: show(.articles)

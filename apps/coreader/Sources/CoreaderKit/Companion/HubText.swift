@@ -17,7 +17,8 @@ public enum HubText {
     /// A search snippet as runs: `isMatch` is true for the text Mastisk wrapped in
     /// STX (U+0002) and ETX (U+0003).
     public static func runs(marked snippet: String?) -> [(text: String, isMatch: Bool)] {
-        guard let snippet, !snippet.isEmpty else { return [] }
+        // Summaries are stored as HTML, so a snippet can carry tags next to the markers.
+        guard let snippet = snippet?.replacingOccurrences(of: #"</?[a-zA-Z][^>]*>"#, with: "", options: .regularExpression), !snippet.isEmpty else { return [] }
         var runs: [(String, Bool)] = []
         var current = ""
         var inMatch = false

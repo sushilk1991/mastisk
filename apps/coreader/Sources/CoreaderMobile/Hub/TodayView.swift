@@ -89,6 +89,12 @@ struct TodayView: View {
             await todos.loadIfStale()
             await extras.load()
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { app.show(.search) } label: { Label("Search", systemImage: AppSection.search.symbol) }
+                    .accessibilityIdentifier("today-search")
+            }
+        }
     }
 
     /// What is due today and what is overdue: the top of the To-dos page.
