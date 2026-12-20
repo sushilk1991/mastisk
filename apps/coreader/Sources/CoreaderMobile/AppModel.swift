@@ -345,6 +345,8 @@ final class AppModel {
     /// page would open behind it. Where no stack is showing (the More list), the page opens in
     /// `fallback` instead. Opening the page that is already on top does nothing.
     func open(_ route: AppRoute, fallback: AppSection = .articles) {
+        // A lookup that finishes after Capture opened must not close it and lose the draft.
+        if hubSheet == .capture { return }
         let covered = session != nil
         dismissOverlays()
         if section == .more || section.isSheet {
@@ -366,6 +368,8 @@ final class AppModel {
         navigationTick += 1
         hubSheet = nil
         askSheet = false
+        // Same as the Close button: the reader's pending position save must still land.
+        if let reader = session { Task { await reader.finish() } }
         session = nil
     }
 
