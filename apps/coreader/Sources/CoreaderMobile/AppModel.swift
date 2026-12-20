@@ -421,33 +421,54 @@ final class AppModel {
         }
         let first = make()
         var candidate = first
-        let key = MirrorOwner.key(for: url)
-        switch await MirrorOwner.decide(stored: defaults.string(forKey: Keys.mirrorServer), current: key, pending: { await first.pendingChanges() }) {
-        case .keep(let remember):
-            if remember { rememberMirror(url) }
+        let lookup = await Self.lookup(url)
+        switch await MirrorOwner.decide(stored: storedOwner(), url: url, lookup: lookup, pending: { await first.pendingChanges() }) {
+        case .keep(let update):
+            if let update { rememberMirror(update, url: url) }
             serverSwitch = nil
         case .reset:
-            await clearMirror(for: url)
+            await clearMirror(for: url, owner: MirrorOwner.Owner(url: url, instanceID: lookup.instanceID))
             candidate = make()
         case .ask(let pending):
             // Nothing syncs until the person chooses; the next sync asks again if they have not.
             serverSwitch = ServerSwitch(pending: pending, oldAddress: defaults.string(forKey: Keys.mirrorAddress) ?? "the old server",
                                         newAddress: url.port.map { "\(url.host() ?? ""):\($0)" } ?? url.host() ?? url.absoluteString)
             return
+        case .later:
+            // Not told apart yet: look again on the next sync instead of wiping on a guess.
+            remoteURL = nil
+            libraryOffline = true
+            return
         }
         remote = candidate
     }
 
-    private func rememberMirror(_ url: URL) {
-        defaults.set(MirrorOwner.key(for: url), forKey: Keys.mirrorServer)
+    /// Asks the server who it is. Reaching it without an id is not an error.
+    private static func lookup(_ url: URL) async -> MirrorOwner.Lookup {
+        do {
+            let health = try await MastiskAPI(transport: URLSessionHubTransport(baseURL: url)).health()
+            return health.instanceID.map { .id($0) } ?? .noID
+        } catch {
+            return .unreachable
+        }
+    }
+
+    private func storedOwner() -> MirrorOwner.Owner? {
+        guard let key = defaults.string(forKey: Keys.mirrorServer) else { return nil }
+        let address = defaults.string(forKey: Keys.mirrorAddress).flatMap(URL.init(string:)).map(MirrorOwner.key(for:)) ?? key
+        return MirrorOwner.Owner(key: key, address: address)
+    }
+
+    private func rememberMirror(_ owner: MirrorOwner.Owner, url: URL) {
+        defaults.set(owner.key, forKey: Keys.mirrorServer)
         defaults.set(url.absoluteString, forKey: Keys.mirrorAddress)
     }
 
     /// Empties this phone's library copy: it belongs to another server.
-    private func clearMirror(for url: URL) async {
+    private func clearMirror(for url: URL, owner: MirrorOwner.Owner) async {
         session = nil
         try? storage.resetLibraryMirror()
-        rememberMirror(url)
+        rememberMirror(owner, url: url)
         hasSynced = false
         lastLibrarySync = nil
         pendingChanges = 0
@@ -463,7 +484,7 @@ final class AppModel {
     /// The alert's "Discard and switch": the unsent changes are given up.
     func discardChangesAndSwitch() async {
         guard let url = remoteURL else { return }
-        await clearMirror(for: url)
+        await clearMirror(for: url, owner: MirrorOwner.Owner(url: url, instanceID: await Self.lookup(url).instanceID))
         remoteURL = nil
         await sync()
     }

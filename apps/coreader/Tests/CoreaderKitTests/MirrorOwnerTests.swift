@@ -11,17 +11,55 @@ struct MirrorOwnerTests {
         #expect(MirrorOwner.key(for: URL(string: "https://mac.example.ts.net:8443")!) != a)
     }
 
-    @Test func aFirstOrSameServerKeepsTheMirror() async {
-        let key = MirrorOwner.key(for: URL(string: "https://a.example")!)
-        #expect(await MirrorOwner.decide(stored: nil, current: key, pending: { 9 }) == .keep(remember: true))
-        #expect(await MirrorOwner.decide(stored: key, current: key, pending: { 9 }) == .keep(remember: false))
+    static let tailnetIP = URL(string: "https://100.64.0.10:5555")!
+    static let tailnetName = URL(string: "https://mac.example.ts.net:8443")!
+    static let other = URL(string: "https://b.example")!
+
+    @Test func aFirstServerIsRecordedAndTheSameOneKeepsTheMirror() async {
+        let url = Self.tailnetName
+        let owner = MirrorOwner.Owner(url: url, instanceID: "abc")
+        #expect(await MirrorOwner.decide(stored: nil, url: url, lookup: .id("abc"), pending: { 9 }) == .keep(update: owner))
+        #expect(await MirrorOwner.decide(stored: owner, url: url, lookup: .id("abc"), pending: { 9 }) == .keep(update: nil))
     }
 
-    @Test func aDifferentServerResetsOnlyWhenNothingIsUnsent() async {
-        let old = MirrorOwner.key(for: URL(string: "https://a.example")!)
-        let new = MirrorOwner.key(for: URL(string: "https://b.example")!)
-        #expect(await MirrorOwner.decide(stored: old, current: new, pending: { 0 }) == .reset)
-        #expect(await MirrorOwner.decide(stored: old, current: new, pending: { 3 }) == .ask(pending: 3))
+    @Test func theSameDaemonUnderAnotherAddressKeepsTheMirror() async {
+        let stored = MirrorOwner.Owner(url: Self.tailnetIP, instanceID: "abc")
+        let moved = await MirrorOwner.decide(stored: stored, url: Self.tailnetName, lookup: .id("abc"), pending: { 9 })
+        // Kept, with the new address remembered; nothing was wiped or asked.
+        #expect(moved == .keep(update: MirrorOwner.Owner(url: Self.tailnetName, instanceID: "abc")))
+        // And back again: still the same one.
+        let back = await MirrorOwner.decide(stored: MirrorOwner.Owner(url: Self.tailnetName, instanceID: "abc"),
+                                            url: Self.tailnetIP, lookup: .id("abc"), pending: { 9 })
+        #expect(back == .keep(update: MirrorOwner.Owner(url: Self.tailnetIP, instanceID: "abc")))
+    }
+
+    @Test func aMirrorRecordedByAddressIsUpgradedToTheIdWhenTheAddressMatches() async {
+        let legacy = MirrorOwner.Owner(url: Self.tailnetName, instanceID: nil)
+        #expect(await MirrorOwner.decide(stored: legacy, url: Self.tailnetName, lookup: .id("abc"), pending: { 9 })
+                == .keep(update: MirrorOwner.Owner(url: Self.tailnetName, instanceID: "abc")))
+        #expect(await MirrorOwner.decide(stored: legacy, url: Self.tailnetName, lookup: .noID, pending: { 9 }) == .keep(update: nil))
+    }
+
+    @Test func aDaemonThatDoesNotSayWhoItIsNeverLosesTheIdWeKnow() async {
+        let stored = MirrorOwner.Owner(url: Self.tailnetName, instanceID: "abc")
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.tailnetName, lookup: .unreachable, pending: { 9 }) == .keep(update: nil))
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.tailnetName, lookup: .noID, pending: { 9 }) == .keep(update: nil))
+    }
+
+    @Test func anotherDaemonResetsOnlyWhenNothingIsUnsent() async {
+        let stored = MirrorOwner.Owner(url: Self.tailnetIP, instanceID: "abc")
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.other, lookup: .id("xyz"), pending: { 0 }) == .reset)
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.other, lookup: .id("xyz"), pending: { 3 }) == .ask(pending: 3))
+        // A fresh daemon that took over the old address is another server too.
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.tailnetIP, lookup: .id("xyz"), pending: { 0 }) == .reset)
+        // Two servers told apart by address when neither side has an id.
+        let legacy = MirrorOwner.Owner(url: Self.tailnetIP, instanceID: nil)
+        #expect(await MirrorOwner.decide(stored: legacy, url: Self.other, lookup: .noID, pending: { 0 }) == .reset)
+    }
+
+    @Test func aNewAddressThatDoesNotAnswerIsNotAGuessToWipeOn() async {
+        let stored = MirrorOwner.Owner(url: Self.tailnetIP, instanceID: "abc")
+        #expect(await MirrorOwner.decide(stored: stored, url: Self.tailnetName, lookup: .unreachable, pending: { 0 }) == .later)
     }
 
     @Test func resettingEmptiesTheMirrorAndKeepsUserData() throws {

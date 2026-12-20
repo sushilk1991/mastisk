@@ -23,19 +23,40 @@ def _health(data_tmp, config: str | None) -> dict:
 
 
 def test_health_reports_null_public_url_when_unset(vault_tmp, data_tmp, db):
-    assert _health(data_tmp, None) == {"ok": True, "public_url": None}
+    assert _health(data_tmp, None)["public_url"] is None
 
 
 def test_health_reports_null_public_url_when_server_table_omits_it(vault_tmp, data_tmp, db):
     body = _health(data_tmp, '[server]\nallowed_origins = ["https://app.example"]\n')
 
-    assert body == {"ok": True, "public_url": None}
+    assert body["public_url"] is None
 
 
 def test_health_reports_configured_public_url(vault_tmp, data_tmp, db):
     body = _health(data_tmp, f'[server]\npublic_url = "{PUBLIC_URL}"\n')
 
-    assert body == {"ok": True, "public_url": PUBLIC_URL}
+    assert body["ok"] is True
+    assert body["public_url"] == PUBLIC_URL
+
+
+def test_health_reports_a_stable_instance_id_that_ignores_the_address(vault_tmp, data_tmp, db):
+    """The id identifies the daemon, not how it was reached: it survives a config change
+    and is the same through any Host the daemon accepts."""
+    first = _health(data_tmp, None)["instance_id"]
+    assert len(first) == 32
+    assert (data_tmp / "instance-id").read_text(encoding="utf-8").strip() == first
+
+    after_config = _health(data_tmp, f'[server]\npublic_url = "{PUBLIC_URL}"\n')
+    assert after_config["instance_id"] == first
+
+
+def test_instance_id_is_regenerated_when_the_file_is_damaged(vault_tmp, data_tmp):
+    from mastisk.paths import instance_id
+
+    (data_tmp / "instance-id").write_text("not an id", encoding="utf-8")
+    fresh = instance_id()
+    assert len(fresh) == 32
+    assert instance_id() == fresh
 
 
 def test_public_url_does_not_extend_the_host_allowlist(vault_tmp, data_tmp, db):

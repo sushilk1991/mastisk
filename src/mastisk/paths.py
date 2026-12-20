@@ -9,10 +9,13 @@ Override via MASTISK_HOME or MASTISK_VAULT env vars.
 from __future__ import annotations
 
 import os
+import threading
+import uuid
 from functools import lru_cache
 from pathlib import Path
 
 ICLOUD_ROOT = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+_INSTANCE_ID_LOCK = threading.Lock()
 APP_SUPPORT = Path.home() / "Library" / "Application Support" / "Mastisk"
 
 
@@ -36,6 +39,28 @@ def vault_dir() -> Path:
 
 def vault_is_icloud() -> bool:
     return ICLOUD_ROOT.is_dir() and vault_dir().is_relative_to(ICLOUD_ROOT)
+
+
+def instance_id() -> str:
+    """This daemon's stable identity, generated once and kept in the data dir.
+
+    Clients that cache a copy of its library (Coreader's mirror) tell "the same Mastisk
+    under another address" from "another Mastisk" by it. Never synced, never rotated; a
+    copied data dir (a sandbox) copies the id too.
+    """
+    path = data_dir() / "instance-id"
+    with _INSTANCE_ID_LOCK:
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            value = ""
+        if len(value) != 32 or any(c not in "0123456789abcdef" for c in value):
+            value = uuid.uuid4().hex
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_name(path.name + ".tmp")
+            temp.write_text(value + "\n", encoding="utf-8")
+            os.replace(temp, path)
+        return value
 
 
 def db_path() -> Path:

@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from mastisk.paths import pwa_dir
+from mastisk.paths import instance_id, pwa_dir
 from mastisk.restart_control import _control_server
 from mastisk.routes import (
     agents_route,
@@ -178,7 +178,8 @@ def create_app() -> FastAPI:
     def health():
         # public_url lets a client that reached the daemon one way (localhost)
         # build links that open from another device. Null when not configured.
-        return {"ok": True, "public_url": get_settings().server.public_url}
+        # instance_id is this daemon's identity, stable across address changes.
+        return {"ok": True, "public_url": get_settings().server.public_url, "instance_id": instance_id()}
 
     # Static frontend — the wheel ships the built PWA under src/mastisk/pwa/
     pwa = pwa_dir()

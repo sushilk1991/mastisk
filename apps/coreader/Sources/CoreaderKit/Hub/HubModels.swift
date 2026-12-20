@@ -29,7 +29,9 @@ public enum HubDate {
 public struct HubHealth: Sendable, Equatable, Decodable {
     public var ok: Bool
     public var publicURL: String?
-    enum CodingKeys: String, CodingKey { case ok, publicURL = "public_url" }
+    /// The daemon's own identity, stable across address changes. Absent from older daemons.
+    public var instanceID: String?
+    enum CodingKeys: String, CodingKey { case ok, publicURL = "public_url", instanceID = "instance_id" }
 }
 
 // MARK: Growth

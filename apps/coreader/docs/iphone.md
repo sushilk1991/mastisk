@@ -48,7 +48,7 @@ changes go out on the next sync. Book files download when opened (`ensureLocal`,
 screen and Cancel); books not on the phone show a cloud glyph. In Debug builds,
 `COREADER_LIBRARY=/abs/path` pins a fixture library (not synced) for the UI tests.
 
-**Server change.** The mirror belongs to the server it was filled from (`MirrorOwner`). When the address points to a different Mastisk, the mirror and sync state are cleared; if changes were never sent to the old one, an alert asks (discard and switch, or keep the old server).
+**Server change.** The mirror belongs to the server it was filled from (`MirrorOwner`). "Different" is decided by the daemon's `instance_id` from `/api/health`, not by the address, so moving between its tailnet IP and its HTTPS name keeps the mirror; a daemon that gives no id (or does not answer) is compared by address, and an unreachable new address is looked at again on the next sync instead of wiping. When the address points to a different Mastisk, the mirror and sync state are cleared; if changes were never sent to the old one, an alert asks (discard and switch, or keep the old server).
 
 **Mastisk.** The address is the one typed in onboarding or Settings, else the one built into the
 app (Info.plist `CoreaderMastiskURL`, from build setting `COREADER_MASTISK_URL`, empty by default),

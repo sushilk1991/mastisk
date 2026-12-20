@@ -18,6 +18,7 @@ import Testing
         let (api, _) = Self.api("/api/health", .json(HubJSON.health))
         let health = try await api.health()
         #expect(health.ok && health.publicURL == "https://mini.example.ts.net:8443")
+        #expect(health.instanceID == "0123456789abcdef0123456789abcdef")
 
         let digest = try await Self.api("/api/digest", .json(HubJSON.digest)).0.digest()
         #expect(digest.isoDate == "2026-12-15" && digest.prevDate == "2026-12-14" && digest.nextDate == nil)
