@@ -221,7 +221,10 @@ def test_capture_persists_note_with_watch_source(client_with_token, vault_tmp):
     assert file_path.exists()
     file_text = file_path.read_text()
     assert "water the plants" in file_text
-    assert not file_text.startswith("---\n")
+    # Capture frontmatter is what marks the note as a capture ("Change to..." only touches those).
+    assert file_text.startswith("---\n")
+    assert "capture:\n  type: note" in file_text
+    assert file_text.rstrip().endswith("remember to water the plants")
 
     from mastisk.db.queries import connect, get_note
 
@@ -1234,3 +1237,116 @@ def test_a_settled_capture_can_be_changed_through_its_triage_id(client_no_token,
 
     assert client_no_token.post("/api/triage/task:nope/reclassify", json={"type": "note"}).status_code == 404
     assert client_no_token.post("/api/triage/journal:../x:1/reclassify", json={"type": "note"}).status_code == 404
+
+
+def _quick(client, text: str, kind: str, ts: str = "2026-06-11T10:00:00-07:00") -> dict:
+    r = client.post("/api/quick-capture", json={"text": text, "kind": kind, "ts": ts})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _open_tasks(db, text: str) -> list:
+    return db.execute(
+        "SELECT uid FROM tasks WHERE text = ? AND deleted_at IS NULL", (text,)
+    ).fetchall()
+
+
+def test_changing_a_settled_journal_capture_removes_the_journal_line(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    _quick(client_no_token, "ran five miles", "journal", "2026-06-11T09:00:00-07:00")
+    journal = _quick(client_no_token, "sort the invoices", "journal")
+    day_file = vault_tmp / "journal" / "2026-06-11.md"
+    assert "sort the invoices" in day_file.read_text(encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/{journal['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 200, r.text
+    day = day_file.read_text(encoding="utf-8")
+    assert "- 10:00 sort the invoices" not in day  # no journal line next to the task
+    assert "ran five miles" in day  # its neighbour is untouched
+    assert len(_open_tasks(db, "sort the invoices")) == 1
+    # The day file still holds the new task, and the journal index followed the removal.
+    assert "[ ] sort the invoices" in day
+
+
+def test_changing_a_settled_note_capture_deletes_the_note_so_no_twin_stays(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    note = _quick(client_no_token, "buy lamp oil", "note")
+    path = vault_tmp / note["destination"]
+    assert path.exists()
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 200, r.text
+    assert not path.exists()
+    row = db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note["id"],)).fetchone()
+    assert row["deleted_at"] is not None
+    assert len(_open_tasks(db, "buy lamp oil")) == 1
+
+
+def test_changing_a_settled_note_to_a_note_keeps_it_in_place(client_no_token, vault_tmp, db, fake_capture_router):
+    note = _quick(client_no_token, "lamps again", "note")
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "inbox"})
+
+    assert r.status_code == 200, r.text
+    assert (vault_tmp / note["destination"]).exists()
+    assert db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note["id"],)).fetchone()["deleted_at"] is None
+
+
+def test_a_settled_note_edited_since_capture_is_left_alone(client_no_token, vault_tmp, db, fake_capture_router):
+    note = _quick(client_no_token, "buy lamp oil", "note")
+    path = vault_tmp / note["destination"]
+    path.write_text(path.read_text(encoding="utf-8") + "\nand a wick\n", encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/{note['triage_id']}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 409, r.text
+    assert path.exists()
+    assert _open_tasks(db, "buy lamp oil") == []
+
+
+def test_a_settled_journal_id_refuses_a_line_that_moved_or_changed(
+    client_no_token, vault_tmp, db, fake_capture_router
+):
+    journal = _quick(client_no_token, "sort the invoices", "journal")
+    day_file = vault_tmp / "journal" / "2026-06-11.md"
+    original = day_file.read_text(encoding="utf-8")
+
+    def reclassify(item_id: str):
+        return client_no_token.post(f"/api/triage/{item_id}/reclassify", json={"type": "task"})
+
+    # An id without the text digest cannot be checked, so it is refused too.
+    bare = journal["triage_id"].rsplit(":", 1)[0]
+    assert reclassify(bare).status_code == 409
+
+    # A line inserted above: the number now points at another line.
+    lines = original.splitlines(keepends=True)
+    index = next(i for i, line in enumerate(lines) if "sort the invoices" in line)
+    shifted = lines[:index] + ["- 09:59 something else\n"] + lines[index:]
+    day_file.write_text("".join(shifted), encoding="utf-8")
+    assert reclassify(journal["triage_id"]).status_code == 409
+    assert day_file.read_text(encoding="utf-8") == "".join(shifted)
+
+    # The same line edited in place.
+    day_file.write_text(original.replace("sort the invoices", "sort the bills"), encoding="utf-8")
+    assert reclassify(journal["triage_id"]).status_code == 409
+    assert _open_tasks(db, "sort the invoices") == []
+    assert _open_tasks(db, "sort the bills") == []
+
+
+def test_settled_lookup_only_reaches_notes_a_capture_wrote(client_no_token, vault_tmp, db, fake_capture_router):
+    created = client_no_token.post("/api/notes", json={"text": "a note I wrote myself", "source": "pwa"})
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    path = vault_tmp / created.json()["path"]
+    before = path.read_text(encoding="utf-8")
+
+    r = client_no_token.post(f"/api/triage/note:{note_id}/reclassify", json={"type": "task"})
+
+    assert r.status_code == 404
+    assert path.read_text(encoding="utf-8") == before
+    assert db.execute("SELECT deleted_at FROM notes WHERE id = ?", (note_id,)).fetchone()["deleted_at"] is None
+    assert _open_tasks(db, "a note I wrote myself") == []

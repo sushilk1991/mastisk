@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from mastisk.agents.reminder_engine import create_task_due_reminder
 from mastisk.capture.router import Capture, explicit_capture, preview_capture, route_capture
+from mastisk.capture.triage import journal_triage_id
 from mastisk.content.sync import create_content_file
 from mastisk.idempotency import run_idempotent
 from mastisk.inventory.sync import create_inventory_file
@@ -267,11 +268,9 @@ async def route_and_persist_capture(
             source=source,
             slug_text=text,
             ts=_capture_local_datetime(ts) if ts else None,
-            file_content=(
-                _body_with_capture_frontmatter(routed, needs_triage=needs_triage)
-                if _has_typed_capture_metadata(routed)
-                else routed.body
-            ),
+            # Every captured note carries its capture frontmatter: it is how "Change to..."
+            # tells a capture from any other note.
+            file_content=_body_with_capture_frontmatter(routed, needs_triage=needs_triage),
         )
     except Exception:
         log.exception("capture typed note write failed; falling back to raw inbox note")
@@ -346,7 +345,7 @@ def _persist_journal_capture(
         "destination": result["path"],
         "needs_triage": needs_triage,
         "body": body,
-        "triage_id": f"journal:{result['date']}:{line_number}" if line_number else None,
+        "triage_id": journal_triage_id(result["date"], line_number, result["line"]) if line_number else None,
     }
 
 
@@ -629,10 +628,6 @@ def _capture_local_datetime(value: str | None) -> datetime:
     if current.tzinfo is None:
         current = current.replace(tzinfo=tz)
     return current.astimezone(tz)
-
-
-def _has_typed_capture_metadata(capture: Capture) -> bool:
-    return capture.type not in {"note", "inbox"}
 
 
 def _body_with_capture_frontmatter(capture: Capture, *, needs_triage: bool) -> str:
