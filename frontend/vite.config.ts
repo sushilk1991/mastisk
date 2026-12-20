@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
 
 // Build output goes into the Python package so the wheel ships it
 const outDir = resolve(__dirname, '..', 'src', 'mastisk', 'pwa');
@@ -9,6 +10,9 @@ const outDir = resolve(__dirname, '..', 'src', 'mastisk', 'pwa');
 export default defineConfig({
   plugins: [
     react(),
+    // emptyOutDir deletes the tracked .gitkeep; without it the checkout is dirty after every
+    // build and repo-pull stops fast-forwarding it.
+    { name: 'keep-gitkeep', closeBundle: () => writeFileSync(resolve(outDir, '.gitkeep'), '') },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
