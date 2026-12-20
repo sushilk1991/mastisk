@@ -39,10 +39,8 @@ struct DigestHistoryView: View {
                         }
                         .accessibilityIdentifier("digest-day-row")
                     }
-                } else if let problem {
-                    Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity)
+                    LoadingOrProblem(problem)
                 }
             }
         }
@@ -100,7 +98,7 @@ struct DigestDayView: View {
                         Button { step(digest.prevDate) } label: { Label("Earlier", systemImage: "chevron.left") }
                             .disabled(digest.prevDate == nil)
                         Spacer()
-                        Button { step(digest.nextDate) } label: { Label("Later", systemImage: "chevron.right").labelStyle(TrailingIconLabel()) }
+                        Button { step(digest.nextDate) } label: { Label("Later", systemImage: "chevron.right").labelStyle(TrailingIcon()) }
                             .disabled(digest.nextDate == nil)
                     }
                     .buttonStyle(.borderless)
@@ -109,20 +107,10 @@ struct DigestDayView: View {
                 Section(HubRows.digestThreadsHeader(digest)) {
                     let rows = HubRows.digestThreads(digest)
                     if rows.isEmpty { Text("Nothing surfaced that day.").foregroundStyle(palette.secondary) }
-                    ForEach(rows) { row in
-                        NavigationLink(value: AppRoute.article(ArticleRoute(id: row.id, title: row.title))) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink).lines(2)
-                                if !row.preview.isEmpty { Text(row.preview).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(3) }
-                                if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1) }
-                            }
-                        }
-                    }
+                    ForEach(rows) { DigestThreadCell(row: $0) }
                 }
-            } else if let problem {
-                Section { Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger) }
             } else {
-                Section { ProgressView().frame(maxWidth: .infinity) }
+                Section { LoadingOrProblem(problem) }
             }
         }
         .listStyle(.insetGrouped)
@@ -148,12 +136,5 @@ struct DigestDayView: View {
         } catch {
             if digest == nil { problem = HubErrorText.message(for: error) }
         }
-    }
-}
-
-/// A label with its icon after the text, for a "next" button.
-private struct TrailingIconLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) { configuration.title; configuration.icon }
     }
 }

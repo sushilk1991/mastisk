@@ -107,14 +107,6 @@ enum HubJSON {
      "frontmatter": {"mood": 4}, "body_md": "## Tasks\\n\\n## Log\\n- 09:00 coffee\\n",
      "sections": {"Tasks": "", "Log": "- 09:00 coffee"}, "tasks": [\(task())], "routine_completions": [], "fired_reminders": []}
     """
-
-    static let feed = #"""
-    {"feed": [{"t": "5m", "agent": "compiler", "verb": "compiled", "obj": "Agent skill composition", "touched": 2}], "agents": []}
-    """#
-
-    static let coreader = #"""
-    {"enabled": true, "library_root": "/Users/a/Coreader", "root_source": "config", "library_exists": true, "books": 3, "last_scan": {"upserted": 3}}
-    """#
 }
 
 /// Lets a test hold a request in the air to exercise what happens meanwhile.

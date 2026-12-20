@@ -31,7 +31,7 @@ struct ReaderPrefs: Codable, Equatable {
     enum Flow: String, Codable, CaseIterable, Identifiable {
         case paginated, scrolled
         var id: String { rawValue }
-        var title: String { self == .paginated ? "Pages" : "Scroll" }
+        var title: String { self == .paginated ? "Swipe" : "Scroll" }
     }
 
     var theme: ReaderTheme = .automatic
@@ -261,6 +261,8 @@ final class ReaderModel: Identifiable {
         default: break
         }
         currentLocator = start ?? currentLocator
+        // Reopened as it was left: pages or reflowed text. A link to a place shows the pages.
+        textMode = isPDF && link == nil && start?.reflowed == true
         let byFraction = start.flatMap { $0.cfi == nil && $0.page == nil && $0.fraction > 0 ? $0.fraction : nil }
         if let web {
             pendingFraction = byFraction
@@ -268,7 +270,7 @@ final class ReaderModel: Identifiable {
             web.open(file: entry.fileURL, lastCFI: start?.cfi, marks: annotations.compactMap(mark(for:)), settings: webSettings)
         } else if let pdf {
             pdf.onEvent = { [weak self] in self?.handle($0) }
-            pdf.open(file: entry.fileURL, page: start?.page, fraction: byFraction, annotations: annotations)
+            pdf.open(file: entry.fileURL, page: start?.page, fraction: byFraction, annotations: annotations, paged: prefs.flow == .paginated, trims: prefs.trimsPDFMargins)
         }
     }
 
@@ -285,6 +287,7 @@ final class ReaderModel: Identifiable {
     private func applyAppearance() {
         guard phase == .ready else { return }
         pdf?.setTrimsMargins(prefs.trimsPDFMargins)
+        pdf?.setPaged(prefs.flow == .paginated)
         web?.apply(settings: webSettings)
         applyPDFTone()
     }
@@ -337,12 +340,14 @@ final class ReaderModel: Identifiable {
             pageCount = count
             self.outline = outline
             phase = .ready
-            pdf?.setTrimsMargins(prefs.trimsPDFMargins)
+            if textMode { textPage = currentLocator.page ?? Int((currentLocator.fraction * Double(max(count - 1, 0))).rounded()) }
             applyPDFTone()
             presentTurnHint()
         case .openFailed(let reason):
             phase = .failed(reason)
         case .relocated(let page, let count):
+            // While the text shows, the pages view only follows it.
+            guard !textMode else { return }
             relocated(Locator.pdfPage(page, of: count), chapter: "", pageLabel: "Page \(page + 1) of \(count)")
         case .selection(let draft, let rect):
             markEdit = nil
@@ -375,7 +380,7 @@ final class ReaderModel: Identifiable {
         }
     }
 
-    private func tapped(x: Double) {
+    func tapped(x: Double) {
         showsTurnHint = false
         if markEdit != nil { markEdit = nil; return }
         if x < 0.22 { previousPage() } else if x > 0.78 { nextPage() } else { chromeVisible.toggle() }
@@ -389,6 +394,7 @@ final class ReaderModel: Identifiable {
         if settle.isPersonMove(now: Date()) {
             navigated = true
             isLookUp = false
+            flashPage()
         }
         guard navigated else { return }
         saveTask?.cancel()
@@ -396,6 +402,21 @@ final class ReaderModel: Identifiable {
             try? await Task.sleep(for: .seconds(1.2))
             guard !Task.isCancelled else { return }
             await self?.persist()
+        }
+    }
+
+    /// A small "p. 12 of 15" that shows for a moment after a PDF page turn, for when the bars are away.
+    private(set) var pageFlash: String?
+    private var flashTask: Task<Void, Never>?
+
+    private func flashPage() {
+        guard isPDF, pageCount > 1, let page = currentLocator.page else { return }
+        pageFlash = "p. \(page + 1) of \(pageCount)"
+        flashTask?.cancel()
+        flashTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.3))
+            guard !Task.isCancelled else { return }
+            self?.pageFlash = nil
         }
     }
 
@@ -458,8 +479,15 @@ final class ReaderModel: Identifiable {
 
     // MARK: Navigation
 
-    func nextPage() { showsTurnHint = false; markEdit = nil; web?.next(); pdf?.next() }
-    func previousPage() { showsTurnHint = false; markEdit = nil; web?.previous(); pdf?.previous() }
+    func nextPage() { turn(by: 1) }
+    func previousPage() { turn(by: -1) }
+
+    private func turn(by step: Int) {
+        showsTurnHint = false
+        markEdit = nil
+        if textMode { textJump = min(max(textPage + step, 0), pageCount - 1); return }
+        if step > 0 { web?.next(); pdf?.next() } else { web?.previous(); pdf?.previous() }
+    }
 
     func go(to item: WebReaderEvent.TOCEntry) {
         web?.go(toHref: item.href)
@@ -475,17 +503,22 @@ final class ReaderModel: Identifiable {
         if textMode { textJump = page } else { pdf?.go(toPage: page) }
     }
 
+    /// Pages or reflowed text. The choice is saved with the position, so the book reopens the same way.
     func toggleTextMode() {
         textMode.toggle()
         if textMode { textPage = pdf?.pageIndex ?? 0 } else { pdf?.go(toPage: textPage) }
+        navigated = true
+        relocated(pdfLocator(page: textPage), chapter: "", pageLabel: "Page \(textPage + 1) of \(pageCount)")
     }
+
+    private func pdfLocator(page: Int) -> Locator { Locator.pdfPage(page, of: pageCount, reflowed: textMode) }
 
     /// The first page the text view is showing: the pages view lands on it again, and the
     /// scrubber and page label follow it.
     var textPage = 0 {
         didSet {
             guard textMode, pageCount > 0, textPage != oldValue else { return }
-            relocated(Locator.pdfPage(textPage, of: pageCount), chapter: "", pageLabel: "Page \(textPage + 1) of \(pageCount)")
+            relocated(pdfLocator(page: textPage), chapter: "", pageLabel: "Page \(textPage + 1) of \(pageCount)")
         }
     }
 

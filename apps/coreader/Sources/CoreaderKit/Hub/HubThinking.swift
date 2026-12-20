@@ -135,9 +135,12 @@ public struct HubLearningGoal: Sendable, Equatable, Codable, Identifiable {
     public var taughtConcepts: Int
     public var masteredConcepts: Int
     public var dueReviews: Int
+    /// Why Guru could not plan the syllabus; nil when it has or is still at it.
+    public var syllabusError: String?
+    public var isPlanning: Bool { status == "pending" && syllabusError == nil }
     enum CodingKeys: String, CodingKey {
         case id, topic, level, status, targetDate = "target_date", totalConcepts = "total_concepts"
-        case taughtConcepts = "taught_concepts", masteredConcepts = "mastered_concepts", dueReviews = "due_reviews"
+        case taughtConcepts = "taught_concepts", masteredConcepts = "mastered_concepts", dueReviews = "due_reviews", syllabusError = "syllabus_error"
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +153,8 @@ public struct HubLearningGoal: Sendable, Equatable, Codable, Identifiable {
         taughtConcepts = try c.decodeIfPresent(Int.self, forKey: .taughtConcepts) ?? 0
         masteredConcepts = try c.decodeIfPresent(Int.self, forKey: .masteredConcepts) ?? 0
         dueReviews = try c.decodeIfPresent(Int.self, forKey: .dueReviews) ?? 0
+        let error = try c.decodeIfPresent(String.self, forKey: .syllabusError)
+        syllabusError = (error?.isEmpty ?? true) ? nil : error
     }
 }
 
@@ -182,20 +187,24 @@ public struct HubLearningGoalDetail: Sendable, Equatable, Codable {
     public var goal: HubLearningGoal
     public var syllabus: [Concept]
     public var description: String?
+    /// Newest first, at most 30.
+    public var lessons: [GuruLessonStub]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         goal = try HubLearningGoal(from: decoder)
         syllabus = try c.decodeIfPresent([Concept].self, forKey: .syllabus) ?? []
         description = try c.decodeIfPresent(String.self, forKey: .description)
+        lessons = try c.decodeIfPresent([GuruLessonStub].self, forKey: .lessons) ?? []
     }
     public func encode(to encoder: Encoder) throws {
         try goal.encode(to: encoder)
         var c = encoder.container(keyedBy: Keys.self)
         try c.encode(syllabus, forKey: .syllabus)
         try c.encodeIfPresent(description, forKey: .description)
+        try c.encode(lessons, forKey: .lessons)
     }
-    private enum Keys: String, CodingKey { case syllabus, description }
+    private enum Keys: String, CodingKey { case syllabus, description, lessons }
 }
 
 /// `GET /api/podcasts`: an article made from a podcast episode or a video.
@@ -333,8 +342,13 @@ extension MastiskAPI {
         _ = try await send(.patch, "/api/journal/\(HubRequest.segment(day))", body: json(Body(mood: mood, energy: energy)))
     }
 
-    public func openQuestions(limit: Int = 100, offset: Int = 0) async throws -> HubOpenQuestions {
-        try await get(HubOpenQuestions.self, "/api/open-questions", query: ["limit": String(limit), "offset": String(offset)], timeout: 30)
+    /// `kind` is a page kind ("Concept"), `text` narrows by page title or question; both need a
+    /// Mastisk that has them (older ones ignore them and answer with everything).
+    public func openQuestions(limit: Int = 100, offset: Int = 0, kind: String? = nil, text: String? = nil) async throws -> HubOpenQuestions {
+        var query = ["limit": String(limit), "offset": String(offset)]
+        if let kind { query["kind"] = kind }
+        if let text, !text.isEmpty { query["q"] = text }
+        return try await get(HubOpenQuestions.self, "/api/open-questions", query: query, timeout: 30)
     }
 
     public func wikiSuggestions(status: String = "pending") async throws -> [HubWikiSuggestion] {

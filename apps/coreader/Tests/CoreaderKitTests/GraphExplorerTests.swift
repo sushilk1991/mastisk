@@ -32,44 +32,106 @@ private let compact = """
         #expect(graph.search("  ").isEmpty && graph.search("zzz").isEmpty)
     }
 
-    @Test func everyPageAndLinkGoesToTheMap() throws {
-        let graph = try GraphData(compactJSON: Data(compact.utf8))
-        #expect(graph.edgePairs() == [0, 1, 0, 2, 0, 4, 2, 3])
-        let scene = GraphMapScene(graph, positions: GraphMap.layout(graph, iterations: 40))
-        #expect(scene.count == 6 && scene.edges.count == 8)
-        #expect(scene.labelOrder.first == 0, "the hub is labelled first")
-        #expect(scene.paintOrder.last == 0 && Set(scene.paintOrder) == Set((0..<6).map(UInt32.init)), "hubs are painted last, over the rest")
-        #expect(scene.positions.allSatisfy { $0.isFinite })
+    /// 3,000 pages in three kinds: a few hubs, each with many spokes, and chords between them.
+    private func wiki() -> GraphData {
+        let n = 3_000
+        let nodes = (0..<n).map { (id: "p\($0)", title: "Page \($0)", kind: $0 % 3) }
+        var links: [(Int, Int)] = []
+        for i in 10..<n { links.append((i, i % 10)); links.append((i, (i * 7 + 3) % n)) }
+        return GraphData(kinds: [("Concept", 1000), ("Source", 1000), ("Entity", 1000)], nodes: nodes, links: links)
     }
 
-    @Test func aLargeWikiLaysOutEveryPageApartByKindAndIsStable() {
-        // 6,000 pages in two kinds, each a ring with chords: every page keeps a position, the
-        // two kinds end up in different places, and the same graph gives the same picture.
-        let n = 6_000
-        let nodes = (0..<n).map { (id: "p\($0)", title: "Page \($0)", kind: $0 % 2) }
-        let links = (0..<n).flatMap { [($0, ($0 + 2) % n), ($0, ($0 * 7 + 4) % n)] }
-        let graph = GraphData(kinds: [("Concept", n / 2), ("Source", n / 2)], nodes: nodes, links: links)
-        let first = GraphMap.layout(graph, iterations: 60), second = GraphMap.layout(graph, iterations: 60)
-        #expect(first.count == n * 2 && first == second)
-        func centre(_ kind: Int) -> (Float, Float) {
-            let ids = (0..<n).filter { $0 % 2 == kind }
-            return (ids.map { first[$0 * 2] }.reduce(0, +) / Float(ids.count), ids.map { first[$0 * 2 + 1] }.reduce(0, +) / Float(ids.count))
-        }
-        let a = centre(0), b = centre(1)
-        #expect(hypot(a.0 - b.0, a.1 - b.1) > 0.15, "the two kinds are separate clouds")
-        #expect(GraphMap.fingerprint(graph) == GraphMap.fingerprint(graph))
+    @Test func aPhoneOpensOnAFewDozenHubsNotTheWholeWiki() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showHubs(count: 56)
+        #expect(explorer.members.count == 56 && Set(explorer.members).count == 56)
+        #expect(explorer.members.prefix(6).allSatisfy { explorer.data.nodes[$0].degree >= 100 }, "the best linked pages lead")
+        #expect(explorer.links.count > 50, "the set is tied together, not a scatter")
+        #expect(explorer.x.allSatisfy(\.isFinite) && explorer.y.allSatisfy(\.isFinite))
+        // It was warmed up before the first frame, then finishes live and comes to rest.
+        #expect(!explorer.isSettled)
+        for _ in 0..<600 { explorer.tick() }
+        #expect(explorer.isSettled)
+        let box = explorer.bounds()!
+        #expect(box.maxX - box.minX < 1_500 && box.maxY - box.minY < 1_500, "kept in a screenful, not flung apart")
+        for i in 0..<explorer.members.count { for j in (i + 1)..<explorer.members.count {
+            let apart = hypot(explorer.x[i] - explorer.x[j], explorer.y[i] - explorer.y[j])
+            #expect(apart > 0.85 * (explorer.radius[i] + explorer.radius[j]), "pages do not sit on top of each other")
+        } }
     }
 
-    @Test func savedLayoutsAreFoundByFingerprintAndOlderOnesGoAway() throws {
-        let temp = TempDirectory()
-        let cache = GraphMapCache(folder: temp.url)
-        let positions: [Float] = [0.1, 0.2, 0.3, 0.4]
-        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == nil)
-        cache.save(positions, "wiki", fingerprint: "aa")
-        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == positions)
-        #expect(cache.load("wiki", fingerprint: "aa", count: 3) == nil, "a different page count is a different graph")
-        cache.save(positions, "wiki", fingerprint: "bb")
-        #expect(cache.load("wiki", fingerprint: "aa", count: 2) == nil && cache.load("wiki", fingerprint: "bb", count: 2) == positions)
+    @Test func growingKeepsWhatIsThereAndTheCapHolds() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showHubs(count: 40)
+        let before = Dictionary(uniqueKeysWithValues: explorer.members.enumerated().map { ($1, (explorer.x[$0], explorer.y[$0])) })
+        explorer.grow(by: 60)
+        #expect(explorer.members.count == 100 && before.keys.allSatisfy(explorer.contains))
+        // The first steps after growing do not throw the old pages across the screen.
+        let moved = before.map { node, at in hypot(explorer.x[explorer.index(of: node)!] - at.0, explorer.y[explorer.index(of: node)!] - at.1) }.max()!
+        #expect(moved < 250)
+        explorer.grow(by: 5_000)
+        #expect(explorer.members.count == GraphExplorer.limit)
+    }
+
+    @Test func revealingAtTheLimitMakesRoomAndExpandingAfterwardsDoesNotCrash() {
+        let explorer = GraphExplorer(wiki())
+        explorer.grow(by: 5_000)
+        explorer.showHubs(count: GraphExplorer.limit)
+        #expect(explorer.members.count == GraphExplorer.limit)
+        let hidden = explorer.data.nodes.indices.first { !explorer.contains($0) }!
+        explorer.reveal(hidden)
+        #expect(explorer.contains(hidden) && explorer.members.count <= GraphExplorer.limit)
+        #expect(explorer.expand(hidden) == 0, "full: nothing more fits, and it must not trap")
+        #expect(explorer.members.count <= GraphExplorer.limit)
+    }
+
+    @Test func tappingAPageCanExpandItAndSearchCanReachOneThatIsNotShown() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showHubs(count: 20)
+        let outside = explorer.data.nodes.indices.first { !explorer.contains($0) && explorer.data.nodes[$0].degree > 1 }!
+        explorer.reveal(outside)
+        #expect(explorer.contains(outside))
+        let hub = explorer.members[0], before = explorer.members.count
+        let added = explorer.expand(hub, by: 10)
+        #expect(added == 10 && explorer.members.count == before + 10)
+        explorer.showAround(outside, count: 30)
+        #expect(explorer.members.count == 30 && explorer.contains(outside))
+    }
+
+    @Test func hidingAKindRemovesItAndShowingItAgainBringsSomeBack() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showHubs(count: 60)
+        explorer.setKinds([0, 1])
+        #expect(explorer.members.allSatisfy { explorer.data.nodes[$0].kind != 2 })
+        explorer.showHubs(count: 60)
+        #expect(explorer.members.count == 60 && explorer.members.allSatisfy { explorer.data.nodes[$0].kind != 2 })
+        explorer.setKinds([0, 1, 2])
+        #expect(explorer.members.contains { explorer.data.nodes[$0].kind == 2 })
+    }
+
+    @Test func aDraggedPageFollowsTheFingerAndTheOthersMoveAround() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showHubs(count: 30)
+        for _ in 0..<600 { explorer.tick() }
+        let target = (x: Float(300), y: Float(-200))
+        let hub = 0, neighbour = Int(explorer.links.first { $0.a == 0 }!.b)
+        let was = (explorer.x[neighbour], explorer.y[neighbour])
+        explorer.drag(hub, to: target)
+        for _ in 0..<30 { explorer.tick(); explorer.drag(hub, to: target) }
+        #expect(explorer.x[hub] == 300 && explorer.y[hub] == -200)
+        #expect(hypot(explorer.x[neighbour] - was.0, explorer.y[neighbour] - was.1) > 20, "its neighbours follow")
+        explorer.release()
+        for _ in 0..<800 { explorer.tick() }
+        #expect(explorer.isSettled)
+    }
+
+    @Test func randomPickAndRecentWork() {
+        let explorer = GraphExplorer(wiki())
+        explorer.showRecent(count: 30)
+        #expect(explorer.members.count == 30 && explorer.members[0] >= 0)
+        explorer.surprise(count: 25)
+        #expect(explorer.members.count == 25)
+        #expect(GraphExplorer(GraphData(kinds: [], nodes: [], links: [])).members.isEmpty)
     }
 
     @Test func theLocalLibraryGraphReusesTheSameShape() {

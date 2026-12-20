@@ -338,6 +338,7 @@ private struct FailedList: View {
         func task(_ uid: String) -> String { tasks.first { $0.task.uid == uid }.map { quote($0.task.text) } ?? "a task" }
         switch kind {
         case .createNote(let text): return "Note \(quote(text))"
+        case .answerQuestion(_, _, _, let text): return "Answer \(quote(text))"
         case .quickCapture(let text, _): return "Quick capture \(quote(text))"
         case .createTask(let draft): return "New task \(quote(draft.text))"
         case .setTaskChecked(let uid, let checked): return "\(checked ? "Check" : "Uncheck") \(task(uid))"

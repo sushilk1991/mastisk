@@ -5,7 +5,6 @@ response matching the article schema; writes into SQLite + mirrors to vault/.
 """
 from __future__ import annotations
 
-import html as html_lib
 import json
 import logging
 import re
@@ -19,6 +18,7 @@ from mastisk.agents.registry import resolve_prompt
 from mastisk.bridges import claude_bridge, imagegen_bridge, intelligence
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
+from mastisk.html_markdown import html_to_markdown
 from mastisk.memory_conventions import DATED_FACTS_PROMPT
 from mastisk.paths import vault_dir
 from mastisk.settings import get_settings
@@ -593,27 +593,9 @@ def _sections_to_md(sections: list[dict]) -> str:
             # pick this up natively).
             out.append(f"```mermaid\n{s.get('body', '').strip()}\n```")
         else:
-            out.append(_strip_html(s.get("body", "")))
+            out.append(html_to_markdown(s.get("body", "")))
         out.append("")
     return "\n".join(out)
-
-
-def _strip_html(html: str) -> str:
-    # Preserve link targets as markdown-like refs
-    s = re.sub(r'<span class="link" data-target="([^"]+)">([^<]+)</span>', r"[[\2|\1]]", html)
-    s = re.sub(r"<em>([^<]+)</em>", r"*\1*", s)
-    s = re.sub(r"<code>([^<]+)</code>", r"`\1`", s)
-    # Keep block boundaries: multi-paragraph bodies would otherwise collapse
-    # into a single run of words ("...end.Next paragraph...").
-    s = re.sub(r"</p>\s*<p[^>]*>", "\n\n", s)
-    s = re.sub(r"<br\s*/?>", "\n", s)
-    # Lists (every "Key facts" section is one) get the same treatment.
-    s = re.sub(r"\s*<li[^>]*>\s*", "\n- ", s)
-    s = re.sub(r"\s*<(?:ul|ol)[^>]*>", "\n", s)
-    s = re.sub(r"</(?:ul|ol)>\s*", "\n\n", s)
-    s = re.sub(r"<[^>]+>", "", s)
-    # Entities are valid in the HTML body but literal noise in markdown.
-    return html_lib.unescape(re.sub(r"\n{3,}", "\n\n", s)).strip()
 
 
 def _render_markdown(data: dict, *, body_md: str | None = None) -> str:

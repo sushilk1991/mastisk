@@ -43,8 +43,9 @@ final class ReaderPDFView: PDFView {
     }
 }
 
-/// PDF reading on PDFKit: one continuous vertical scroll fitted to the width, pinch and
-/// double-tap zoom. Highlights are drawn as annotations in memory only: the PDF file is
+/// PDF reading on PDFKit, in one of two modes (`ReaderPrefs.flow`): swipe, one page per screen
+/// in a page view controller, or scroll, one continuous vertical column. Fitted, pinch and
+/// double-tap zoom in both. Highlights are drawn as annotations in memory only: the PDF file is
 /// never modified, `notes.md` is the record (`PDFAnchor` pins each to its page and quote).
 @MainActor
 final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
@@ -66,12 +67,15 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
     private var penStart: CGPoint?
     /// Each page's crop box before trimming, by page index; empty while untrimmed.
     private var untrimmed: [Int: CGRect] = [:]
+    /// The last trim setting asked for, so an unchanged one costs nothing (finding the margins reads text).
+    private var trimRequested = false
     private var scrollToken: NSKeyValueObservation?
+    /// One page per screen, turned by swiping (else one continuous vertical scroll).
+    private(set) var paged = false
 
     override init() {
         super.init()
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
+        configure(paged: false)
         view.autoScales = false
         view.displaysPageBreaks = true
         view.pageBreakMargins = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
@@ -106,12 +110,42 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(pen)
     }
 
+    private func configure(paged: Bool) {
+        self.paged = paged
+        if paged {
+            view.displayMode = .singlePage
+            view.displayDirection = .horizontal
+            view.usePageViewController(true, withViewOptions: [UIPageViewController.OptionsKey.interPageSpacing: 12])
+        } else {
+            view.usePageViewController(false)
+            view.displayMode = .singlePageContinuous
+            view.displayDirection = .vertical
+        }
+    }
+
+    /// Swipe or scroll, keeping the page the reader is on.
+    func setPaged(_ on: Bool) {
+        guard on != paged, document != nil else { return }
+        let keep = pageIndex
+        scrollToken = nil
+        configure(paged: on)
+        view.layoutDocumentView()
+        DispatchQueue.main.async { [weak self] in
+            self?.trackScroll()
+            self?.refit(force: true)
+            self?.go(toPage: keep)
+        }
+    }
+
     /// Opens at `page`, or at `fraction` through the document when no page is given.
-    func open(file: URL, page: Int?, fraction: Double?, annotations: [Annotation]) {
+    func open(file: URL, page: Int?, fraction: Double?, annotations: [Annotation], paged: Bool, trims: Bool) {
         guard let document = PDFDocument(url: file) else {
             return onEvent(.openFailed("This PDF could not be opened. It may be damaged or password-protected."))
         }
+        if paged != self.paged { configure(paged: paged) }
         self.document = document
+        // Cropped before the view sees the pages: a page view controller does not re-read a crop box.
+        setTrimsMargins(trims, relayout: false)
         view.document = document
         for annotation in annotations { add(annotation) }
         onEvent(.opened(pageCount: document.pageCount, outline: Self.outline(of: document)))
@@ -202,8 +236,9 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
     /// Crops every page to the text column found on a sample of pages, so that "fit to width" fills
     /// the screen with print instead of margin. Only the in-memory crop box changes: the file is
     /// never written, highlights stay in page coordinates, and the original boxes come back when off.
-    func setTrimsMargins(_ on: Bool) {
-        guard let document, on != !untrimmed.isEmpty else { return }
+    func setTrimsMargins(_ on: Bool, relayout: Bool = true) {
+        guard let document, on != trimRequested else { return }
+        trimRequested = on
         let keep = pageIndex
         if on {
             guard let margins = Self.textMargins(of: document) else { return }
@@ -218,7 +253,9 @@ final class PDFReaderController: NSObject, UIGestureRecognizerDelegate {
             for (index, box) in untrimmed { document.page(at: index)?.setBounds(box, for: .cropBox) }
             untrimmed = [:]
         }
-        view.layoutDocumentView()
+        guard relayout else { return }
+        // A page view controller keeps the pages it built: hand it the document again.
+        if paged { view.document = nil; view.document = document } else { view.layoutDocumentView() }
         refit(force: true)
         go(toPage: keep)
     }

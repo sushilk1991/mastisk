@@ -241,6 +241,30 @@ def learn(
     typer.echo("Guru is planning the syllabus; the first lesson lands on the next daily tick.")
 
 
+@app.command("rerender-articles")
+def rerender_articles(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Count what would change; write nothing."),
+    limit: int | None = typer.Option(None, "--limit", min=1, help="Change at most this many articles."),
+) -> None:
+    """Rebuild compiled articles' Markdown (body text and vault file) from their stored sections.
+
+    Idempotent. Articles you edited by hand are left alone. Runs through the daemon's API.
+    """
+    try:
+        with _api_client() as client:
+            response = client.post("/api/articles/rerender", json={"dry_run": dry_run, "limit": limit})
+            response.raise_for_status()
+            report = response.json()
+    except Exception as exc:
+        _api_failure(exc)
+    verb = "would change" if dry_run else "changed"
+    typer.echo(
+        f"{verb} {report['changed']}, unchanged {report['unchanged']}, "
+        f"skipped (edited) {report['skipped_edited']}, vault files written {report['vault_files_written']}, "
+        f"errors {report['errors']}"
+    )
+
+
 # ═════════════════════════════════ start / dev ═════════════════════════════════
 
 @app.command()

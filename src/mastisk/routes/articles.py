@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
-from mastisk import article_edit
+from mastisk import article_edit, article_rerender
 from mastisk.db import queries as q
 from mastisk.db.queries import connect
 from mastisk.paths import vault_dir
@@ -97,6 +98,9 @@ class ArticlePatch(BaseModel):
     title: str = Field(max_length=300)
     body_md: str = Field(max_length=200_000)
     base_updated_at: str
+    # SHA-256 of the Markdown the editor opened. A re-render changes ``body_md`` without touching
+    # ``updated_at``, so this is what tells a stale editor from a current one. Older clients omit it.
+    base_body_sha256: str | None = None
 
     @field_validator("title")
     @classmethod
@@ -125,40 +129,54 @@ def _vault_file(vault_path: str | None) -> Path | None:
 
 @router.patch("/articles/{article_id}")
 def edit_article(article_id: str, req: ArticlePatch):
-    """Save a user's edit. 409 when the article changed since ``base_updated_at``."""
-    with connect() as conn, q.txn(conn):
-        row = conn.execute("SELECT * FROM articles WHERE id = ?", (article_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "article not found")
-        if row["updated_at"] != req.base_updated_at:
-            raise HTTPException(409, "article changed since it was opened")
-        old_sections = [
-            dict(r) for r in conn.execute(
-                "SELECT heading AS h, body, kind FROM article_sections WHERE article_id = ? ORDER BY idx",
-                (article_id,),
+    """Save a user's edit. 409 when the article changed since ``base_updated_at`` or ``base_body_sha256``."""
+    with article_rerender.ARTICLE_WRITE_LOCK:
+        with connect() as conn, q.txn(conn):
+            row = conn.execute("SELECT * FROM articles WHERE id = ?", (article_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "article not found")
+            if row["updated_at"] != req.base_updated_at:
+                raise HTTPException(409, "article changed since it was opened")
+            if req.base_body_sha256 and req.base_body_sha256 != hashlib.sha256((row["body_md"] or "").encode()).hexdigest():
+                raise HTTPException(409, "article changed since it was opened")
+            old_sections = [
+                dict(r) for r in conn.execute(
+                    "SELECT heading AS h, body, kind FROM article_sections WHERE article_id = ? ORDER BY idx",
+                    (article_id,),
+                )
+            ]
+            sections = article_edit.rebuild_sections(row["body_md"] or "", old_sections, req.body_md)
+            conn.execute(
+                """UPDATE articles SET title = ?, body_md = ?, updated_by = 'user',
+                                       updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                (req.title, req.body_md, article_id),
             )
-        ]
-        sections = article_edit.rebuild_sections(row["body_md"] or "", old_sections, req.body_md)
-        conn.execute(
-            """UPDATE articles SET title = ?, body_md = ?, updated_by = 'user',
-                                   updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
-            (req.title, req.body_md, article_id),
-        )
-        q.replace_sections(conn, article_id, sections)
-    mirror = _vault_file(row["vault_path"])
-    if mirror is not None and mirror.exists():
-        from mastisk.agents.compiler import _render_markdown
+            q.replace_sections(conn, article_id, sections)
+        mirror = _vault_file(row["vault_path"])
+        if mirror is not None and mirror.exists():
+            from mastisk.agents.compiler import _render_markdown
 
-        try:
-            write_vault_text(mirror, _render_markdown({
-                "id": article_id, "kind": row["kind"], "title": req.title,
-                "confidence": row["confidence"], "reading_minutes": row["reading_minutes"],
-                "summary": row["summary"] or "", "sections": sections,
-            }, body_md=req.body_md))
-        except OSError:
-            log.exception("article %s saved, but its vault file was not updated", article_id)
+            try:
+                write_vault_text(mirror, _render_markdown({
+                    "id": article_id, "kind": row["kind"], "title": req.title,
+                    "confidence": row["confidence"], "reading_minutes": row["reading_minutes"],
+                    "summary": row["summary"] or "", "sections": sections,
+                }, body_md=req.body_md))
+            except OSError:
+                log.exception("article %s saved, but its vault file was not updated", article_id)
     with connect() as conn:
         return q.get_article(conn, article_id)
+
+
+class RerenderRequest(BaseModel):
+    dry_run: bool = False
+    limit: int | None = Field(default=None, ge=1)
+
+
+@router.post("/articles/rerender")
+def rerender_articles(req: RerenderRequest):
+    """Regenerate the Markdown of compiled articles from their stored sections. Skips user edits."""
+    return article_rerender.rerender_articles(dry_run=req.dry_run, limit=req.limit)
 
 
 @router.delete("/articles/{article_id}", status_code=204)

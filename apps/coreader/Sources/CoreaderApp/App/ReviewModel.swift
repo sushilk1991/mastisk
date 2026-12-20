@@ -71,7 +71,7 @@ final class ReviewModel {
             // In the queue so a Mastisk mirror's sync takes turns with it (`WriteQueue.writer`).
             try? await WriteQueue.shared.perform("review.json") {
                 let store = ReviewStore(libraryRoot: root)
-                var onDisk = store.load()
+                var onDisk = try store.loadForUpdate()
                 ReviewScheduler().record(grade, for: id, in: &onDisk, now: Date())
                 try store.save(onDisk)
             }

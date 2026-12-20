@@ -102,6 +102,9 @@ struct ReaderScreen: View {
             if model.showsTurnHint, !model.barVisible {
                 turnHint(palette).transition(.opacity)
             }
+            if let flash = model.pageFlash, !model.chromeVisible, !model.barVisible {
+                pageFlash(flash, palette).transition(.opacity)
+            }
             if model.chromeVisible && !model.barVisible {
                 bottomBar(palette).transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !model.fullScreen {
@@ -111,6 +114,23 @@ struct ReaderScreen: View {
         .animation(.easeInOut(duration: 0.2), value: model.chromeVisible)
         .animation(.easeInOut(duration: 0.2), value: model.barVisible)
         .animation(.easeInOut(duration: 0.3), value: model.showsTurnHint)
+        .animation(.easeInOut(duration: 0.2), value: model.pageFlash)
+    }
+
+    /// Where the page turn landed, for a moment, while the bars are away.
+    private func pageFlash(_ text: String, _ palette: Palette) -> some View {
+        Text(text)
+            .font(Typo.ui(13, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(palette.raised, in: Capsule())
+            .overlay(Capsule().stroke(palette.rule, lineWidth: 0.5))
+            .padding(.bottom, 6)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("reader-page-flash")
     }
 
     /// Where you are, kept faintly in view while the controls are away.

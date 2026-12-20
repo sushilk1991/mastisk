@@ -148,9 +148,28 @@ public struct ReviewStore: Sendable {
         fileURL = libraryRoot.appendingPathComponent("review.json")
     }
 
-    /// Empty state when the file is missing or unreadable.
+    /// Empty state when the file is missing or unreadable. For showing; a save built on this
+    /// would erase the history of a file that merely failed to read. Saves use `loadForUpdate`.
     public func load() -> ReviewState {
         LibraryJSONFile.load(ReviewState.self, from: fileURL) ?? ReviewState()
+    }
+
+    /// The state to change and save: empty only when there is no file yet. A file that cannot
+    /// be read (not downloaded from iCloud yet, locked) or decoded throws and is left alone.
+    public func loadForUpdate() throws -> ReviewState {
+        let data: Data
+        do { data = try Data(contentsOf: fileURL) } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            // Older iCloud leaves ".review.json.icloud" in place of an evicted file; starting
+            // from empty there would overwrite the whole history (as NotesStore guards too).
+            let placeholder = fileURL.deletingLastPathComponent().appendingPathComponent(".review.json.icloud")
+            if FileManager.default.fileExists(atPath: placeholder.path) {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return ReviewState()
+        }
+        guard let state = LibraryJSONFile.decode(ReviewState.self, from: data) else { throw CocoaError(.fileReadCorruptFile) }
+        return state
     }
 
     public func save(_ state: ReviewState) throws {

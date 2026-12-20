@@ -17,11 +17,6 @@ final class HubListModel<Value: Sendable & Equatable> {
         self.refresh = refresh
     }
 
-    /// Shows what is saved, so the screen is never blank while the network answers.
-    func showCache() async {
-        state.reduce(.cacheRead(await cached()))
-    }
-
     func reload() async {
         state.reduce(.cacheRead(await cached()))
         state.reduce(.refreshStarted)
@@ -72,6 +67,12 @@ final class HubScreens {
     let learning: HubListModel<HubLearning>
     let podcasts: HubListModel<[HubPodcast]>
     let roundtables: HubListModel<[HubRoundtable]>
+    let projects: HubListModel<[HubProject]>
+    let routines: HubListModel<[HubRoutine]>
+    let people: HubListModel<[HubPerson]>
+    let inventory: HubListModel<HubInventory>
+    let content: HubListModel<[HubContentItem]>
+    let quotes: HubListModel<[HubQuote]>
     /// Kept here so the conversation survives switching sections.
     let ask: AskSession
 
@@ -91,6 +92,12 @@ final class HubScreens {
         learning = HubListModel(cached: { await hub.cachedLearning() }, refresh: { try await hub.refreshLearning() })
         podcasts = HubListModel(cached: { await hub.cachedPodcasts() }, refresh: { try await hub.refreshPodcasts() })
         roundtables = HubListModel(cached: { await hub.cachedRoundtables() }, refresh: { try await hub.refreshRoundtables() })
+        projects = HubListModel(cached: { await hub.cachedProjects() }, refresh: { try await hub.refreshProjects() })
+        routines = HubListModel(cached: { await hub.cachedRoutines() }, refresh: { try await hub.refreshRoutines() })
+        people = HubListModel(cached: { await hub.cachedPeople() }, refresh: { try await hub.refreshPeople() })
+        inventory = HubListModel(cached: { await hub.cachedInventory() }, refresh: { try await hub.refreshInventory() })
+        content = HubListModel(cached: { await hub.cachedContent() }, refresh: { try await hub.refreshContent() })
+        quotes = HubListModel(cached: { await hub.cachedQuotes() }, refresh: { try await hub.refreshQuotes() })
     }
 
     /// The article list for `kind` (nil: all kinds).

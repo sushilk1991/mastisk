@@ -8,32 +8,33 @@ enum GraphSource: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// The Graph section: the wiki's pages and links, or the local books, notes and ideas, as a
-/// map to pinch, pan and tap. Every page and link is drawn (`GraphMapSurface`, on the GPU), laid out
-/// once off the main actor and kept on disk.
+/// What the map opens on.
+private enum GraphStart: String, CaseIterable {
+    case hubs = "Top hubs"
+    case recent = "Recent"
+}
+
+/// The Graph section: a neighbourhood of the wiki (or of the local books, notes and ideas) as a
+/// live map. It opens on the best-linked pages, not all 23,000: drag a page and its neighbours
+/// follow, tap one to light its links and read about it, tap twice to move there, and ask for
+/// more when you want it (`GraphCanvas`, `GraphExplorer`).
 struct GraphScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.colorScheme) private var colorScheme
 
     private var source: GraphSource { app.graphSource }
     @State private var kinds: Set<Int> = []
-    @State private var controller = GraphMapController()
-    /// Index into the whole graph of the selected node.
-    @State private var selected: Int?
-    /// The page whose neighbourhood is on screen, nil for the overview.
-    @State private var focused: Int?
+    @State private var map = GraphMapModel()
+    @State private var start = GraphStart.hubs
     @State private var query = ""
     @State private var isSearching = false
-    @State private var matches: [Int] = []
-    @State private var openedAt = CACurrentMediaTime()
-    /// A page to bring into view as soon as the map is on screen.
-    @State private var pendingShow: Int?
+    /// The graph the map was built from: (source, generation).
+    @State private var attached: String?
 
     private var loaded: GraphStore.Loaded { source == .wiki ? app.graphStore.wiki : app.graphStore.books }
     private var data: GraphData? { loaded.data }
-    private var scene: GraphMapScene? { loaded.sceneGeneration == loaded.generation ? loaded.scene : nil }
+    private var selected: Int? { map.selected }
     /// The detail pane's width: an iPad in portrait has the sidebar open and no room for a side panel.
     @State private var paneWidth: CGFloat = 0
     private var isRegular: Bool { sizeClass == .regular && paneWidth >= 760 }
@@ -68,14 +69,12 @@ struct GraphScreen: View {
         .searchable(text: $query, isPresented: $isSearching, prompt: source == .wiki ? "Find a page" : "Find a book, passage or idea")
         .searchSuggestions { suggestions }
         .onSubmit(of: .search) { if let first = data?.search(query, limit: 1).first { reveal(first) } }
-        .onChange(of: query) { _, text in matches = data?.search(text, limit: 300) ?? [] }
-        .task(id: source) { openedAt = CACurrentMediaTime(); await load() }
-        .onChange(of: source) { _, _ in resetForSource() }
-        .onChange(of: loaded.generation) { _, _ in resetForSource(); Task { await prepare() } }
+        .task(id: source) { await load() }
+        .onChange(of: loaded.generation) { _, _ in attachIfNeeded() }
+        .onChange(of: source) { _, _ in attachIfNeeded() }
         .onChange(of: app.libraryTick) { _, _ in if source == .books { Task { await load() } } }
         .onChange(of: app.graphFocusID) { _, _ in openRequestedFocus() }
-        .onAppear { if !openRequestedFocus(), kinds.isEmpty, data != nil { resetForSource() } }
-        .onChange(of: scene != nil) { _, ready in if ready { showPending() } }
+        .onAppear { attachIfNeeded() }
     }
 
     // MARK: Loading
@@ -83,94 +82,56 @@ struct GraphScreen: View {
     private func load() async {
         switch source {
         case .wiki:
-            if let file = GraphBench.fileURL { await app.graphStore.loadWikiFile(file) } else if let hub = app.hub { await app.graphStore.loadWiki(hub) }
+            if let hub = app.hub { await app.graphStore.loadWiki(hub) }
         case .books:
             if let writer = app.writer { await app.graphStore.loadBooks(writer, tick: app.libraryTick) }
         }
-        await prepare()
+        attachIfNeeded()
     }
 
-    /// Lays the loaded graph out for the map (from the saved layout when there is one).
-    private func prepare() async {
-        await app.graphStore.prepareMap(wiki: source == .wiki)
-        if GraphBench.isRequested, source == .wiki { await GraphBench.run(controller: controller, openedAt: openedAt, loaded: { loaded }) }
-    }
-
-    /// A new source or new data: all kinds on, back to the overview (or to the page another
-    /// screen asked to see).
-    private func resetForSource() {
-        selected = nil
-        focused = nil
-        matches = []
-        kinds = Set(data?.kinds.map(\.id) ?? [])
+    /// Starts the map over a graph it has not shown yet; a newer copy of the same one keeps its picture.
+    private func attachIfNeeded() {
+        guard let data, !data.isEmpty else { return }
+        let key = "\(source.rawValue)"
+        let stamp = "\(key)-\(loaded.generation)"
+        guard attached != stamp else { openRequestedFocus(); return }
+        let sameSource = attached?.hasPrefix(key + "-") ?? false
+        attached = stamp
+        if !sameSource { kinds = Set(data.kinds.map(\.id)); start = .hubs }
+        map.onDoubleTap = { node in map.showAround(node) }
+        map.attach(data, carryOver: sameSource)
         openRequestedFocus()
     }
 
     /// Another screen ("Show in graph" on an article) asked for a page. Waits for the wiki
-    /// to be loaded, then selects that page and brings its neighbourhood into view; a page the
-    /// graph does not have is dropped.
-    @discardableResult
-    private func openRequestedFocus() -> Bool {
-        guard let id = app.graphFocusID else { return false }
-        if source != .wiki { app.graphSource = .wiki; return true }
-        guard let data else { return false }
+    /// to be loaded, then shows that page and its neighbours; a page the graph does not have is dropped.
+    private func openRequestedFocus() {
+        guard let id = app.graphFocusID else { return }
+        if source != .wiki { app.graphSource = .wiki; return }
+        guard let data, attached != nil else { return }
         app.graphFocusID = nil
-        guard let index = data.index(of: id) else { return false }
+        guard let index = data.index(of: id) else { return }
         kinds = Set(data.kinds.map(\.id))
-        selected = index
-        focused = index
-        pendingShow = index
-        if scene != nil { showPending() }
-        return true
-    }
-
-    private func showPending() {
-        guard let index = pendingShow, let data else { return }
-        pendingShow = nil
-        Task { @MainActor in
-            await Task.yield()
-            controller.show([index] + data.neighbours(of: index))
-        }
+        map.setKinds(kinds)
+        map.showAround(index)
     }
 
     // MARK: Stage
 
-    private var kindMask: UInt32 { kinds.reduce(0) { $0 | (1 << UInt32($1)) } }
-
-    private var neighboursOfSelection: [Int] {
-        guard let data, let selected else { return [] }
-        return data.neighbours(of: selected)
+    private var look: GraphLook {
+        GraphLook(kindColors: (data?.kinds ?? []).map { GraphStyle.color(forKind: $0.name) },
+                  ink: palette.ink, page: palette.page, accent: palette.accent)
     }
 
-    private var mapState: GraphMapState {
-        let accent = rgba(palette.accent)
-        let lit = selected != nil ? neighboursOfSelection : matches
-        return GraphMapState(kindMask: kindMask, selected: selected, lit: lit, dimOthers: selected != nil || !matches.isEmpty,
-                             look: GraphLook(kindColors: (data?.kinds ?? []).map { rgba(GraphStyle.color(forKind: $0.name)) },
-                                             edge: rgba(palette.secondary, alpha: colorScheme == .dark ? 0.06 : 0.05),
-                                             accent: accent, ink: rgba(palette.ink), page: rgba(palette.page)))
-    }
-
-    private func rgba(_ color: Color, alpha: Float? = nil) -> SIMD4<Float> {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return SIMD4(Float(r), Float(g), Float(b), alpha ?? Float(a))
-    }
+    private var shown: Int { map.shownCount }
+    private var canShowMore: Bool { shown < GraphExplorer.limit && shown < (data?.nodes.count ?? 0) }
 
     private var stage: some View {
         ZStack {
-            if let data, !data.isEmpty, let scene {
-                GraphMapSurface(data: data, scene: scene, generation: loaded.sceneGeneration * 2 + (source == .wiki ? 0 : 1),
-                         state: mapState, controller: controller)
-                    .accessibilityRepresentation { nodeList(data, scene) }
-                    .onAppear(perform: connectController)
-                zoomControls
-            } else if let data, !data.isEmpty {
-                VStack(spacing: 10) {
-                    ProgressView()
-                    Text("Arranging \(data.nodes.count.formatted()) pages").font(Typo.ui(14)).foregroundStyle(palette.secondary)
-                    Text("The first time only. The map is kept for next time.").font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-                }
+            if let data, !data.isEmpty {
+                GraphCanvas(model: map, look: look, hidden: [])
+                    .accessibilityRepresentation { nodeList(data) }
+                controls
             } else if loaded.isLoading || (loaded.data == nil && loaded.problem == nil && !needsSetup) {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -181,40 +142,38 @@ struct GraphScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .top, spacing: 0) { if let data, !data.isEmpty { filterBar(data) } }
+        .safeAreaInset(edge: .top, spacing: 0) { if let data, !data.isEmpty { header(data) } }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isRegular, let data, let selected { selectionCard(data, selected) }
         }
         .clipped()
     }
 
-    private func connectController() {
-        controller.onSelect = { index in
-            selected = index
-            if index == nil { focused = nil }
-        }
-        controller.onFocus = { index in focus(on: index) }
-    }
-
-    private var zoomControls: some View {
-        VStack(spacing: 8) {
-            ForEach([("plus", "Zoom in", 1.6), ("minus", "Zoom out", 1 / 1.6)], id: \.1) { symbol, label, factor in
-                Button { controller.zoom(by: factor) } label: { controlGlyph(symbol) }
-                    .accessibilityLabel(label)
+    /// The two controls the map needs: back to the whole picture, and more pages.
+    private var controls: some View {
+        HStack(alignment: .bottom) {
+            if canShowMore {
+                Button { withAnimation(.snappy) { map.grow() } } label: {
+                    Label("Show more", systemImage: "plus.circle").font(Typo.ui(14, weight: .semibold))
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(palette.raised.opacity(0.94), in: Capsule())
+                        .overlay(Capsule().strokeBorder(palette.rule))
+                }
+                .foregroundStyle(palette.ink)
+                .accessibilityIdentifier("graph-more")
             }
-            Button { overview() } label: { controlGlyph("arrow.up.left.and.down.right.magnifyingglass") }
-                .accessibilityLabel("Fit the whole graph")
-                .accessibilityIdentifier("graph-fit")
+            Spacer()
+            Button { map.fit() } label: {
+                Image(systemName: "scope").font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.ink)
+                    .frame(width: 44, height: 44)
+                    .background(palette.raised.opacity(0.94), in: Circle())
+                    .overlay(Circle().strokeBorder(palette.rule))
+            }
+            .accessibilityLabel("Recenter")
+            .accessibilityIdentifier("graph-fit")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .padding(.trailing, 10).padding(.top, 62)
-    }
-
-    private func controlGlyph(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.ink)
-            .frame(width: 44, height: 44)
-            .background(palette.raised.opacity(0.92), in: Circle())
-            .overlay(Circle().strokeBorder(palette.rule))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.horizontal, 12).padding(.bottom, 12)
     }
 
     private var needsSetup: Bool { source == .wiki && app.hub == nil }
@@ -231,36 +190,68 @@ struct GraphScreen: View {
         }
     }
 
-    // MARK: Filters
+    // MARK: Header
 
-    private func filterBar(_ data: GraphData) -> some View {
+    /// What is shown and where to start from, then one row that says what the colours are and
+    /// hides a kind when tapped.
+    private func header(_ data: GraphData) -> some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if focused != nil {
-                        Button { overview() } label: { Chip("Overview", symbol: "chevron.backward") }
-                            .accessibilityIdentifier("graph-overview")
-                    }
-                    ForEach(data.kinds.filter { $0.count > 0 }) { kind in
-                        let on = kinds.contains(kind.id)
-                        Button { toggle(kind.id) } label: {
-                            FilterChip(kind.name, count: kind.count, tint: GraphStyle.color(forKind: kind.name), isOn: on)
+            HStack(spacing: 10) {
+                Text("\(shown.formatted()) shown").font(Typo.ui(13, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
+                    .accessibilityIdentifier("graph-counts")
+                Spacer(minLength: 8)
+                Menu {
+                    ForEach(source == .wiki ? GraphStart.allCases : [.hubs], id: \.self) { option in
+                        Button { start = option; begin(option) } label: {
+                            if start == option { Label(option.rawValue, systemImage: "checkmark") } else { Text(option.rawValue) }
                         }
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("\(kind.name), \(kind.count) pages")
-                        .accessibilityValue(on ? "shown" : "hidden")
-                        .accessibilityHint("Shows or hides this kind")
                     }
+                } label: {
+                    Label(start.rawValue, systemImage: "chevron.down").labelStyle(TrailingIcon())
+                        .font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.accent).frame(minHeight: 44)
                 }
-                .padding(.horizontal, 12)
+                .accessibilityIdentifier("graph-start")
+                Button { withAnimation(.snappy) { map.surprise() } } label: {
+                    Image(systemName: "dice").font(.system(size: 17)).foregroundStyle(palette.accent).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Surprise me")
+                .accessibilityIdentifier("graph-surprise")
             }
-            Text("\(data.nodes.count.formatted()) pages · \(data.edgeCount.formatted()) links")
-                .font(Typo.ui(12).monospacedDigit()).foregroundStyle(palette.tertiary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 6)
-                .accessibilityIdentifier("graph-counts")
+            .padding(.horizontal, 14)
+            legend(data)
             Divider()
         }
         .background(palette.page.opacity(0.94))
+    }
+
+    private func begin(_ option: GraphStart) {
+        switch option {
+        case .hubs: map.showHubs()
+        case .recent: map.showRecent()
+        }
+    }
+
+    private func legend(_ data: GraphData) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(data.kinds.filter { $0.count > 0 }) { kind in
+                    let on = kinds.contains(kind.id)
+                    Button { toggle(kind.id) } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(GraphStyle.color(forKind: kind.name)).frame(width: 9, height: 9).opacity(on ? 1 : 0.3)
+                            Text(kind.name).font(Typo.ui(12)).foregroundStyle(on ? palette.ink : palette.tertiary)
+                                .strikethrough(!on).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("\(kind.name), \(kind.count) pages")
+                    .accessibilityValue(on ? "shown" : "hidden")
+                    .accessibilityHint("Shows or hides this kind")
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .frame(minHeight: 44)
     }
 
     private func toggle(_ kind: Int) {
@@ -268,23 +259,7 @@ struct GraphScreen: View {
         if next.contains(kind) { next.remove(kind) } else { next.insert(kind) }
         guard !next.isEmpty else { return }
         kinds = next
-        // A kind switched off takes its page out of the selection too.
-        if let selected, let data, !next.contains(data.nodes[selected].kind) { self.selected = nil; focused = nil }
-    }
-
-    /// Back to the whole graph, nothing selected.
-    private func overview() {
-        selected = nil
-        focused = nil
-        controller.fit()
-    }
-
-    /// A page and what it links to, brought into view, the rest faded.
-    private func focus(on index: Int) {
-        guard let data else { return }
-        selected = index
-        focused = index
-        controller.show([index] + data.neighbours(of: index))
+        map.setKinds(next)
     }
 
     // MARK: Search and reveal
@@ -295,7 +270,7 @@ struct GraphScreen: View {
                 Button { reveal(index) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(data.nodes[index].title).lineLimit(2)
-                        Text("\(data.kinds[data.nodes[index].kind].name) · \(data.nodes[index].degree) links")
+                        Text("\(data.kinds[data.nodes[index].kind].name) \u{00B7} \(data.nodes[index].degree) links")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -304,14 +279,13 @@ struct GraphScreen: View {
         }
     }
 
-    /// Selects a node and brings it to the middle, zoomed in enough to read around it.
+    /// Flies to a page (showing it, with a few neighbours, when it was not on the map) and selects it.
     private func reveal(_ index: Int) {
         isSearching = false
         query = ""
         guard let data else { return }
-        if !kinds.contains(data.nodes[index].kind) { kinds.insert(data.nodes[index].kind) }
-        selected = index
-        controller.center(on: index)
+        if !kinds.contains(data.nodes[index].kind) { kinds.insert(data.nodes[index].kind); map.setKinds(kinds) }
+        map.reveal(index)
     }
 
     // MARK: Selection
@@ -359,13 +333,17 @@ struct GraphScreen: View {
         }
     }
 
-    private func focusButton(_ index: Int) -> some View {
-        Button { focus(on: index) } label: {
-            Label("Neighbours", systemImage: "scope").frame(maxWidth: .infinity, minHeight: 32)
+    /// Brings in more of what this page links to; says so when everything is already shown.
+    private func expandButton(_ data: GraphData, _ index: Int) -> some View {
+        _ = map.shownCount
+        let more = data.neighbours(of: index).filter { kinds.contains(data.nodes[$0].kind) && !(map.explorer?.contains($0) ?? false) }.count
+        return Button { withAnimation(.snappy) { map.expand(index) } } label: {
+            Label(more > 0 ? "Expand (\(more))" : "All shown", systemImage: "arrow.up.left.and.arrow.down.right")
+                .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(.bordered).tint(palette.accent)
-        .disabled(focused == index)
-        .accessibilityIdentifier("graph-focus")
+        .disabled(more == 0)
+        .accessibilityIdentifier("graph-expand")
     }
 
     private func selectionCard(_ data: GraphData, _ index: Int) -> some View {
@@ -378,14 +356,14 @@ struct GraphScreen: View {
                     nodeFacts(data, index)
                 }
                 Spacer(minLength: 8)
-                Button { selected = nil } label: {
+                Button { map.deselect() } label: {
                     Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(palette.tertiary).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Clear selection")
             }
             HStack(spacing: 10) {
                 openButton(data, index)
-                focusButton(index)
+                expandButton(data, index)
             }
         }
         .padding(14)
@@ -418,7 +396,7 @@ struct GraphScreen: View {
                             Text(data.nodes[selected].title).font(Typo.display(22, weight: .semibold)).foregroundStyle(palette.ink)
                                 .accessibilityIdentifier("graph-card-title")
                             nodeFacts(data, selected)
-                            HStack(spacing: 10) { openButton(data, selected); focusButton(selected) }
+                            HStack(spacing: 10) { openButton(data, selected); expandButton(data, selected) }
                         }
                         connected(data, selected)
                     } else {
@@ -436,8 +414,8 @@ struct GraphScreen: View {
     private func summary(_ data: GraphData) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(source == .wiki ? "Wiki" : "My books").font(Typo.display(22, weight: .semibold)).foregroundStyle(palette.ink)
-            Text("\(data.nodes.count.formatted()) nodes · \(data.edgeCount.formatted()) links").font(Typo.ui(14)).foregroundStyle(palette.secondary)
-            Text("Tap a page to see what it links to. Double tap to bring its neighbours into view.")
+            Text("\(shown) shown of \(data.nodes.count.formatted()) pages · \(data.edgeCount.formatted()) links").font(Typo.ui(14)).foregroundStyle(palette.secondary)
+            Text("Tap a page to see what it links to. Tap twice to move there. Drag a page to pull its neighbours.")
                 .font(Typo.ui(13)).foregroundStyle(palette.tertiary)
             ForEach(data.kinds) { kind in
                 HStack(spacing: 8) {
@@ -474,11 +452,13 @@ struct GraphScreen: View {
 
     // MARK: VoiceOver
 
-    /// What VoiceOver gets instead of the picture: the best-linked nodes as a list.
-    private func nodeList(_ data: GraphData, _ scene: GraphMapScene) -> some View {
-        List {
-            ForEach(scene.labelOrder.lazy.map(Int.init).filter { kinds.contains(data.nodes[$0].kind) }.prefix(60).map { $0 }, id: \.self) { index in
-                Button { selected = index } label: {
+    /// What VoiceOver gets instead of the picture: the pages on the map, best linked first.
+    private func nodeList(_ data: GraphData) -> some View {
+        _ = map.shownCount
+        let shownNodes = (map.explorer?.members ?? []).sorted { data.nodes[$0].degree > data.nodes[$1].degree }
+        return List {
+            ForEach(shownNodes.prefix(60), id: \.self) { index in
+                Button { map.select(index) } label: {
                     Text("\(data.nodes[index].title), \(data.kinds[data.nodes[index].kind].name), \(data.nodes[index].degree) links")
                 }
                 .accessibilityAddTraits(selected == index ? .isSelected : [])

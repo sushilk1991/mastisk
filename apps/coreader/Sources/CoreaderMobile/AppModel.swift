@@ -127,7 +127,6 @@ final class AppModel {
 
     func start() async {
         openLibrary()
-        if GraphBench.isRequested { graphSource = .wiki; show(.graph) }
         await configureHub()
         await reloadBooks()
         #if DEBUG
@@ -321,10 +320,19 @@ final class AppModel {
         case .book(let url): handle(url: url)
         case .web(let url): webPage = WebPage(url: url)
         case .mail(let url): UIApplication.shared.open(url)
-        case .article(let id):
-            show(.articles, pushing: [.article(ArticleRoute(id: id, title: id))])
+        case .article(let id): push(.article(ArticleRoute(id: id, title: id)), orOpen: .articles)
         }
         return true
+    }
+
+    /// Opens `route` on top of the screen being read, so Back returns to it. Where no stack
+    /// is showing (the More list, a book open full screen), the page opens in `fallback` instead.
+    func push(_ route: AppRoute, orOpen fallback: AppSection) {
+        if session == nil, section != .more, !section.isSheet {
+            paths[section, default: []].append(route)
+        } else {
+            show(fallback, pushing: [route])
+        }
     }
 
     /// "Ask about this": opens the Ask thread for `scope` (the newest one about it when there is

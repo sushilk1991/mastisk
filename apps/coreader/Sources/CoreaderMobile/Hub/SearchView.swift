@@ -98,6 +98,12 @@ struct SearchView: View {
             app.show(.journal, pushing: [.journalDay(result.targetID)])
         case "task":
             app.show(.todos)
+        case "project": app.show(.projects, pushing: [.project(result.targetID)])
+        case "person": app.show(.people, pushing: [.person(result.targetID)])
+        case "inventory": app.show(.inventory, pushing: [.inventoryItem(result.targetID)])
+        case "content": app.show(.content, pushing: [.contentItem(result.targetID)])
+        case "quote": app.show(.quotes, pushing: [.quote(result.targetID)])
+        case "routine": app.show(.routines)
         case "coreader":
             if let link = result.linkTarget, let target = LinkTarget.parse(link) { app.follow(target) }
         default:
@@ -217,10 +223,8 @@ private struct SearchDetailSheet: View {
                                     app.show(.articles, pushing: [.article(ArticleRoute(id: link.articleID, title: link.title ?? link.articleID))])
                                 } label: { Label(link.title ?? link.articleID, systemImage: "doc.text").frame(minHeight: 44, alignment: .leading) }
                             }
-                        } else if let problem {
-                            Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
                         } else {
-                            ProgressView().frame(maxWidth: .infinity)
+                            LoadingOrProblem(problem)
                         }
                     } else {
                         Text(SearchView.snippet(result.snippet, palette: palette)).font(Typo.serif(17)).foregroundStyle(palette.ink)

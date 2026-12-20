@@ -36,6 +36,7 @@ import Testing
         #expect(article.bodyMarkdown.hasPrefix("# Skills") && article.readingTime == "4 min")
         #expect(article.sections.first?.h == "Overview" && article.related.first?.label == "Tool use")
         #expect(article.sourceList.first?.url == "https://example.com/p")
+        #expect(article.backlinks.map(\.id) == ["x"] && article.backlinks.first?.title == "X")
     }
 
     @Test func appleBooksListAndImport() async throws {
@@ -60,6 +61,20 @@ import Testing
 
         let unavailable = Self.api("/api/library/apple-books", .json(503, #"{"detail": "Apple Books has no library on this Mac."}"#)).0
         await #expect(throws: HubError.http(status: 503, message: "Apple Books has no library on this Mac.")) { try await unavailable.appleBooks() }
+    }
+
+    @Test func tweetThreadDraftsAreReadAndStarted() async throws {
+        let json = #"{"id": 4, "title": "Caching", "angle": null, "theme": "Prompt caching", "status": "done", "thread": ["One.", "Two."], "sources": [{"title": "A post", "url": "https://example.com/p"}], "error": null, "created_at": "2026-12-20T10:00:00"}"#
+        let thread = try await Self.api("/api/tweet-threads/4", .json(json)).0.tweetThread(id: 4)
+        #expect(thread.posts == ["One.", "Two."] && thread.status == .done && !thread.isWorking && thread.allText == "One.\n\nTwo.")
+        #expect(thread.sources.first?.url == "https://example.com/p")
+        let (api, server) = Self.api(.post, "/api/tweet-threads", .json(202, #"{"id": 9, "status": "pending"}"#))
+        let id = try await api.createTweetThread(theme: "Prompt caching")
+        #expect(id == 9)
+        let sent = try #require(server.requests.last)
+        let data = try #require(sent.body)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["theme"] as? String == "Prompt caching" && body["use_browser_context"] as? Bool == false)
     }
 
     @Test func searchNotesTasksAndTheRest() async throws {
@@ -88,12 +103,6 @@ import Testing
 
         let day = try await Self.api("/api/journal/2026-12-15", .json(HubJSON.journalDay)).0.journalDay("2026-12-15")
         #expect(day.mood == 4 && day.energy == nil && day.sections["Log"] == "- 09:00 coffee" && day.tasks.count == 1)
-
-        let feed = try await Self.api("/api/feed", .json(HubJSON.feed)).0.feed()
-        #expect(feed.first?.object == "Agent skill composition" && feed.first?.age == "5m" && feed.first?.touchedPages == 2)
-
-        let status = try await Self.api("/api/coreader", .json(HubJSON.coreader)).0.coreaderStatus()
-        #expect(status.enabled && status.books == 3 && status.libraryRoot == "/Users/a/Coreader")
     }
 
     @Test func captureResultIdIsANoteNumberOrATaskUid() async throws {
@@ -176,6 +185,16 @@ import Testing
         #expect(requests[2].query == ["status": "open", "project": "p", "due_before": "2026-12-20"])
         #expect(requests[3].path == "/api/articles/a%2Fb%20c")
         #expect(requests.allSatisfy { $0.idempotencyKey == nil })
+    }
+
+    @Test func anArticleEditNamesTheMarkdownItWasMadeFrom() async throws {
+        let server = FakeMastisk()
+        _ = try? await MastiskAPI(transport: server).updateArticle(id: "a", title: "T", bodyMarkdown: "new", baseUpdatedAt: "2026-12-15 10:00:00", baseBodyMarkdown: "abc")
+        let sent = try #require(server.requests(.patch, "/api/articles/a").first)
+        let data = try #require(sent.body)
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["base_body_sha256"] as? String == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(body["body_md"] as? String == "new" && body["base_updated_at"] as? String == "2026-12-15 10:00:00")
     }
 
     @Test func everyWriteCarriesItsIdempotencyKeyAndTheRightBody() async throws {

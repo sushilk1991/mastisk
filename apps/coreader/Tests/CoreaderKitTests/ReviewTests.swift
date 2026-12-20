@@ -244,3 +244,72 @@ private func tempRoot() -> URL {
     try Data("garbage".utf8).write(to: store.fileURL)
     #expect(store.load().days.isEmpty)
 }
+
+// MARK: Saving a grade never erases history it could not read
+
+@Suite struct ReviewSaveSafetyTests {
+    let lib = TestLibrary()
+    var writer: LibraryWriter { LibraryWriter(library: lib.store) }
+
+    @Test func aGradeIsKeptWhenThereIsNoFileYet() async throws {
+        try await writer.recordReview(.good, annotationID: "a1", now: day(10))
+        #expect(ReviewStore(libraryRoot: lib.store.root).load().items["a1"]?.reviews == 1)
+    }
+
+    @Test func aFileThatCannotBeReadIsLeftAloneAndTheGradeFails() async throws {
+        let store = ReviewStore(libraryRoot: lib.store.root)
+        var history = ReviewState()
+        ReviewScheduler(calendar: utc).record(.good, for: "old", in: &history, now: day(1))
+        try store.save(history)
+        // Not valid JSON right now (a sync copy half written, an iCloud placeholder).
+        let broken = Data("{ half".utf8)
+        try broken.write(to: store.fileURL)
+        await #expect(throws: (any Error).self) { try await writer.recordReview(.good, annotationID: "new", now: day(10)) }
+        #expect(try Data(contentsOf: store.fileURL) == broken)
+        // A file that is not a file at all (a read error, not a missing file) is also refused.
+        try FileManager.default.removeItem(at: store.fileURL)
+        try FileManager.default.createDirectory(at: store.fileURL, withIntermediateDirectories: false)
+        await #expect(throws: (any Error).self) { try await writer.recordReview(.good, annotationID: "new", now: day(10)) }
+    }
+
+    @Test func anEvictedICloudFileIsNotReplacedByOneGrade() async throws {
+        let store = ReviewStore(libraryRoot: lib.store.root)
+        let placeholder = store.fileURL.deletingLastPathComponent().appendingPathComponent(".review.json.icloud")
+        try FileManager.default.createDirectory(at: placeholder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: placeholder)
+        await #expect(throws: (any Error).self) { try await writer.recordReview(.good, annotationID: "new", now: day(10)) }
+        #expect(!FileManager.default.fileExists(atPath: store.fileURL.path))
+    }
+}
+
+@Suite struct ReviewDeckTests {
+    let lib = TestLibrary()
+
+    private func notes(_ ids: [String]) throws -> [LibraryNote] {
+        let entry = try lib.add("Dune")
+        return ids.map { LibraryNote(entry: entry, annotation: Annotation(id: $0, kind: .highlight, quote: "q", locator: Locator(page: 1, fraction: 0), createdAt: day(1))) }
+    }
+
+    @Test func aSecondTapWhileGradingIsRefusedAndTheLastCardCannotTrap() throws {
+        var deck = ReviewDeck(cards: try notes(["a"]))
+        let card = try #require(deck.current)
+        let first = deck.beginGrading(), second = deck.beginGrading()
+        #expect(first && !second, "the double tap")
+        deck.finishGrading(card, saved: true)
+        #expect(deck.current == nil && deck.cards.isEmpty)
+        deck.finishGrading(card, saved: true)   // a late second completion: nothing left to remove, no trap
+        let third = deck.beginGrading()
+        #expect(deck.cards.isEmpty && !third)
+    }
+
+    @Test func theGradedCardComesOffNotJustTheFirstAndAFailureKeepsIt() throws {
+        var deck = ReviewDeck(cards: try notes(["a", "b", "c"]))
+        let second = deck.cards[1]
+        deck.finishGrading(second, saved: true)
+        #expect(deck.cards.map(\.annotation.id) == ["a", "c"])
+        let began = deck.beginGrading()
+        #expect(began)
+        deck.finishGrading(deck.cards[0], saved: false)
+        #expect(deck.cards.count == 2 && !deck.isGrading && deck.total == 3)
+    }
+}

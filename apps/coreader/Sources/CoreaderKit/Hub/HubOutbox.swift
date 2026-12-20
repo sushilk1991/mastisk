@@ -4,6 +4,8 @@ import Foundation
 public struct HubOperation: Sendable, Equatable, Codable, Identifiable {
     public enum Kind: Sendable, Equatable, Codable {
         case createNote(text: String)
+        /// A note written in reply to an open question on a page; Mastisk links it to the page.
+        case answerQuestion(articleID: String, heading: String, questionHTML: String, text: String)
         /// `ts` is when the person typed it (ISO 8601), so "tomorrow" means their tomorrow.
         case quickCapture(text: String, ts: String)
         case createTask(HubTaskDraft)
@@ -228,6 +230,9 @@ public actor HubOutbox {
         do {
             switch operation.kind {
             case .createNote(let text): try await api.createNote(text: text, source: .pwa, idempotencyKey: key)
+            case .answerQuestion(let articleID, let heading, let questionHTML, let text):
+                try await api.createNote(text: text, source: .pwa, context: HubNoteContext(articleID: articleID, sectionHeading: heading, questionHTML: questionHTML),
+                                         idempotencyKey: key)
             case .quickCapture(let text, let ts):
                 return .sent(try await api.quickCapture(text: text, ts: ts, idempotencyKey: key))
             case .captureAs(let text, let ts, let kind, let due):

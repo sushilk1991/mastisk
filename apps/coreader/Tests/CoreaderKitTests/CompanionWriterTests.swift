@@ -23,6 +23,15 @@ import Testing
         #expect(book().recordingPosition(Locator(fraction: 7), now: now).progress == 1)
     }
 
+    @Test func aPDFPositionRemembersReadingAsText() throws {
+        let text = book().recordingPosition(Locator.pdfPage(4, of: 15, reflowed: true), now: now)
+        let back = try LibraryJSON.decoder().decode(Book.self, from: try LibraryJSON.encoder().encode(text))
+        #expect(back.location?.page == 4 && back.location?.reflowed == true)
+        // Pages are the default: nothing extra is written.
+        let pages = try String(decoding: LibraryJSON.encoder().encode(book().recordingPosition(Locator.pdfPage(4, of: 15), now: now)), as: UTF8.self)
+        #expect(!pages.contains("reflowed"))
+    }
+
     @Test func statusKeepsTheFirstFinishDate() {
         let first = book().settingStatus(.read, now: now)
         #expect(first.finishedAt == now)

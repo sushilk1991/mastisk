@@ -46,7 +46,7 @@ public enum CompanionError: LocalizedError, Equatable {
 public actor LibraryWriter {
     public nonisolated let library: LibraryStore
     private let notes = NotesStore()
-    private let didWrite: (@Sendable () -> Void)?
+    let didWrite: (@Sendable () -> Void)?
 
     /// - Parameter didWrite: called after each write made through this writer (not after
     ///   `perform`, which is what sync writes with), so sync can follow a local change.
