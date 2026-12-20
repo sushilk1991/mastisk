@@ -125,6 +125,11 @@ extension AppModel {
         case .journal: .journalDay(detail)
         case .learning: Int(detail).map(AppRoute.learningGoal)
         case .roundtables: Int(detail).map(AppRoute.roundtable)
+        case .projects: .project(detail)
+        case .people: .person(detail)
+        case .inventory: .inventoryItem(detail)
+        case .content: .contentItem(detail)
+        case .quotes: .quote(detail)
         default: nil
         }
     }

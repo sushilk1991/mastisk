@@ -12,6 +12,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case learning
     case podcasts
     case roundtables
+    case projects, routines, people, inventory, content, quotes
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -37,6 +38,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .openQuestions: "Open questions"
         case .search: "Search"
         case .journal: "Journal"
+        case .projects: "Projects"
+        case .routines: "Routines"
+        case .people: "People"
+        case .inventory: "Inventory"
+        case .content: "Content"
+        case .quotes: "Quotes"
         case .more: "More"
         }
     }
@@ -61,6 +68,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .openQuestions: "questionmark.bubble"
         case .search: "magnifyingglass"
         case .journal: "book.closed"
+        case .projects: "folder"
+        case .routines: "repeat.circle"
+        case .people: "person.2"
+        case .inventory: "shippingbox"
+        case .content: "rectangle.stack"
+        case .quotes: "quote.opening"
         case .more: "ellipsis"
         }
     }
@@ -82,6 +95,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .search]),
         Group(title: "Think", sections: [.journal, .openQuestions, .learning]),
+        Group(title: "Personal", sections: [.projects, .routines, .people, .inventory, .content, .quotes]),
         Group(title: "Explore", sections: [.suggestions, .podcasts, .roundtables]),
         Group(title: "App", sections: [.capture, .settings]),
     ]
@@ -101,4 +115,9 @@ enum AppRoute: Hashable {
     case digestHistory
     case digestDay(String)
     case journalDay(String)
+    case project(String)
+    case person(String)
+    case inventoryItem(String)
+    case contentItem(String)
+    case quote(String)
 }

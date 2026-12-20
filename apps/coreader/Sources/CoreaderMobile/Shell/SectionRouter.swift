@@ -10,7 +10,7 @@ struct SectionRouter: View {
 
     var body: some View {
         switch section {
-        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, todos: screens.tasks, extras: screens.todayExtras, openSync: openSync) }
+        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, todos: screens.tasks, extras: screens.todayExtras, routines: screens.routines, openSync: openSync) }
         case .library: LibraryView()
         case .notebook: NotebookView()
         case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, inbox: screens.inbox, openSync: openSync) }
@@ -28,6 +28,12 @@ struct SectionRouter: View {
         case .openQuestions: HubPage(.openQuestions) { screens, openSync in OpenQuestionsView(model: screens.openQuestions, openSync: openSync) }
         case .search: HubPage(.search) { _, _ in SearchView() }
         case .journal: HubPage(.journal) { screens, openSync in JournalView(model: screens.journal, openSync: openSync) }
+        case .projects: HubPage(.projects) { screens, openSync in ProjectsView(model: screens.projects, openSync: openSync) }
+        case .routines: HubPage(.routines) { screens, openSync in RoutinesView(model: screens.routines, openSync: openSync) }
+        case .people: HubPage(.people) { screens, openSync in PeopleView(model: screens.people, openSync: openSync) }
+        case .inventory: HubPage(.inventory) { screens, openSync in InventoryView(model: screens.inventory, openSync: openSync) }
+        case .content: HubPage(.content) { screens, openSync in ContentPipelineView(model: screens.content, openSync: openSync) }
+        case .quotes: HubPage(.quotes) { screens, openSync in QuotesView(model: screens.quotes, openSync: openSync) }
         case .more: MoreView()
         }
     }
@@ -48,6 +54,11 @@ struct RouteDestination: View {
         case .digestHistory: DigestHistoryView()
         case .digestDay(let day): DigestDayView(day: day)
         case .journalDay(let day): JournalDayScreen(day: day)
+        case .project(let slug): ProjectDetailView(slug: slug)
+        case .person(let slug): PersonDetailView(slug: slug)
+        case .inventoryItem(let id): InventoryItemView(id: id)
+        case .contentItem(let slug): ContentItemView(slug: slug)
+        case .quote(let id): QuoteDetailView(id: id)
         }
     }
 }

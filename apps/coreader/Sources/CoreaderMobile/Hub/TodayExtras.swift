@@ -12,6 +12,8 @@ final class TodayExtras {
     private(set) var slipping: [HubSlipping] = []
     private(set) var review: [HubNeedsReview] = []
     private(set) var resurface: HubResurface?
+    /// Today's calendar. Nil until Mastisk has answered; `panel` decides whether it shows.
+    private(set) var calendar: HubCalendarToday?
     private(set) var problem: String?
     @ObservationIgnored private let hub: HubStore
 
@@ -24,6 +26,7 @@ final class TodayExtras {
         if let cached = await hub.cachedFocus(day: day) { focus = cached.value }
         if let cached = await hub.cachedSlipping() { slipping = cached.value }
         if let cached = await hub.cachedNeedsReview() { review = cached.value }
+        if let cached = await hub.cachedCalendar(day: day) { calendar = cached.value }
         await reload()
     }
 
@@ -33,6 +36,8 @@ final class TodayExtras {
         if let fresh = try? await hub.refreshSlipping() { slipping = fresh.value }
         if let fresh = try? await hub.refreshNeedsReview() { review = fresh.value }
         resurface = try? await hub.api.resurface(day: day)
+        // A failed refresh keeps what was shown; an unconfigured calendar stays out of sight.
+        if let fresh = try? await hub.refreshCalendar(day: day) { calendar = fresh.value }
     }
 
     func addFocus(_ uid: String) async {
@@ -124,6 +129,44 @@ struct TodayExtrasSections: View {
         } footer: {
             if extras.focus.isEmpty { Text("The three things that deserve your attention today.") }
         }
+    }
+
+    /// Today's events. Not there at all until the calendar is connected: connecting is done in
+    /// Mastisk on the Mac, and a box asking for it would give the phone nothing to do.
+    @ViewBuilder var calendarSection: some View {
+        switch extras.calendar?.panel ?? .hidden {
+        case .hidden: EmptyView()
+        case .disconnected(let message):
+            Section("Calendar") {
+                Label(message, systemImage: "calendar.badge.exclamationmark").font(Typo.ui(14)).foregroundStyle(palette.danger)
+                    .accessibilityIdentifier("calendar-disconnected")
+            }
+        case .events(let events):
+            Section("Calendar") {
+                if events.isEmpty { Text("No events today.").foregroundStyle(palette.secondary).accessibilityIdentifier("calendar-empty") }
+                ForEach(events) { event in calendarRow(event) }
+            }
+            .accessibilityIdentifier("calendar-section")
+        }
+    }
+
+    private func calendarRow(_ event: HubCalendarEvent) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(event.startDate.map { $0.formatted(date: .omitted, time: .shortened) } ?? "All day")
+                .font(Typo.ui(13, weight: .medium).monospacedDigit()).foregroundStyle(palette.accent)
+                .frame(width: 64, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.summary).font(Typo.ui(16)).foregroundStyle(palette.ink).lines(2)
+                if let location = event.location, !location.isEmpty {
+                    Label(location, systemImage: "mappin").font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1)
+                }
+                if let prep = event.prep, !prep.isEmpty {
+                    Text(prep).font(Typo.ui(13)).foregroundStyle(palette.secondary).lines(3)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("calendar-row")
     }
 
     @ViewBuilder var attentionSections: some View {

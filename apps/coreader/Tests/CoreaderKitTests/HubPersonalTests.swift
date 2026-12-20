@@ -61,6 +61,8 @@ import Testing
         #expect(detail.person.facts.map(\.key) == ["kids", "remote", "works at"])
         #expect(detail.person.facts.map(\.value) == ["2", "yes", "Northwind"])
         #expect(detail.interactions.first?.text == "Coffee.")
+        #expect(detail.person.isFollowUpDue(now: Date(timeIntervalSince1970: 1_797_739_200)))
+        #expect(!detail.person.isFollowUpDue(now: Date(timeIntervalSince1970: 1_700_000_000)))
         let again = try JSONDecoder().decode(HubPersonDetail.self, from: JSONEncoder().encode(detail))
         #expect(again == detail)
         let list = try await HubAPITests.api("/api/people", .json(#"[{"slug": "x", "name": "X", "facts": null}]"#)).0.people()

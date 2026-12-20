@@ -190,6 +190,11 @@ public struct HubPerson: Sendable, Equatable, Codable, Identifiable {
     private var loose: [String: LooseText]
     public var facts: [(key: String, value: String)] { loose.sorted { $0.key < $1.key }.map { ($0.key, $0.value.text) }.filter { !$0.1.isEmpty } }
     public var id: String { slug }
+    /// A follow-up was set and its time has come.
+    public func isFollowUpDue(now: Date = Date()) -> Bool {
+        guard let followUpAt, let when = HubCalendarEvent.parse(followUpAt) ?? TodoDay.date(TodoDay.day(of: followUpAt)) else { return false }
+        return when <= now
+    }
     enum CodingKeys: String, CodingKey {
         case slug, name, birthday, anniversary, followUpAt = "follow_up_at", lastInteractionAt = "last_interaction_at"
         case birthdaySoon = "birthday_soon", loose = "facts"
