@@ -29,10 +29,12 @@ import Testing
     }
 
     @Test func actions() {
-        let text = "note:buy milk; capture:call Ana tomorrow;task:Send invoice; check:invoice;uncheck: invoice ;booknote:Dune|a thought | with a bar;status:Dune=reading;status:Dune=to-read;status:Dune=read;sync"
+        let text = "note:buy milk; capture:call Ana tomorrow;task:Send invoice; check:invoice;uncheck: invoice ;booknote:Dune|a thought | with a bar;ask:Dune|a line | with a bar;ask:Dune;status:Dune=reading;status:Dune=to-read;status:Dune=read;sync"
         #expect(DebugLaunch.parseActions(text) == [
             .note("buy milk"), .capture("call Ana tomorrow"), .task("Send invoice"), .check("invoice"), .uncheck("invoice"),
             .bookNote(title: "Dune", text: "a thought | with a bar"),
+            .ask(title: "Dune", selection: "a line | with a bar"),
+            .ask(title: "Dune", selection: nil),
             .status(title: "Dune", .reading), .status(title: "Dune", .toRead), .status(title: "Dune", .read), .sync,
         ])
     }

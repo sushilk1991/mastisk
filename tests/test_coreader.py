@@ -493,3 +493,40 @@ def test_ask_ranks_the_book_the_question_is_about_first(db, data_tmp, library) -
 
     hits = _search_personal_files(db, "Which object did the nurse use to test my smell? Use the book text.")
     assert [h["title"] for h in hits if h["kind"] == "coreader"][0] == "Deep Work"
+
+
+def test_ask_scoped_to_a_book_leads_with_its_notes_and_is_listed_with_that_scope(
+    db, data_tmp, library, monkeypatch,
+) -> None:
+    from mastisk.app import create_app
+    from mastisk.coreader.sync import scan_coreader
+
+    _configure(data_tmp, enabled=True, library_root=library)
+    scan_coreader()
+    prompts: list[str] = []
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        prompts.append(prompt)
+        return "It says clarity matters. [S2]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    with TestClient(create_app()) as client:
+        # The question shares no word with the book: only the scope can bring it in.
+        first = client.post("/api/ask", json={"question": "Summarise what I marked here", "book_slug": "deep-work"})
+        assert first.status_code == 200
+        assert first.json()["scope"] == {"kind": "book", "id": "deep-work", "label": "Deep Work"}
+        assert 'kind="coreader" current="true"' in prompts[0]
+        assert "Clarity about what matters" in prompts[0]
+        conversation_id = first.json()["conversation_id"]
+
+        # A follow-up that restates the scope keeps it; one that drops it clears it.
+        client.post("/api/ask", json={"question": "And then?", "book_slug": "deep-work", "conversation_id": conversation_id})
+        listed = client.get("/api/ask/conversations").json()["conversations"][0]
+        assert listed["scope"] == {"kind": "book", "id": "deep-work", "label": "Deep Work"}
+        assert listed["message_count"] == 4
+        assert client.get(f"/api/ask/conversations/{conversation_id}").json()["scope"]["kind"] == "book"
+
+        client.post("/api/ask", json={"question": "Never mind", "conversation_id": conversation_id})
+        assert client.get("/api/ask/conversations").json()["conversations"][0]["scope"] is None
+
+        assert client.post("/api/ask", json={"question": "x", "book_slug": "no-such-book"}).status_code == 404

@@ -82,11 +82,35 @@ public struct MastiskAPI: Sendable {
     }
 
     /// Asks the wiki. Answers can take a minute, so this waits longer than other calls.
-    /// Pass the previous answer's `conversationID` to continue its conversation.
-    public func ask(_ question: String, conversationID: String? = nil, articleID: String? = nil) async throws -> HubAnswer {
-        struct Body: Encodable { var question: String; var conversation_id: String?; var article_id: String? }
-        let body = Body(question: question, conversation_id: conversationID, article_id: articleID)
+    /// Pass the previous answer's `conversationID` to continue its conversation. `scope` is
+    /// what the thread is about (send it with every question: the server restates it on the
+    /// conversation each turn), `selection` a passage the question is about, `research` adds
+    /// live web evidence.
+    public func ask(_ question: String, conversationID: String? = nil, scope: HubAskScope? = nil,
+                    selection: String? = nil, research: Bool = false) async throws -> HubAnswer {
+        struct Body: Encodable {
+            var question: String
+            var conversation_id: String?
+            var selection: String?
+            var mode: String
+            var article_id: String?
+            var note_id: Int?
+            var book_slug: String?
+            var digest_date: String?
+        }
+        var body = Body(question: question, conversation_id: conversationID, selection: selection, mode: research ? "research" : "wiki")
+        switch scope?.kind {
+        case .article: body.article_id = scope?.id
+        case .note: body.note_id = scope.flatMap { Int($0.id) }
+        case .book: body.book_slug = scope?.id
+        case .digest: body.digest_date = scope?.id
+        case nil: break
+        }
         return try await decode(HubAnswer.self, from: send(.post, "/api/ask", body: json(body), timeout: 120))
+    }
+
+    public func deleteAskConversation(id: String) async throws {
+        _ = try await send(.delete, "/api/ask/conversations/\(HubRequest.segment(id))")
     }
 
     public func askConversations(limit: Int = 30) async throws -> [HubConversationSummary] {

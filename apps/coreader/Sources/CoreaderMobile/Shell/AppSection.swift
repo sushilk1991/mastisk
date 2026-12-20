@@ -69,6 +69,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 enum AppRoute: Hashable {
     case book(String)
     case article(ArticleRoute)
+    /// The open Ask thread (`AskSession`), pushed on the Ask tab; regular width shows it in a column instead.
+    case askThread
     /// A section opened from the More list.
     case section(AppSection)
 }

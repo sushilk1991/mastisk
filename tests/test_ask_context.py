@@ -962,3 +962,63 @@ def test_ask_with_unknown_article_id_answers_without_recording_signal(
     assert response.status_code == 200, response.text
     assert response.json()["answer"] == "ok"
     assert db.execute("SELECT COUNT(*) AS n FROM signals").fetchone()["n"] == 0
+
+
+def test_ask_scoped_to_a_note_or_a_digest_day_and_listed_with_its_scope(db, monkeypatch) -> None:
+    from mastisk.app import create_app
+
+    prompts: list[str] = []
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        prompts.append(prompt)
+        return "Done. [S2]", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    with TestClient(create_app()) as client:
+        created = client.post("/api/notes", json={"text": "Quokka migration needs a harbour permit.", "source": "pwa"})
+        note_id = created.json()["id"]
+
+        # Nothing in the question matches the note: the scope alone puts it in context.
+        reply = client.post("/api/ask", json={"question": "What is this about?", "note_id": note_id})
+        assert reply.status_code == 200
+        assert reply.json()["scope"]["kind"] == "note"
+        assert reply.json()["scope"]["id"] == str(note_id)
+        assert 'kind="note" current="true"' in prompts[-1]
+        assert "harbour permit" in prompts[-1]
+
+        digest = client.post("/api/ask", json={"question": "What happened?", "digest_date": "2026-12-19"})
+        assert digest.status_code == 200
+        assert digest.json()["scope"] == {"kind": "digest", "id": "2026-12-19", "label": digest.json()["scope"]["label"]}
+        assert "Digest for 2026-12-19" in prompts[-1]
+
+        kinds = {c["scope"]["kind"] for c in client.get("/api/ask/conversations").json()["conversations"]}
+        assert kinds == {"note", "digest"}
+
+        assert client.post("/api/ask", json={"question": "x", "note_id": 99999}).status_code == 404
+        assert client.post("/api/ask", json={"question": "x", "digest_date": "soon"}).status_code == 422
+        two = client.post("/api/ask", json={"question": "x", "note_id": note_id, "article_id": "a"})
+        assert two.status_code == 422
+
+
+def test_article_scope_is_listed_and_old_conversations_keep_their_article(db, monkeypatch) -> None:
+    from mastisk.app import create_app
+
+    db.execute(
+        """INSERT INTO articles (id, kind, title, slug, summary, body_md, confidence)
+           VALUES ('harbour', 'Concept', 'Harbour permits', 'harbour', 'Permits.', 'Permits for harbours.', 0.8)"""
+    )
+    # A conversation stored before scopes existed: only the article column is set.
+    db.execute("INSERT INTO ask_conversations (id, title, context_article_id) VALUES ('legacy', 'Old', 'harbour')")
+    db.commit()
+
+    async def fake_generate(prompt: str) -> tuple[str, str]:
+        return "ok", "test"
+
+    monkeypatch.setattr("mastisk.routes.ask._generate_answer", fake_generate)
+    with TestClient(create_app()) as client:
+        by_id = {c["id"]: c for c in client.get("/api/ask/conversations").json()["conversations"]}
+        assert by_id["legacy"]["scope"] == {"kind": "article", "id": "harbour", "label": "Harbour permits"}
+        assert by_id["legacy"]["context_article_id"] == "harbour"
+        assert client.get("/api/ask/conversations/legacy").json()["scope"]["label"] == "Harbour permits"
+        unscoped = client.post("/api/ask", json={"question": "Plain question"}).json()
+        assert unscoped["scope"] is None
