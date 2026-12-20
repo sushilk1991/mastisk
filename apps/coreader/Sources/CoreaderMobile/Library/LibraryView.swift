@@ -25,7 +25,8 @@ struct LibraryView: View {
         .navigationBarTitleDisplayMode(.large)
     }
 
-    private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact) }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var grid: ShelfGrid { ShelfGrid(width: shelfWidth, isPhone: sizeClass == .compact, largeText: typeSize.isAccessibilitySize) }
 
     private var books: [BookEntry] { filter.apply(to: app.books) }
 
@@ -135,17 +136,19 @@ struct LibraryView: View {
 }
 
 /// Three covers across a phone (two on the smallest), about 110 to 130 pt wide, so a title
-/// gets two readable lines and the progress line fits. An iPad gets as many as fit.
+/// gets two readable lines and the progress line fits. An iPad gets as many as fit at the
+/// same size (four beside the sidebar in portrait). At the accessibility text sizes a cover
+/// needs about 300 pt before its title stops breaking inside words: one per row on a phone.
 struct ShelfGrid {
     static let margin: CGFloat = 16
     let spacing: CGFloat = 14
     let columns: Int
     let cardWidth: CGFloat
 
-    init(width: CGFloat, isPhone: Bool) {
+    init(width: CGFloat, isPhone: Bool, largeText: Bool = false) {
         let usable = max(width - 2 * Self.margin, 0)
-        let fit = Int((usable + spacing) / ((isPhone ? 110 : 150) + spacing))
-        columns = isPhone ? min(max(fit, 2), 3) : max(fit, 3)
+        let fit = Int((usable + spacing) / ((largeText ? 300 : 110) + spacing))
+        columns = largeText ? max(fit, 1) : isPhone ? min(max(fit, 2), 3) : max(fit, 3)
         cardWidth = max(((usable - CGFloat(columns - 1) * spacing) / CGFloat(columns)).rounded(.down), 60)
     }
 }
