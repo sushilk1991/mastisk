@@ -39,9 +39,10 @@ final class ReadingUITests: XCTestCase {
     func testDigestThreadAndLinkOpenPages() throws {
         try launch(route: "hub.today")
         let link = element("digest-link")
-        XCTAssertTrue(link.waitForExistence(timeout: 40), "Today shows no thread links")
         let list = element("today-list")
-        scrollTo(link, in: list)
+        XCTAssertTrue(list.waitForExistence(timeout: 40))
+        scrollTo(link, in: list, limit: 25)
+        XCTAssertTrue(link.exists, "Today shows no thread links")
         shot("today-threads")
         let name = link.label
         link.tap()
@@ -58,18 +59,18 @@ final class ReadingUITests: XCTestCase {
     }
 
     func testArticleLinksOpenInApp() throws {
-        try launch(route: "hub.article:Multi-model communication")
+        try launch(route: "hub.article:datasette-news-yaml-preview")
         XCTAssertTrue(element("article-title").waitForExistence(timeout: 30))
         let scroll = app.scrollViews.firstMatch
-        // A link in the text.
+        // A wiki link in the text.
         let inline = app.links.firstMatch
-        XCTAssertTrue(inline.waitForExistence(timeout: 10) || { scroll.swipeUp(); return inline.exists }(), "no link in the text")
+        scrollTo(inline, in: scroll, limit: 20)
+        XCTAssertTrue(inline.exists, "no link in the text")
         shot("article-links")
-        let linkText = inline.label
-        scrollTo(inline, in: scroll)
+        let before = element("article-title").label
         inline.tap()
         XCTAssertTrue(element("article-title").waitForExistence(timeout: 20))
-        XCTAssertNotEqual(element("article-title").label, "Multi-model communication", "tapping \(linkText) did not open a page")
+        XCTAssertNotEqual(element("article-title").label, before, "tapping \(inline.label) did not open a page")
         shot("article-link-opened")
     }
 
@@ -91,7 +92,7 @@ final class ReadingUITests: XCTestCase {
     }
 
     func testWebLinkOpensInAppBrowser() throws {
-        try launch(route: "hub.article:Claude-built preview UI for datasette")
+        try launch(route: "hub.article:datasette-news-yaml-preview")
         XCTAssertTrue(element("article-title").waitForExistence(timeout: 30))
         let scroll = app.scrollViews.firstMatch
         let sources = app.buttons.matching(NSPredicate(format: "label CONTAINS 'datasette' OR label CONTAINS 'news.yaml'")).firstMatch
@@ -110,21 +111,34 @@ final class ReadingUITests: XCTestCase {
         element("article-menu").tap()
         shot("article-menu")
         app.buttons["Write a thread"].tap()
+        // The throwaway daemon has no scheduler, so the draft stays in "writing".
         XCTAssertTrue(element("thread-writing").waitForExistence(timeout: 20), "the draft did not start")
         shot("thread-writing")
-        // The throwaway daemon has no scheduler: the test runner's script runs the writer.
-        XCTAssertTrue(element("thread-copy").waitForExistence(timeout: 240), "the thread was never written")
+    }
+
+    /// A finished draft from the server's own data: posts as cards, copy one, copy all.
+    func testAFinishedThreadCanBeCopied() throws {
+        try launch(route: "hub.today")
+        XCTAssertTrue(element("today-list").waitForExistence(timeout: 40))
+        if wide { app.staticTexts["Threads"].firstMatch.tap() } else {
+            app.tabBars.buttons["More"].tap()
+            element("more-threads").tap()
+        }
+        let done = app.buttons.matching(NSPredicate(format: "label CONTAINS 'posts'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20), "no finished thread listed")
+        done.tap()
+        XCTAssertTrue(element("thread-copy").waitForExistence(timeout: 20))
         shot("thread-done")
         element("thread-copy").tap()
         shot("thread-copied")
-        XCTAssertTrue(element("thread-regenerate").exists)
+        XCTAssertTrue(element("thread-regenerate").exists && element("thread-copy-all").exists)
     }
 
     func testThreadsListIsUnderMore() throws {
         try launch(route: "hub.today")
-        XCTAssertTrue(element("digest-link").waitForExistence(timeout: 40))
+        XCTAssertTrue(element("today-list").waitForExistence(timeout: 40))
         if wide {
-            element("sidebar-threads").tap()
+            app.staticTexts["Threads"].firstMatch.tap()
         } else {
             app.tabBars.buttons["More"].tap()
             element("more-threads").tap()
