@@ -274,7 +274,7 @@ public enum MarkdownBlocks {
 
     private static func address(_ target: LinkTarget) -> String {
         switch target {
-        case .article(let id): "/a/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.replacingOccurrences(of: "/", with: "%2F") ?? id)
+        case .article(let id, let title): MarkdownCleaner.articleAddress(id: id, title: title)
         case .book(let url), .web(let url), .mail(let url): url.absoluteString
         }
     }

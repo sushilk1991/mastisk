@@ -39,7 +39,7 @@ import Testing
         let blocks = MarkdownBlocks.parse("<h2>Heading</h2><p>Para with<br>break and <span class=\"link\" data-target=\"mcp\">MCP</span>.</p><ul><li>one</li><li>two</li></ul><script>alert(1)</script>")
         #expect(blocks == [
             .heading(level: 2, text: "Heading"),
-            .paragraph("Para with break and [MCP](/a/mcp)."),
+            .paragraph("Para with break and [MCP](/a/mcp?title=MCP)."),
             .listItem(marker: "•", text: "one", depth: 0),
             .listItem(marker: "•", text: "two", depth: 0),
         ])

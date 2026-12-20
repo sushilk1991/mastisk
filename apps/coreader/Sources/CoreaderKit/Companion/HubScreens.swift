@@ -185,6 +185,16 @@ public enum HubRows {
         return related.first { fold($0.label ?? "") == wanted }?.id
     }
 
+    /// The page a link meant when its id is not in the wiki: the search hit whose title is the
+    /// link's name, or whose id is the name made a slug. Nil when none is (the page is not
+    /// written yet): the link is then answered, not guessed.
+    public static func articleID(forLink title: String, in hits: [HubSearchResult]) -> String? {
+        let wanted = fold(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        let slug = MarkdownCleaner.slug(title)
+        let articles = hits.filter { $0.kind == "article" }
+        return (articles.first { fold($0.title) == wanted } ?? articles.first { !slug.isEmpty && $0.targetID == slug })?.targetID
+    }
+
     /// The line under the date. The server's own summary restates the figures shown as
     /// tiles, so this keeps what they do not say: how many pages were picked from how many.
     /// A quiet day keeps the server's "No agent activity" line.
@@ -387,7 +397,7 @@ public struct AskSource: Sendable, Equatable, Identifiable {
         self.kind = Self.label(kind)
         // An article is opened by its id; the href decides for everything else.
         if kind == "article", let id = source.id, !id.isEmpty {
-            target = .article(id)
+            target = .article(id, title: title)
         } else {
             target = source.href.flatMap(LinkTarget.parse)
         }

@@ -48,7 +48,7 @@ import Testing
         guard case .answer(_, let sources) = transcript.turns[0].result else { Issue.record("no answer"); return }
         #expect(sources.map(\.title) == ["Skills", "Deep Work", "A page", "Journal 2026-12-01"])
         #expect(sources.map(\.kind) == ["Article", "Book note", "Web", "Journal"])
-        #expect(sources[0].target == .article("note-1-x"))
+        #expect(sources[0].target == .article("note-1-x", title: "Skills"))
         #expect(sources[1].target == .book(URL(string: "coreader://open?book=deep-work&a=h1")!))
         #expect(sources[2].target == .web(URL(string: "https://example.com/p")!))
         #expect(sources[3].target == nil)

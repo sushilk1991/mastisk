@@ -249,7 +249,7 @@ import Testing
         ask.answer(second, with: answer)
         #expect(ask.conversationID == "c0ffee")
         #expect(ask.turns[1].result == .answer("Skills compose through shared tools [S1].", sources: [
-            AskSource(id: "agent-skill-composition", title: "Agent skill composition", kind: "Article", target: .article("agent-skill-composition"), number: 1)]))
+            AskSource(id: "agent-skill-composition", title: "Agent skill composition", kind: "Article", target: .article("agent-skill-composition", title: "Agent skill composition"), number: 1)]))
         ask.reset()
         #expect(ask.turns.isEmpty && ask.conversationID == nil)
     }
