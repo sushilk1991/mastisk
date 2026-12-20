@@ -444,8 +444,8 @@ final class CoreaderMobileUITests: XCTestCase {
 
     func testPDFReadsAsOneContinuousScrollWithAPageScrubber() throws {
         let title = try requireTitle("UITEST_PDF_TITLE")
-        try launch()
-        openBook(titled: title)
+        try launch(route: "read:\(title)@0")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open")
         let position = element("reader-position")
         poll(10, "the PDF did not report its first page") { position.label.contains("Page 1 of") }
         // A swipe up scrolls through the page instead of turning it: we are still on the same
@@ -586,8 +586,9 @@ final class CoreaderMobileUITests: XCTestCase {
 
     func testPDFTurnsPages() throws {
         let title = try requireTitle("UITEST_PDF_TITLE")
-        try launch()
-        openBook(titled: title)
+        // From the first page whatever an earlier test left as the saved position.
+        try launch(route: "read:\(title)@0")
+        XCTAssertTrue(element("reader-percent").waitForExistence(timeout: 40), "the reader did not open")
         let position = element("reader-position")
         XCTAssertTrue(position.waitForExistence(timeout: 10), "the PDF footer has no page label")
         poll(10, "the PDF did not report its first page") { position.label.contains("Page 1 of") }
