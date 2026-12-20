@@ -63,6 +63,9 @@ final class AppModel {
     var askSheet = false
     /// Set by the Ask screen while it shows its list and thread side by side, so no thread is pushed.
     var usesSplitLayout = false
+    /// Bumped by every `open`: a sheet that keeps its own state (a note being read, a Guru chat)
+    /// closes itself when it changes, so the page opened from it is not hidden behind it.
+    private(set) var navigationTick = 0
 
     // Library
     private(set) var books: [BookEntry] = []
@@ -312,27 +315,58 @@ final class AppModel {
         open(entry, link: link)
     }
 
-    /// Follows a link from an Ask answer or one of its sources; only the destinations
-    /// `LinkTarget` knows. Returns false for anything else.
+    /// Follows a link from an Ask answer, an article, a note or one of their sources; only the
+    /// destinations `LinkTarget` knows. Returns false for anything else.
     @discardableResult
     func follow(_ target: LinkTarget) -> Bool {
         switch target {
-        case .book(let url): handle(url: url)
+        case .book(let url):
+            if session != nil {
+                // A link in the Ask sheet over a book: that book is closed first, then this one opens.
+                dismissOverlays()
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    handle(url: url)
+                }
+            } else {
+                handle(url: url)
+            }
         case .web(let url): webPage = WebPage(url: url)
         case .mail(let url): UIApplication.shared.open(url)
-        case .article(let id): push(.article(ArticleRoute(id: id, title: id)), orOpen: .articles)
+        case .article(let id, let title): open(.article(ArticleRoute(id: id, title: title ?? id)))
+        case .note(let id): open(.note(id), fallback: .notes)
         }
         return true
     }
 
-    /// Opens `route` on top of the screen being read, so Back returns to it. Where no stack
-    /// is showing (the More list, a book open full screen), the page opens in `fallback` instead.
-    func push(_ route: AppRoute, orOpen fallback: AppSection) {
-        if session == nil, section != .more, !section.isSheet {
-            paths[section, default: []].append(route)
-        } else {
+    /// The one way a link, a row or a card opens a page: pushed on the screen being read, in the
+    /// tab or pane that is showing, so Back returns to it. Anything covering that screen (the
+    /// Ask sheet over a book, the Capture sheet, a note or chat sheet) is closed first, or the
+    /// page would open behind it. Where no stack is showing (the More list), the page opens in
+    /// `fallback` instead. Opening the page that is already on top does nothing.
+    func open(_ route: AppRoute, fallback: AppSection = .articles) {
+        let covered = session != nil
+        dismissOverlays()
+        if section == .more || section.isSheet {
             show(fallback, pushing: [route])
+        } else if covered {
+            // The stack beneath a closing full-screen cover takes the push once the cover is gone.
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                if paths[section]?.last != route { paths[section, default: []].append(route) }
+            }
+        } else if paths[section]?.last != route {
+            paths[section, default: []].append(route)
         }
+    }
+
+    /// Closes what sits over the sections: the open book and its Ask sheet, the Capture and Sync
+    /// sheets, and any sheet that listens for `navigationTick`.
+    private func dismissOverlays() {
+        navigationTick += 1
+        hubSheet = nil
+        askSheet = false
+        session = nil
     }
 
     /// "Ask about this": opens the Ask thread for `scope` (the newest one about it when there is

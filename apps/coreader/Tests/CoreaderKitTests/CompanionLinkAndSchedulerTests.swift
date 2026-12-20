@@ -18,6 +18,8 @@ import Testing
     @Test func aRelativeArticlePathIsAnArticleId() {
         #expect(LinkTarget.parse("/a/note-123456-skills") == .article("note-123456-skills"))
         #expect(LinkTarget.parse("/a/with%20space?x=1") == .article("with space"))
+        #expect(LinkTarget.parse("/notes/2617") == .note(2617))
+        #expect(LinkTarget.parse("/notes/x") == nil && LinkTarget.parse("/blog/6") == nil)
         #expect(LinkTarget.parse("/a/") == nil)
         #expect(LinkTarget.parse("/a/x/y") == nil)
         // An absolute address that merely looks like one is just a web page.

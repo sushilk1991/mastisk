@@ -275,6 +275,7 @@ public enum MarkdownBlocks {
     private static func address(_ target: LinkTarget) -> String {
         switch target {
         case .article(let id, let title): MarkdownCleaner.articleAddress(id: id, title: title)
+        case .note(let id): "/notes/\(id)"
         case .book(let url), .web(let url), .mail(let url): url.absoluteString
         }
     }

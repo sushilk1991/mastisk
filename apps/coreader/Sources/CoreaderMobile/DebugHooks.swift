@@ -131,6 +131,7 @@ extension AppModel {
         case .inventory: .inventoryItem(detail)
         case .content: .contentItem(detail)
         case .quotes: .quote(detail)
+        case .notes: Int(detail).map(AppRoute.note)
         default: nil
         }
     }

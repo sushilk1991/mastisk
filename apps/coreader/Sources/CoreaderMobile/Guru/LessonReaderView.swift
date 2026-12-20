@@ -422,6 +422,7 @@ struct LessonChatSheet: View {
             .task { messages = (try? await app.hub?.api.lessonChat(lessonID: lessonID)) ?? [] }
         }
         .presentationDetents([.medium, .large])
+        .dismissesOnNavigation()
     }
 
     private func bubble(_ message: GuruChatMessage) -> some View {
