@@ -85,6 +85,9 @@ extension AppModel {
             graphFocusID = focus
             show(.graph)
         case .insights: show(.insights)
+        case .section(let name, let detail):
+            guard let target = AppSection(rawValue: name) else { return "no section \(name)" }
+            show(target, pushing: detail.flatMap { Self.detailRoute(target, $0) }.map { [$0] } ?? [])
         case .hubToday: show(.today)
         case .hubArticles: show(.articles)
         case .hubNotes: show(.notes)
@@ -110,6 +113,14 @@ extension AppModel {
             show(.articles, pushing: [.article(found)])
         }
         return "ok"
+    }
+
+    /// The screen a section pushes for `detail`, so a screenshot run can open it directly.
+    private static func detailRoute(_ section: AppSection, _ detail: String) -> AppRoute? {
+        switch section {
+        case .journal: .journalDay(detail)
+        default: nil
+        }
     }
 
     private func debugRun(_ action: DebugAction) async -> String {

@@ -21,6 +21,7 @@ struct SectionRouter: View {
         case .insights: InsightsScreen()
         case .capture: CaptureView()
         case .settings: SettingsView()
+        case .journal: HubPage(.journal) { screens, openSync in JournalView(model: screens.journal, openSync: openSync) }
         case .more: MoreView()
         }
     }
@@ -36,6 +37,7 @@ struct RouteDestination: View {
         case .article(let route): ArticleScreen(route: route)
         case .askThread: AskThreadView()
         case .section(let section): SectionRouter(section: section)
+        case .journalDay(let day): JournalDayScreen(day: day)
         }
     }
 }

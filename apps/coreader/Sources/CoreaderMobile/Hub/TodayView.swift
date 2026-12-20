@@ -42,6 +42,13 @@ struct TodayView: View {
                     sections
                     todaySection
                     sections.attentionSections
+                    Section("Journal") {
+                        JournalLogField(day: TodoDay.string(Date())) { await extras.reload() }
+                        NavigationLink(value: AppRoute.journalDay(TodoDay.string(Date()))) {
+                            ListRow("Today's journal", subtitle: "The log, mood and energy for today", symbol: AppSection.journal.symbol)
+                        }
+                        .accessibilityIdentifier("today-journal")
+                    }
                     Section {
                         NavigationLink(value: AppRoute.section(.insights)) {
                             ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)

@@ -21,6 +21,8 @@ public enum DebugRoute: Sendable, Equatable {
     /// The Graph section: the local books graph or the wiki, optionally at one page (its article id).
     case graph(books: Bool, focus: String?)
     case insights
+    /// Any section by its raw name (`section:journal`), with an optional detail to push (`section:journal:2026-06-12`).
+    case section(String, detail: String?)
 
     /// Needs what the first Mastisk sync fetched before it can resolve.
     public var needsHubData: Bool {
@@ -88,6 +90,10 @@ public enum DebugLaunch {
         func argument(_ prefix: String) -> String? {
             guard text.hasPrefix(prefix) else { return nil }
             return String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces).nonEmpty
+        }
+        if let rest = argument("section:") {
+            let parts = rest.split(separator: ":", maxSplits: 1).map(String.init)
+            return .section(parts[0], detail: parts.count > 1 ? parts[1] : nil)
         }
         if let title = argument("book:") { return .book(title) }
         if let title = argument("hub.article:") { return .hubArticle(title) }
