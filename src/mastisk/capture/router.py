@@ -232,7 +232,57 @@ async def route_capture(text: str, source: str, ts: str | None) -> Capture:
     if routine_match is not None:
         capture.routine = routine_match["slug"]
 
-    if capture.type == "task" or capture.due is not None:
+    _resolve_dates_and_reminder(capture, text, request_ts, timezone)
+    return capture
+
+
+def explicit_capture(
+    text: str,
+    kind: Literal["task", "note", "journal"],
+    *,
+    due: str | None = None,
+    ts: str | None = None,
+) -> Capture:
+    """A capture whose kind the person chose, so no model is asked.
+
+    A ``due`` the person picked beats any date words in the text.
+    """
+    timezone = get_settings().capture.default_timezone
+    request_ts = _parse_request_ts(ts, timezone)
+    capture = Capture(type=kind, confidence=1.0, body=text.strip(), command_detected=True)
+    if kind == "task" and due:
+        capture.due = due
+    _resolve_dates_and_reminder(capture, text, request_ts, timezone, keep_due=bool(capture.due))
+    return capture
+
+
+def preview_capture(text: str, ts: str | None = None) -> dict:
+    """What the server can say about a capture before it is sent, with no model call.
+
+    ``kind`` is set only when a command phrase ("remind me to", "log that") fixes it;
+    otherwise a model decides at capture time. ``due`` is the date or datetime the text
+    resolves to, which becomes the due date if the capture turns out to be a to-do.
+    """
+    timezone = get_settings().capture.default_timezone
+    request_ts = _parse_request_ts(ts, timezone)
+    return {
+        "kind": detect_command_intent(text),
+        "due": resolve_datetime(text, request_ts, timezone),
+    }
+
+
+def _resolve_dates_and_reminder(
+    capture: Capture,
+    text: str,
+    request_ts: datetime | None,
+    timezone: str,
+    *,
+    keep_due: bool = False,
+) -> None:
+    settings = get_settings()
+    if keep_due:
+        pass  # the person picked this date; words in the text do not override it
+    elif capture.type == "task" or capture.due is not None:
         capture.due = resolve_datetime(text, request_ts, timezone, model_iso=capture.due)
     else:
         capture.due = None
@@ -254,8 +304,6 @@ async def route_capture(text: str, source: str, ts: str | None) -> Capture:
         and _is_future_datetime(capture.due, request_ts, timezone)
     ):
         capture.reminder_lead_minutes = settings.reminders.default_lead_minutes
-
-    return capture
 
 
 def _routing_context() -> tuple[str, str]:

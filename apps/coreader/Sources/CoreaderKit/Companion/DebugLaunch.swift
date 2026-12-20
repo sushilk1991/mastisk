@@ -18,6 +18,9 @@ public enum DebugRoute: Sendable, Equatable {
     case hubArticle(String)
     case hubCapture, hubSync
     case settings
+    /// The Graph section: the local books graph or the wiki, optionally at one page (its article id).
+    case graph(books: Bool, focus: String?)
+    case insights
 
     /// Needs what the first Mastisk sync fetched before it can resolve.
     public var needsHubData: Bool {
@@ -35,6 +38,8 @@ public enum DebugAction: Sendable, Equatable {
     case bookNote(title: String, text: String)
     case status(title: String, ReadingStatus)
     case sync
+    /// `app.ask(scope:selection:)` for a book, as the reader's Ask button calls it.
+    case ask(title: String, selection: String?)
     /// Text that is not an action; reported in the log, never run.
     case invalid(String)
 
@@ -49,6 +54,7 @@ public enum DebugAction: Sendable, Equatable {
         case .bookNote: "booknote"
         case .status: "status"
         case .sync: "sync"
+        case .ask: "ask"
         case .invalid(let text): "invalid(\(text))"
         }
     }
@@ -74,6 +80,9 @@ public enum DebugLaunch {
         case "hub.ask": return .hubAsk
         case "hub.capture": return .hubCapture
         case "hub.sync": return .hubSync
+        case "graph": return .graph(books: false, focus: nil)
+        case "graph.books": return .graph(books: true, focus: nil)
+        case "insights": return .insights
         default: break
         }
         func argument(_ prefix: String) -> String? {
@@ -82,6 +91,7 @@ public enum DebugLaunch {
         }
         if let title = argument("book:") { return .book(title) }
         if let title = argument("hub.article:") { return .hubArticle(title) }
+        if let id = argument("graph.focus:") { return .graph(books: false, focus: id) }
         if let rest = argument("read:") {
             if rest.hasPrefix("@") { return nil }
             // The last "@" starts a fraction, if what follows is a number.
@@ -120,6 +130,10 @@ public enum DebugLaunch {
                   let title = String(value[..<bar]).trimmingCharacters(in: .whitespaces).nonEmpty,
                   let note = String(value[value.index(after: bar)...]).trimmingCharacters(in: .whitespaces).nonEmpty else { return .invalid(text) }
             return .bookNote(title: title, text: note)
+        case "ask":
+            let parts = value.split(separator: "|", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard let title = parts.first?.nonEmpty else { return .invalid(text) }
+            return .ask(title: title, selection: parts.count > 1 ? parts[1].nonEmpty : nil)
         case "status":
             guard let equals = value.lastIndex(of: "="),
                   let title = String(value[..<equals]).trimmingCharacters(in: .whitespaces).nonEmpty,

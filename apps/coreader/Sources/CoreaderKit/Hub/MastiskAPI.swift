@@ -57,6 +57,23 @@ public struct MastiskAPI: Sendable {
         return try await get([HubTask].self, "/api/tasks", query: query)
     }
 
+    /// Pending and past reminders; a to-do's own have `entityType == "task"`.
+    public func reminders() async throws -> [HubReminder] {
+        try await get([HubReminder].self, "/api/reminders")
+    }
+
+    /// Captures the router was not sure about, newest first.
+    public func triage() async throws -> [HubTriageItem] {
+        try await get([HubTriageItem].self, "/api/triage")
+    }
+
+    /// What Mastisk can say about a capture before it is sent. Nothing is written and no
+    /// model is asked, so it is quick enough to call as the person types.
+    public func previewCapture(text: String, ts: String?) async throws -> HubCapturePreview {
+        struct Body: Encodable { var text: String; var ts: String? }
+        return try await decode(HubCapturePreview.self, from: send(.post, "/api/quick-capture/preview", body: json(Body(text: text, ts: ts)), timeout: 8))
+    }
+
     public func journalDay(_ day: String) async throws -> HubJournalDay {
         try await get(HubJournalDay.self, "/api/journal/\(HubRequest.segment(day))")
     }
@@ -66,16 +83,51 @@ public struct MastiskAPI: Sendable {
         return try await get(Page.self, "/api/feed", query: ["limit": String(limit)]).feed
     }
 
+    /// The wiki as one graph, in the compact form (`GraphData(compactJSON:)` reads it).
+    /// About 4 MB for a wiki of 20,000 pages, so it gets a longer timeout; the bytes are
+    /// returned undecoded so the caller can cache them and decode off its actor.
+    public func graphCompactData() async throws -> Data {
+        try await send(.get, "/api/graph/compact", timeout: 60).body
+    }
+
+    public func growth(weeks: Int = 12) async throws -> HubGrowth {
+        try await get(HubGrowth.self, "/api/stats/growth", query: ["weeks": String(weeks)])
+    }
+
     public func coreaderStatus() async throws -> HubCoreaderStatus {
         try await get(HubCoreaderStatus.self, "/api/coreader")
     }
 
     /// Asks the wiki. Answers can take a minute, so this waits longer than other calls.
-    /// Pass the previous answer's `conversationID` to continue its conversation.
-    public func ask(_ question: String, conversationID: String? = nil, articleID: String? = nil) async throws -> HubAnswer {
-        struct Body: Encodable { var question: String; var conversation_id: String?; var article_id: String? }
-        let body = Body(question: question, conversation_id: conversationID, article_id: articleID)
+    /// Pass the previous answer's `conversationID` to continue its conversation. `scope` is
+    /// what the thread is about (send it with every question: the server restates it on the
+    /// conversation each turn), `selection` a passage the question is about, `research` adds
+    /// live web evidence.
+    public func ask(_ question: String, conversationID: String? = nil, scope: HubAskScope? = nil,
+                    selection: String? = nil, research: Bool = false) async throws -> HubAnswer {
+        struct Body: Encodable {
+            var question: String
+            var conversation_id: String?
+            var selection: String?
+            var mode: String
+            var article_id: String?
+            var note_id: Int?
+            var book_slug: String?
+            var digest_date: String?
+        }
+        var body = Body(question: question, conversation_id: conversationID, selection: selection, mode: research ? "research" : "wiki")
+        switch scope?.kind {
+        case .article: body.article_id = scope?.id
+        case .note: body.note_id = scope.flatMap { Int($0.id) }
+        case .book: body.book_slug = scope?.id
+        case .digest: body.digest_date = scope?.id
+        case nil: break
+        }
         return try await decode(HubAnswer.self, from: send(.post, "/api/ask", body: json(body), timeout: 120))
+    }
+
+    public func deleteAskConversation(id: String) async throws {
+        _ = try await send(.delete, "/api/ask/conversations/\(HubRequest.segment(id))")
     }
 
     public func askConversations(limit: Int = 30) async throws -> [HubConversationSummary] {
@@ -118,11 +170,36 @@ public struct MastiskAPI: Sendable {
 
     /// `ts` is the moment the person captured it (ISO 8601 with offset); Mastisk uses it to
     /// resolve "tomorrow" and files the capture on that day, which matters for a queued one.
+    /// With `kind` the person has decided, and no model is asked; `due` (a to-do's date, with
+    /// `kind == .task`) beats date words in the text.
     @discardableResult
-    public func quickCapture(text: String, ts: String?, idempotencyKey: String) async throws -> HubCaptureResult {
-        struct Body: Encodable { var text: String; var ts: String? }
-        // Mastisk asks a model where the capture belongs before it answers.
-        return try await acceptedObject(HubCaptureResult.self, .post, "/api/quick-capture", body: Body(text: text, ts: ts), key: idempotencyKey, timeout: 60)
+    public func quickCapture(text: String, ts: String?, kind: HubCaptureKind? = nil, due: String? = nil,
+                             idempotencyKey: String) async throws -> HubCaptureResult {
+        struct Body: Encodable { var text: String; var ts: String?; var kind: HubCaptureKind?; var due: String? }
+        // Without a kind, Mastisk asks a model where the capture belongs before it answers.
+        return try await acceptedObject(HubCaptureResult.self, .post, "/api/quick-capture", body: Body(text: text, ts: ts, kind: kind, due: due),
+                                        key: idempotencyKey, timeout: kind == nil ? 60 : 15)
+    }
+
+    /// Files an item the router was unsure about (or one just captured) as `target`.
+    /// An item that is already gone answers 404.
+    public func reclassify(itemID: String, to target: HubTriageTarget, idempotencyKey: String) async throws {
+        struct Body: Encodable { var type: String }
+        _ = try await send(.post, "/api/triage/\(HubRequest.segment(itemID))/reclassify", body: json(Body(type: target.rawValue)), key: idempotencyKey)
+    }
+
+    /// Replaces a to-do's own reminder: cancels its pending custom ones, then sets one at `fireAt`
+    /// (ISO 8601) unless it is nil. Safe to run again.
+    public func setTaskReminder(uid: String, title: String, fireAt: String?, idempotencyKey: String) async throws {
+        for reminder in try await reminders() where reminder.entityType == "task" && reminder.entityID == uid
+            && reminder.kind == "custom" && reminder.status == "pending" {
+            do { _ = try await send(.delete, "/api/reminders/\(reminder.id)", key: idempotencyKey + ":\(reminder.id)") }
+            // Fired or cancelled since the list was read: nothing left to cancel.
+            catch HubError.http(let status, _) where status == 404 || status == 409 { continue }
+        }
+        guard let fireAt else { return }
+        struct Body: Encodable { var kind = "custom"; var fire_at: String; var title: String; var body: String; var entity_type = "task"; var entity_id: String }
+        _ = try await send(.post, "/api/reminders", body: json(Body(fire_at: fireAt, title: "To-do", body: title, entity_id: uid)), key: idempotencyKey)
     }
 
     @discardableResult

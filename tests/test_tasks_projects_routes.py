@@ -354,3 +354,38 @@ def test_project_list_includes_open_task_count(client):
 
     mastisk = next(p for p in rows if p["slug"] == project["slug"])
     assert mastisk["open_task_count"] == 1
+
+
+def test_task_patch_edits_text_and_tags_and_keeps_the_rest(client, vault_tmp):
+    created = client.post(
+        "/api/tasks",
+        json={
+            "text": "Ship parser",
+            "due": "2026-06-12",
+            "priority": "high",
+            "tags": ["phase3", "work"],
+        },
+    ).json()
+    uid = created["uid"]
+
+    renamed = client.patch(f"/api/tasks/{uid}", json={"text": "  Ship the parser  "})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["text"] == "Ship the parser"
+    assert renamed.json()["due"] == "2026-06-12"
+    assert renamed.json()["priority"] == "high"
+    assert renamed.json()["tags"] == ["phase3", "work"]
+    assert renamed.json()["uid"] == uid
+
+    retagged = client.patch(f"/api/tasks/{uid}", json={"tags": ["someday"]})
+    assert retagged.json()["tags"] == ["someday"]
+    assert retagged.json()["text"] == "Ship the parser"
+    assert retagged.json()["due"] == "2026-06-12"
+
+    untouched = client.patch(f"/api/tasks/{uid}", json={"text": None, "tags": None})
+    assert untouched.json()["tags"] == ["someday"]
+
+    cleared = client.patch(f"/api/tasks/{uid}", json={"tags": []})
+    assert cleared.json()["tags"] == []
+    assert client.patch(f"/api/tasks/{uid}", json={"text": "   "}).status_code == 422
+    host = next((vault_tmp / "journal").glob("*.md")).read_text(encoding="utf-8")
+    assert "Ship the parser" in host and "#someday" not in host

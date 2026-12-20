@@ -166,6 +166,8 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
            ON reminders(kind, entity_id)
            WHERE kind = 'routine_missed' AND deleted_at IS NULL"""
     )
+    for column in ("scope_kind", "scope_id", "scope_label"):
+        _add_column_if_missing(conn, "ask_conversations", column, "TEXT")
     _add_column_if_missing(conn, "people", "follow_up_at", "DATETIME")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS interactions (

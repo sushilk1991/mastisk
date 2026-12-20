@@ -10,14 +10,15 @@ struct SectionRouter: View {
 
     var body: some View {
         switch section {
-        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, openSync: openSync) }
+        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, todos: screens.tasks, openSync: openSync) }
         case .library: LibraryView()
         case .notebook: NotebookView()
-        case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, openSync: openSync) }
+        case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, inbox: screens.inbox, openSync: openSync) }
         case .ask: HubPage(.ask) { _, openSync in AskView(openSync: openSync) }
         case .articles: HubPage(.articles) { screens, openSync in ArticlesView(model: screens.articles, openSync: openSync) }
         case .notes: HubPage(.notes) { screens, openSync in HubNotesView(model: screens.notes, openSync: openSync) }
         case .graph: GraphScreen()
+        case .insights: InsightsScreen()
         case .capture: CaptureView()
         case .settings: SettingsView()
         case .more: MoreView()
@@ -33,6 +34,7 @@ struct RouteDestination: View {
         switch route {
         case .book(let id): BookDetailView(bookID: id)
         case .article(let route): ArticleScreen(route: route)
+        case .askThread: AskThreadView()
         case .section(let section): SectionRouter(section: section)
         }
     }

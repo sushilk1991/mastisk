@@ -4,6 +4,8 @@ import SwiftUI
 
 struct TodayView: View {
     let model: HubListModel<HubDigest>
+    /// Today's to-dos come from the same list as the To-dos page.
+    let todos: HubListModel<[HubTaskRow]>
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -18,6 +20,12 @@ struct TodayView: View {
                 List {
                     Section {
                         if let date = digest.date { Text(date).font(Typo.display(20)).foregroundStyle(palette.ink) }
+                        Button {
+                            app.ask(scope: .digest(isoDate: digest.isoDate, label: digest.date))
+                        } label: {
+                            Label("Ask about this digest", systemImage: "sparkles").frame(minHeight: 44, alignment: .leading)
+                        }
+                        .accessibilityIdentifier("ask-about-digest")
                         let figures = HubRows.digestFigures(digest)
                         if !figures.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
@@ -27,6 +35,13 @@ struct TodayView: View {
                                 }
                             }
                         }
+                    }
+                    todaySection
+                    Section {
+                        NavigationLink(value: AppRoute.section(.insights)) {
+                            ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)
+                        }
+                        .accessibilityIdentifier("today-insights")
                     }
                     Section(HubRows.digestThreadsHeader(digest)) {
                         let rows = HubRows.digestThreads(digest)
@@ -54,11 +69,37 @@ struct TodayView: View {
                 .refreshable { await refresh() }
             }
         }
-        .task { await model.loadIfStale() }
+        .task {
+            await model.loadIfStale()
+            await todos.loadIfStale()
+        }
+    }
+
+    /// What is due today and what is overdue: the top of the To-dos page.
+    @ViewBuilder private var todaySection: some View {
+        let today = TodoDay.string(Date())
+        let due = TodoAgenda(todos.state.value ?? [], today: today).today
+        Section {
+            if due.isEmpty {
+                Text(todos.state.value == nil ? "To-dos have not loaded yet." : "Nothing due today.").foregroundStyle(palette.secondary)
+                    .accessibilityIdentifier("today-todos-empty")
+            }
+            ForEach(due.prefix(5)) { row in
+                TodoRowView(row: row, today: today, showsDay: true, onEdit: nil, onToggle: { Task { _ = await TodoWriter(app: app).toggle(row) } })
+            }
+            Button { app.show(.todos) } label: {
+                HStack { Text(due.count > 5 ? "All to-dos (\(due.count - 5) more today)" : "All to-dos"); Spacer(); Image(systemName: "chevron.right").font(.caption) }
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("today-all-todos")
+        } header: {
+            Text("To-dos today").accessibilityIdentifier("today-todos-header")
+        }
     }
 
     private func refresh() async {
         await model.reload()
+        await todos.reload()
         await app.refreshStatus()
         // So today's threads read offline.
         await app.hub?.prefetchDigestArticles()
@@ -89,6 +130,7 @@ struct ArticleScreen: View {
                     ForEach(Array(MarkdownBlocks.parse(snapshot.value.bodyMarkdown).enumerated()), id: \.offset) { _, block in
                         MarkdownBlockView(block: block)
                     }
+                    linked(snapshot.value)
                     ForEach(Array(snapshot.value.sourceList.enumerated()), id: \.offset) { _, source in
                         if let title = source.title ?? source.url {
                             if let link = source.url.flatMap(URL.init(string:)), WebReaderController.mayOpen(link) {
@@ -107,7 +149,45 @@ struct ArticleScreen: View {
         }
         .background(palette.page)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    app.ask(scope: .article(id: route.id, title: snapshot?.value.title ?? route.title))
+                } label: { Label("Ask about this", systemImage: "sparkles") }
+                    .accessibilityIdentifier("ask-about-article")
+            }
+        }
         .task { await load() }
+    }
+
+    /// The pages this one links to (Mastisk's `related`), and a way into the graph at this page.
+    @ViewBuilder private func linked(_ article: HubArticle) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !article.related.isEmpty {
+                Text("Linked").sectionLabel(palette)
+                ForEach(article.related, id: \.id) { page in
+                    NavigationLink(value: AppRoute.article(ArticleRoute(id: page.id, title: page.label ?? page.id))) {
+                        HStack {
+                            Text(page.label ?? page.id).font(Typo.ui(15)).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider()
+                }
+            }
+            Button {
+                app.graphFocusID = article.id
+                app.show(.graph)
+            } label: {
+                Label("Show in graph", systemImage: AppSection.graph.symbol).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("show-in-graph")
+        }
+        .padding(.top, 8)
     }
 
     private func load() async {

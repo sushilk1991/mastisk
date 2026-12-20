@@ -26,8 +26,17 @@ final class AppModel {
     var section: AppSection = .library
     var paths: [AppSection: [AppRoute]] = [:]
     var hubSheet: HubSheet?
+    /// The wiki graph and the local books graph, loaded once and shared by Graph, Insights and a book's Related list.
+    let graphStore = GraphStore()
+    /// An article id another screen wants to see in the Graph; the Graph screen takes it and clears it.
+    var graphFocusID: String?
+    var graphSource: GraphSource = .wiki
     /// The open book, shown full screen.
     var session: ReaderModel?
+    /// The Ask thread shown over the reader (a question about a selection).
+    var askSheet = false
+    /// Set by the Ask screen while it shows its list and thread side by side, so no thread is pushed.
+    var usesSplitLayout = false
 
     // Library
     private(set) var books: [BookEntry] = []
@@ -278,6 +287,31 @@ final class AppModel {
             show(.articles, pushing: [.article(ArticleRoute(id: id, title: id))])
         }
         return true
+    }
+
+    /// "Ask about this": opens the Ask thread for `scope` (the newest one about it when there is
+    /// one, with a button for a new thread; else an empty thread with the scope chip) and shows
+    /// it. `selection` is a passage the question is about; it goes with the next question.
+    /// `scope` nil is a thread about the whole library. Callable from anywhere, including the
+    /// reader: over an open book the thread slides up as a sheet, so the reading place stays.
+    func ask(scope: HubAskScope?, selection: String? = nil) {
+        guard let ask = screens?.ask else {
+            linkNotice = "Ask needs Mastisk. Set its address in Settings."
+            return
+        }
+        Task { await ask.open(scope: scope, selection: selection) }
+        if session != nil {
+            askSheet = true
+        } else {
+            askSheet = false
+            show(.ask)
+            // A stack that is only now being built drops a destination pushed in the same
+            // moment; once the Ask screen is up it also knows whether it shows two columns.
+            Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !usesSplitLayout, section == .ask { paths[.ask] = [.askThread] }
+            }
+        }
     }
 
     /// Opens a section with `routes` pushed on its stack (none: its root).

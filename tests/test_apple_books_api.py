@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 BASE = "/api/library/apple-books"
 LISTING = [
     {"id": "A1", "title": "Moby-Dick", "author": "Herman Melville", "format": "epub", "size": 4200,
-     "imported": False, "bookId": None},
+     "imported": False, "downloaded": False, "bookId": None},
 ]
 
 

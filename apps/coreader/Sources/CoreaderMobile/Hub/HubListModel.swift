@@ -50,7 +50,7 @@ final class HubListModel<Value: Sendable & Equatable> {
     }
 }
 
-/// The four lists the Hub screens share, built once per Mastisk.
+/// The lists the Hub screens share, built once per Mastisk.
 @MainActor
 @Observable
 final class HubScreens {
@@ -59,6 +59,8 @@ final class HubScreens {
     let articles: HubListModel<[HubArticleSummary]>
     let notes: HubListModel<[HubNoteRow]>
     let tasks: HubListModel<[HubTaskRow]>
+    /// What Mastisk was unsure about, and captures still waiting to be sent.
+    let inbox: HubListModel<[HubInboxRow]>
     /// Kept here so the conversation survives switching sections.
     let ask: AskSession
 
@@ -69,6 +71,7 @@ final class HubScreens {
         articles = HubListModel(cached: { await hub.cachedArticles() }, refresh: { try await hub.refreshArticles() })
         notes = HubListModel(cached: { await hub.cachedNotes() }, refresh: { try await hub.refreshNotes() })
         tasks = HubListModel(cached: { await hub.cachedTasks() }, refresh: { try await hub.refreshTasks() })
+        inbox = HubListModel(cached: { await hub.cachedInbox() }, refresh: { try await hub.refreshInbox() })
     }
 
     func showCurrent() async {
@@ -76,5 +79,6 @@ final class HubScreens {
         await articles.showCurrent()
         await notes.showCurrent()
         await tasks.showCurrent()
+        await inbox.showCurrent()
     }
 }

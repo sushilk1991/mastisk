@@ -80,6 +80,11 @@ extension AppModel {
             show(.notebook)
         case .settings:
             show(.settings)
+        case .graph(let books, let focus):
+            graphSource = books ? .books : .wiki
+            graphFocusID = focus
+            show(.graph)
+        case .insights: show(.insights)
         case .hubToday: show(.today)
         case .hubArticles: show(.articles)
         case .hubNotes: show(.notes)
@@ -121,6 +126,12 @@ extension AppModel {
             guard let rows = await hub?.cachedTasks()?.value,
                   let row = DebugLaunch.firstMatch(query, in: rows, by: { $0.task.text }) else { return "error: no task matching \(query)" }
             return await debugHubWrite { try await $0.setTaskChecked(uid: row.task.uid, checked) }
+        case .ask(let title, let selection):
+            guard let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
+                return "error: no book matching \(title)"
+            }
+            ask(scope: .book(entry), selection: selection)
+            return "done"
         case .bookNote(let title, let text):
             guard let writer, let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
                 return "error: no book matching \(title)"

@@ -15,6 +15,8 @@ extension CoreaderCommand {
         var size: Int64?
         /// An earlier import of this book is in the library.
         var imported: Bool
+        /// False: the file is in iCloud and not on this Mac yet; an import fetches it.
+        var downloaded: Bool
         /// That book's id in the library, when imported.
         var bookId: String?
     }
@@ -29,11 +31,11 @@ extension CoreaderCommand {
         var error: String?
     }
 
-    /// `catalogDirectory` is Books' `BKLibrary` folder; tests pass a stand-in.
-    func runAppleBooks(_ args: [String], catalogDirectory: URL) async -> Output {
+    /// `catalogDirectory` is Books' `BKLibrary` folder and `folder` its iCloud Documents folder; tests pass stand-ins.
+    func runAppleBooks(_ args: [String], catalogDirectory: URL, folder: URL) async -> Output {
         var out = Output()
         do {
-            try await appleBooks(args, catalogDirectory: catalogDirectory, &out)
+            try await appleBooks(args, catalogDirectory: catalogDirectory, folder: folder, &out)
         } catch let failure as Failure {
             out.stderr += "coreader: \(failure.message)\n"
             out.exitCode = failure.exitCode
@@ -44,7 +46,7 @@ extension CoreaderCommand {
         return out
     }
 
-    private func appleBooks(_ args: [String], catalogDirectory: URL, _ out: inout Output) async throws {
+    private func appleBooks(_ args: [String], catalogDirectory: URL, folder: URL, _ out: inout Output) async throws {
         guard let verb = args.first, ["list", "import"].contains(verb) else {
             throw Failure.usage(
                 args.first.map { "Unknown apple-books command '\($0)'. Use list or import." } ?? "Which apple-books command? Use list or import.",
@@ -52,7 +54,7 @@ extension CoreaderCommand {
         }
         let parsed = try Arguments(Array(args.dropFirst()), command: "apple-books", flags: ["--json"], options: ["--library"])
         let store = parsed.value("--library").map { LibraryStore(root: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true)) } ?? library
-        let books = try AppleBooksCatalog.books(inDatabaseAt: try AppleBooksCatalog.locateDatabase(in: catalogDirectory))
+        let books = try await AppleBooksSource.books(catalogDirectory: catalogDirectory, folder: folder)
         let importer = AppleBooksImporter(library: store)
 
         if verb == "list" {
@@ -61,10 +63,10 @@ extension CoreaderCommand {
                                    uniquingKeysWith: { first, _ in first })
             let listing = books.map { book in
                 AppleBooksListing(id: book.id, title: book.title, author: book.authors.joined(separator: ", "), format: book.format.rawValue,
-                                  size: book.size, imported: known[book.sourceURL] != nil, bookId: known[book.sourceURL])
+                                  size: book.size, imported: known[book.sourceURL] != nil, downloaded: book.downloaded, bookId: known[book.sourceURL])
             }
             out.stdout = parsed.has("--json") ? try json(listing) : listing.map {
-                [$0.id, $0.format, $0.size.map(String.init) ?? "-", $0.imported ? "imported" : "-", Self.cell($0.title), Self.cell($0.author)].joined(separator: "\t") + "\n"
+                [$0.id, $0.format, $0.size.map(String.init) ?? "-", $0.imported ? "imported" : $0.downloaded ? "-" : "in-icloud", Self.cell($0.title), Self.cell($0.author)].joined(separator: "\t") + "\n"
             }.joined()
             return
         }

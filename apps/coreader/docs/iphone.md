@@ -18,8 +18,10 @@ target.
 | Library | Shelf of covers; All / Reading / To Read / Read; search by title, author, tag; sort. Book page: status, rating, progress, download state, Start/Continue. |
 | Reader | EPUB / MOBI / AZW3 / saved articles (bundled foliate reader in a `WKWebView`) and PDF (PDFKit: continuous vertical scroll fitted to the width, pinch, double-tap to the text column, page scrubber, outline and thumbnails, dark and sepia tone, a reflowed Text mode). Select text: one floating bar at the selection (five colours, Note, Copy); the system Copy / Look Up menu is removed. Tap a highlight: its bar (recolour, edit note, copy, delete). Highlights are `notes.md` records (EPUB: CFI; PDF: page, line rectangles and the quote, re-found by quote when the layout moved: `PDFAnchor`). Contents (nested) or Pages/Outline, Appearance (theme, font, size, spacing, margins, justify, pages or scroll). iPad: any orientation, arrow keys and space turn pages, an Apple Pencil stroke highlights (untested on hardware). |
 | Notebook | Every highlight and note across books (`NotebookQuery`): search, filter by kind and book, sort, edit, delete with Undo, add a note to a book, open in the book. |
-| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (list, add, check), Ask. Capture (+) and the Sync screen are sheets from each page's toolbar. |
-| Graph | Placeholder. |
+| Today, Ask, To-dos, Articles, Notes | Mastisk: Today (digest, pull to refresh, thread opens the article), Articles (list, search, read), Notes (list, delete), To-dos (Inbox of captures Mastisk was unsure about, Today with overdue first, days, Anytime, Someday, Logbook; quick add with a natural date; swipe or tap to reschedule, edit and set a reminder), Ask. Capture (+, says what a capture will become and what it became; optional kind and due date; Change to...; offline items listed) and the Sync screen are sheets from each page's toolbar. |
+| Ask | Thread list (history by day, search, swipe to delete, New thread) and the thread (scope chip that can be cleared, Research toggle, pending timer: the API does not stream, numbered source cards with `[Sn]` links, Copy and Share per answer). iPad: list and thread side by side. A thread can be about an article, a note, a book or a digest day (`HubAskScope`; the server keeps it on the conversation). "Ask about this" is on the article, note sheet, book page and Today; each calls `app.ask(scope:selection:)`, which opens the newest thread about that scope (with a New thread button) or an empty one, and carries a `selection` with the next question. Over an open book it is a sheet, so the reading place stays. |
+| Graph | The wiki (Mastisk `/api/graph/compact`) or My books (the local notes graph) as a Canvas map: pinch, pan, tap a node for a card (Open, Neighbours), double tap or search to open a neighbourhood, chips filter by kind; iPad adds an inspector. At most 350 nodes are laid out and drawn (`GraphSceneBuilder`), whatever the wiki's size. |
+| Insights | Streak, reading time per day and week, highlights per week, books finished, wiki growth (`/api/stats/growth`), clusters, most connected pages. From Today, More or the sidebar. |
 | Settings | Library (server row with status and Edit, books, changes waiting, Sync now); Edit opens the address with Test connection. |
 
 ## How it finds things
@@ -80,8 +82,8 @@ as `<NAME>`). Compiled out of Release builds; read from the launch environment o
 | --- | --- |
 | `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
 | `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
-| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`. |
-| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `status:<title part>=reading\|read\|to-read`, `sync`. |
+| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`, `graph`, `graph.books`, `graph.focus:<article id>`, `insights`. |
+| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `ask:<title part>[\|<selection>]`, `status:<title part>=reading\|read\|to-read`, `sync`. |
 | `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
 
 Plain-http loopback needs `NSAllowsLocalNetworking`. A build-phase script adds it to the built
@@ -130,6 +132,6 @@ look for: the web page's text insets and tap zones on a real screen; whether sel
 placement covers the text; PDF highlight appearance.
 
 Not built (the Mac has them): AI chat and quick Explain, search inside a book, saved figures and
-snips (images show in the Notebook as empty rows), reading-time log and daily review, graph,
+snips (images show in the Notebook as empty rows), reading-time log (the phone shows the Mac's in Insights but does not write its own) and daily review,
 paper tools, PDF theme tint and outline, Dynamic Type scaling (type is the Mac's fixed scale),
 an app icon.

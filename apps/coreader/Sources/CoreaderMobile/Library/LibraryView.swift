@@ -84,7 +84,7 @@ struct LibraryView: View {
                 Button("Clear filters") { filter = ShelfFilter(sort: filter.sort) }
             } else {
                 Text("No books yet").font(Typo.display(20)).foregroundStyle(palette.ink)
-                Text("Add books on your Mac. They appear here after the next sync.")
+                Text("Add books on your Mac, or import them from Apple Books with the button above. They appear here after the next sync.")
                     .font(Typo.ui(15)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
             }
         }

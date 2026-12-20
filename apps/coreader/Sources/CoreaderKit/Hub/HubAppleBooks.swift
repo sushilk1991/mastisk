@@ -11,8 +11,25 @@ public struct HubAppleBook: Decodable, Sendable, Equatable, Identifiable {
     public var size: Int64?
     /// An earlier import of it is already in the library.
     public var imported: Bool
+    /// False: the file is in iCloud and not on the Mac yet; importing fetches it first, which
+    /// can take a while. Older Mastisk versions do not say, and the book counts as downloaded.
+    public var downloaded: Bool
     /// The book's id in the library, when imported.
     public var bookId: String?
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        author = try c.decode(String.self, forKey: .author)
+        format = try c.decode(String.self, forKey: .format)
+        size = try c.decodeIfPresent(Int64.self, forKey: .size)
+        imported = try c.decode(Bool.self, forKey: .imported)
+        downloaded = try c.decodeIfPresent(Bool.self, forKey: .downloaded) ?? true
+        bookId = try c.decodeIfPresent(String.self, forKey: .bookId)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, author, format, size, imported, downloaded, bookId }
 }
 
 /// What importing one book did. `status` is "imported", "exists" or "failed".

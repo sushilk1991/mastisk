@@ -184,7 +184,17 @@ private struct HubNoteDetail: View {
             }
             .navigationTitle("Note")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        let label = (body_ ?? note.summary ?? note.slug ?? "Note \(note.id)").split(separator: "\n").first.map { String($0.prefix(80)) } ?? "Note"
+                        dismiss()
+                        app.ask(scope: .note(id: note.id, label: label))
+                    } label: { Label("Ask about this", systemImage: "sparkles") }
+                        .accessibilityIdentifier("ask-about-note")
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
             .task {
                 guard let hub = app.hub else { return }
                 do { body_ = try await hub.api.note(id: note.id).body } catch { failed = true }

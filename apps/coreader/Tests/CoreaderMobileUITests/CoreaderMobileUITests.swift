@@ -905,4 +905,241 @@ final class CoreaderMobileUITests: XCTestCase {
         XCTAssertLessThanOrEqual(note.frame.maxX, window.maxX, "a note row runs past the right edge: \(note.frame) vs \(window)")
         XCTAssertFalse(note.label.isEmpty)
     }
+
+    // MARK: Capture and to-dos by date
+
+    /// Saves a screenshot when `UITEST_SHOTS` (a folder) is set; `UITEST_SHOT_PREFIX` names the device.
+    private func shot(_ name: String) {
+        guard let dir = env["UITEST_SHOTS"], !dir.isEmpty else { return }
+        let prefix = env["UITEST_SHOT_PREFIX"] ?? "device"
+        let data = XCUIScreen.main.screenshot().pngRepresentation
+        try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(prefix)-\(name).png"))
+    }
+
+    /// Scrolls the to-dos list from the top down until `target` can be tapped.
+    private func reveal(_ target: XCUIElement) {
+        for _ in 0..<12 { element("tasks-list").swipeDown() }
+        // Clear of the tab bar (iPhone), which would take the tap.
+        func clear() -> Bool {
+            guard target.exists, target.isHittable else { return false }
+            let bar = app.tabBars.firstMatch
+            return !bar.exists || target.frame.maxY < bar.frame.minY - 8
+        }
+        for _ in 0..<14 where !clear() { element("tasks-list").swipeUp() }
+    }
+
+    private func tapIfPresent(_ id: String) {
+        let button = element(id)
+        if button.exists && button.isHittable { button.tap() }
+    }
+
+    private func tapMenuItem(_ title: String) {
+        let item = app.buttons[title].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "the menu has no '\(title)'")
+        item.tap()
+    }
+
+    func testCaptureSaysWhatHappensAndWhatItBecame() throws {
+        let url = try requireMastisk()
+        try launch(mastisk: url, route: "hub.capture")
+        let editor = element("capture-text")
+        XCTAssertTrue(editor.waitForExistence(timeout: 30), "the capture sheet did not open")
+        let hint = element("capture-hint")
+        XCTAssertTrue(hint.label.contains("Inbox"), "the first hint does not explain the Inbox: \(hint.label)")
+        shot("capture-1-empty")
+
+        // A command phrase: the server says what it will be before anything is sent.
+        let stamp = Int(Date().timeIntervalSince1970)
+        let command = "remind me to send the deck tomorrow \(stamp)"
+        editor.tap()
+        editor.typeText(command)
+        poll(20, "the hint never said it is a command") { hint.label.contains("reads as a command") }
+        tapIfPresent("keyboard-done")
+        shot("capture-2-command-hint")
+
+        element("capture-save").tap()
+        let headline = element("capture-receipt-headline")
+        XCTAssertTrue(headline.waitForExistence(timeout: 30), "no receipt after saving")
+        XCTAssertEqual(headline.label, "Added to your to-dos")
+        XCTAssertTrue(element("capture-receipt-detail").label.contains("Due"), "the receipt does not say the date")
+        shot("capture-3-receipt-todo")
+
+        // Change to a note: the receipt says so.
+        element("capture-change").tap()
+        tapMenuItem("Note")
+        poll(20, "changing to a note did not show") { element("capture-receipt-headline").label.contains("a note") }
+        shot("capture-4-changed")
+
+        // Choose the kind and the day by hand.
+        element("capture-another").tap()
+        let editor2 = element("capture-text")
+        XCTAssertTrue(editor2.waitForExistence(timeout: 10))
+        editor2.tap()
+        let chosen = "Buy a desk lamp \(stamp)"
+        editor2.typeText(chosen)
+        tapIfPresent("keyboard-done")
+        app.segmentedControls["capture-kind"].buttons["To-do"].tap()
+        element("due-date-button").tap()
+        tapMenuItem("Tomorrow")
+        poll(10, "the hint did not follow the picked date") { hint.label.hasPrefix("Becomes a to-do, due") }
+        shot("capture-5-todo-with-date")
+        element("capture-save").tap()
+        XCTAssertTrue(element("capture-receipt-headline").waitForExistence(timeout: 30))
+        shot("capture-6-receipt-dated")
+        poll(15, "Mastisk never got the to-do with its date") {
+            (try? serverTasks(at: url, text: chosen))?.first.map { ($0["due"] as? String) != nil } == true
+        }
+
+        // Journal.
+        element("capture-another").tap()
+        let editor3 = element("capture-text")
+        XCTAssertTrue(editor3.waitForExistence(timeout: 10))
+        editor3.tap()
+        editor3.typeText("Walked the long way home \(stamp)")
+        tapIfPresent("keyboard-done")
+        app.segmentedControls["capture-kind"].buttons["Journal"].tap()
+        element("capture-save").tap()
+        XCTAssertTrue(element("capture-receipt-headline").waitForExistence(timeout: 30))
+        XCTAssertEqual(element("capture-receipt-headline").label, "Added to today's journal")
+        shot("capture-7-receipt-journal")
+
+        // Auto, where nothing decides it: parked for the Inbox.
+        element("capture-another").tap()
+        let editor4 = element("capture-text")
+        XCTAssertTrue(editor4.waitForExistence(timeout: 10))
+        editor4.tap()
+        editor4.typeText("maybe that gravel bike idea \(stamp)")
+        tapIfPresent("keyboard-done")
+        element("capture-save").tap()
+        XCTAssertTrue(element("capture-receipt-headline").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("capture-receipt-headline").label.contains("not sure"))
+        shot("capture-8-unsure")
+    }
+
+    func testCaptureOfflineIsQueuedAndListed() throws {
+        let dead = env["UITEST_DEAD_MASTISK_URL"] ?? "http://127.0.0.1:9"
+        try launch(mastisk: dead, route: "hub.capture")
+        let editor = element("capture-text")
+        XCTAssertTrue(editor.waitForExistence(timeout: 30), "the capture sheet did not open")
+        editor.tap()
+        let text = "Offline thought \(Int(Date().timeIntervalSince1970))"
+        editor.typeText(text)
+        tapIfPresent("keyboard-done")
+        element("capture-save").tap()
+        let headline = element("capture-receipt-headline")
+        XCTAssertTrue(headline.waitForExistence(timeout: 30), "no answer after saving offline")
+        XCTAssertTrue(headline.label.hasPrefix("Queued"), "unexpected: \(headline.label)")
+        XCTAssertTrue(element("capture-waiting-row").waitForExistence(timeout: 10), "the queued capture is not listed")
+        shot("capture-9-queued")
+        // Take it back: a queued capture can be discarded here.
+        element("capture-discard").tap()
+        poll(10, "the discarded capture is still listed") { !element("capture-waiting-row").exists }
+    }
+
+    func testTodosByDateInboxQuickAddSwipeAndEdit() throws {
+        let url = try requireMastisk()
+        try launch(mastisk: url, route: "hub.tasks")
+        let field = element("new-task-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "the to-dos page did not open")
+        XCTAssertTrue(element("tasks-header-today").waitForExistence(timeout: 20), "no Today section")
+        shot("todos-1-by-date")
+
+        // Natural date in quick add.
+        let stamp = Int(Date().timeIntervalSince1970)
+        field.tap()
+        field.typeText("Send the invoice fri")
+        XCTAssertTrue(element("new-task-date").waitForExistence(timeout: 5), "quick add did not read the date")
+        XCTAssertTrue(element("new-task-date").label.contains("Reads"))
+        shot("todos-2-quick-add")
+        field.clearText()
+        let title = "Pay the gardener \(stamp)"
+        field.typeText("\(title) today")
+        element("add-task-button").tap()
+        poll(20, "the quick-added to-do never reached Mastisk dated") {
+            (try? serverTasks(at: url, text: title))?.first.map { ($0["due"] as? String) != nil } == true
+        }
+        dismissKeyboardWithReturnKey()
+
+        // Swipe to reschedule.
+        let row = app.switches.matching(NSPredicate(format: "identifier == 'task-check' AND label == %@", title)).firstMatch
+        reveal(row)
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the new to-do is not listed")
+        // A swipe that starts on the row's words, not on its check button.
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+        shot("todos-3-swipe")
+        let someday = app.buttons["Someday"].firstMatch
+        XCTAssertTrue(someday.waitForExistence(timeout: 5), "swipe shows no Someday action")
+        someday.tap()
+        poll(20, "Someday never reached Mastisk") {
+            let found = (try? self.serverTasks(at: url, text: title))?.first
+            return (found?["tags"] as? [String])?.contains("someday") == true && found?["due"] is NSNull
+        }
+        shot("todos-4-someday")
+
+        // The Inbox: one tap files an item.
+        for _ in 0..<12 where !element("tasks-header-inbox").isHittable { element("tasks-list").swipeDown() }
+        if element("tasks-header-inbox").exists {
+            let before = triageCount(at: url)
+            XCTAssertGreaterThan(before, 0)
+            element("inbox-task").tap()
+            poll(20, "filing an Inbox item did not take it out of Mastisk's triage queue") { self.triageCount(at: url) < before }
+            shot("todos-5-inbox-filed")
+        }
+
+        // Edit sheet.
+        let again = app.switches.matching(NSPredicate(format: "identifier == 'task-check' AND label == %@", title)).firstMatch
+        reveal(again)
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        again.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        let opened = element("edit-text").waitForExistence(timeout: 10)
+        if !opened { shot("todos-x-after-tap") }
+        XCTAssertTrue(opened, "tapping a to-do did not open it")
+        shot("todos-6-edit")
+        element("edit-remind").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        shot("todos-7-edit-reminder")
+        element("edit-save").tap()
+        poll(20, "the reminder never reached Mastisk") { self.reminderCount(at: url, task: title) > 0 }
+    }
+
+    func testTodayShowsTodaysTodos() throws {
+        let url = try requireMastisk()
+        try launch(mastisk: url, route: "hub.today")
+        XCTAssertTrue(element("today-todos-header").waitForExistence(timeout: 30), "Today has no to-dos section")
+        shot("today-todos")
+    }
+
+    private func triageCount(at base: String) -> Int {
+        guard let url = URL(string: base + "/api/triage") else { return 0 }
+        var count = 0
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 10)) { data, _, _ in
+            if let data, let list = try? JSONSerialization.jsonObject(with: data) as? [Any] { count = list.count }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 15)
+        return count
+    }
+
+    private func reminderCount(at base: String, task: String) -> Int {
+        guard let tasks = try? serverTasks(at: base, text: task), let uid = tasks.first?["uid"] as? String,
+              let url = URL(string: base + "/api/reminders") else { return 0 }
+        var count = 0
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 10)) { data, _, _ in
+            if let data, let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                count = list.filter { ($0["entity_id"] as? String) == uid && ($0["status"] as? String) == "pending" }.count
+            }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 15)
+        return count
+    }
+}
+
+extension XCUIElement {
+    /// Deletes what is in a text field.
+    func clearText() {
+        typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+    }
 }
