@@ -45,9 +45,10 @@ struct SuggestionsView: View {
                 if let kind = item.kind { Chip(kind) }
             }
             Text(mentions(item)).font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+            // Tinted, not filled: fifty filled buttons down the list read as a wall of red.
             HStack(spacing: 12) {
                 Button { decide(item, .promote) } label: { Text("Create page") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .tint(palette.accent)
                 Button { decide(item, .dismiss) } label: { Text("Dismiss") }
                     .buttonStyle(.bordered)

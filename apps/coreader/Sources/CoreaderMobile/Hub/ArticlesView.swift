@@ -209,7 +209,9 @@ struct HubNotesView: View {
         Button { detail = row.note } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(HubRows.title(of: row)).font(Typo.ui(16)).foregroundStyle(palette.ink)
-                Label(HubRows.subtitle(of: row, now: Date()), systemImage: row.isPending ? "clock" : "note.text")
+                // Plain text, no icon: an icon here indented the line and the separator
+                // away from the title. A pending note already says "Waiting to send".
+                Text(HubRows.subtitle(of: row, now: Date()))
                     .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
             }
         }

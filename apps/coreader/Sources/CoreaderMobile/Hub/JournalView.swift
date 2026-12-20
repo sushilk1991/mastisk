@@ -53,7 +53,7 @@ struct JournalView: View {
 
     private func summary(_ day: HubJournalSummary?) -> String {
         guard let day else { return "Nothing logged yet" }
-        var parts = [day.logCount == 1 ? "1 line" : "\(day.logCount) lines"]
+        var parts = [day.logCount == 0 ? "Nothing logged" : day.logCount == 1 ? "1 line" : "\(day.logCount) lines"]
         if day.hasReflections { parts.append("reflection") }
         if let mood = day.mood { parts.append("mood \(mood) of 5") }
         return parts.joined(separator: " · ")

@@ -164,7 +164,7 @@ struct TasksView: View {
                     .accessibilityIdentifier("inbox-more")
             }
         } header: {
-            Text("Inbox · Mastisk was not sure, one tap files each").accessibilityIdentifier("tasks-header-inbox")
+            Text("Inbox · Tap where each one goes").accessibilityIdentifier("tasks-header-inbox")
         }
     }
 

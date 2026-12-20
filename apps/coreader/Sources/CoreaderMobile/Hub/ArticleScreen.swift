@@ -49,7 +49,7 @@ struct ArticleScreen: View {
                 }
                 if let errorText { Text(errorText).font(Typo.ui(13)).foregroundStyle(palette.danger) }
             }
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(20)
         }
