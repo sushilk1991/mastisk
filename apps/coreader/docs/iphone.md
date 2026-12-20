@@ -106,8 +106,8 @@ as `<NAME>`). Compiled out of Release builds; read from the launch environment o
 | --- | --- |
 | `COREADER_LIBRARY` | Absolute path of a fixture library. It is used as is and not synced. |
 | `COREADER_MASTISK_URL` | `https://host[:port]`, or plain `http://127.0.0.1:<port>` / `http://localhost:<port>` (loopback only). |
-| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`, `graph`, `graph.books`, `graph.focus:<article id>`, `insights`, `section:<name>[:<detail>]` (any section, optionally pushing a detail: `section:projects:<slug>`, `section:people:<slug>`, `section:inventory:<id>`, `section:content:<slug>`, `section:quotes:<id>`). |
-| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `ask:<title part>[\|<selection>]`, `status:<title part>=reading\|read\|to-read`, `sync`. |
+| `COREADER_DEBUG_ROUTE` | `library`, `book:<title part>`, `read:<title part>[@<0...1>]`, `notebook`, `hub.today`, `hub.articles`, `hub.article:<title part>`, `hub.notes`, `hub.tasks`, `hub.ask`, `hub.capture`, `hub.sync`, `settings`, `graph`, `graph.books`, `graph.focus:<article id>`, `insights`, `section:<name>[:<detail>]` (any section, optionally pushing a detail: `section:notes:<note id>`, `section:projects:<slug>`, `section:people:<slug>`, `section:inventory:<id>`, `section:content:<slug>`, `section:quotes:<id>`). |
+| `COREADER_DEBUG_ACTIONS` | `;`-separated: `note:<text>`, `capture:<text>`, `task:<text>`, `check:<task part>`, `uncheck:<task part>`, `booknote:<title part>\|<text>`, `ask:<title part>[\|<selection>]`, `follow:<link>` (`/a/<id>`, `/notes/<id>`, an address: what a tap on that link does), `status:<title part>=reading\|read\|to-read`, `sync`. |
 | `COREADER_DEBUG_LOG` | Absolute path; one state line is written there after the actions. |
 
 Plain-http loopback needs `NSAllowsLocalNetworking`. A build-phase script adds it to the built

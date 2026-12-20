@@ -103,15 +103,20 @@ struct MarkdownBlockView: View {
 /// something to tap.
 struct InlineText: View {
     let markdown: String
+    /// False where the text sits inside a tappable row: a link then reads as a name, not as something to tap.
+    let underlinesLinks: Bool
     @Environment(\.palette) private var palette
-    init(_ markdown: String) { self.markdown = markdown }
+    init(_ markdown: String, underlinesLinks: Bool = true) {
+        self.markdown = markdown
+        self.underlinesLinks = underlinesLinks
+    }
 
     var body: Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var attributed = try? AttributedString(markdown: markdown, options: options) else { return Text(markdown) }
         for range in attributed.runs.filter({ $0.link != nil }).map(\.range) {
             attributed[range].foregroundColor = palette.accent
-            attributed[range].underlineStyle = .single
+            if underlinesLinks { attributed[range].underlineStyle = .single }
         }
         return Text(attributed)
     }

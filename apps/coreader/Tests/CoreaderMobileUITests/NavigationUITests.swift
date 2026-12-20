@@ -18,7 +18,7 @@ final class NavigationUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @discardableResult
-    private func launch(route: String) throws -> XCUIApplication {
+    private func launch(route: String, actions: String? = nil) throws -> XCUIApplication {
         guard let library = env["COREADER_LIBRARY"], let mastisk = env["COREADER_MASTISK_URL"], !library.isEmpty, !mastisk.isEmpty else {
             throw XCTSkip("COREADER_LIBRARY and COREADER_MASTISK_URL are not set")
         }
@@ -26,6 +26,7 @@ final class NavigationUITests: XCTestCase {
         app.launchEnvironment["COREADER_LIBRARY"] = library
         app.launchEnvironment["COREADER_MASTISK_URL"] = mastisk
         app.launchEnvironment["COREADER_DEBUG_ROUTE"] = route
+        if let actions { app.launchEnvironment["COREADER_DEBUG_ACTIONS"] = actions }
         app.launch()
         self.app = app
         return app
@@ -138,7 +139,8 @@ final class NavigationUITests: XCTestCase {
     func testATodayThreadOpensOnTodayAndBackReturnsToIt() throws {
         try launch(route: "hub.today")
         let thread = element("digest-thread")
-        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 40) || app.tabBars.buttons["Today"].waitForExistence(timeout: 5))
+        // The digest loads, and its threads are further down: wait for the screen, then scroll to them.
+        _ = thread.waitForExistence(timeout: 15)
         scroll(to: thread, in: 14)
         thread.tap()
         _ = title()
@@ -221,5 +223,41 @@ final class NavigationUITests: XCTestCase {
         shot("graph-opened")
         back()
         XCTAssertTrue(element("graph-open").waitForExistence(timeout: 10), "Back did not return to the graph")
+    }
+
+    /// A link followed while a book is open, with its Ask sheet over it (the one place a page
+    /// would have opened behind a cover): the sheet and the book close and the page is on the stack.
+    func testALinkFromTheAskSheetOverABookOpensThePage() throws {
+        let book = try require("UITEST_BOOK")
+        try launch(route: "read:\(book)", actions: "ask:\(book);follow:/a/\(try require("UITEST_ARTICLE"))")
+        XCTAssertTrue(element("article-title").waitForExistence(timeout: 60), "the page did not open")
+        XCTAssertFalse(element("reader-surface").exists, "the book is still open over the page")
+        XCTAssertFalse(app.textFields["Ask something"].exists, "the Ask sheet is still up")
+        shot("ask-sheet-link")
+        back()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        shot("ask-sheet-link-back")
+    }
+
+    /// A [[wiki link]] in a Notebook note reads as its name, not as brackets.
+    func testANotebookNoteShowsItsLinkAsAName() throws {
+        let book = try require("UITEST_BOOK")
+        try launch(route: "notebook", actions: "booknote:\(book)|See [[AI evaluation|ai-evaluation]] for the rest")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'See AI evaluation for the rest'")).firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '[['")).firstMatch.exists, "raw wiki brackets are showing")
+        shot("notebook-link")
+    }
+
+    /// A note from the Notes list is a page on the stack: Back returns to the list.
+    func testANoteFromTheNotesListOpensAndBackReturnsToTheList() throws {
+        try launch(route: "hub.notes")
+        let row = element("hub-note-row")
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no notes were listed")
+        XCTAssertFalse(row.label.isEmpty)
+        row.tap()
+        XCTAssertTrue(element("ask-about-note").waitForExistence(timeout: 20), "the note did not open")
+        shot("notes-list-note")
+        back()
+        XCTAssertTrue(element("hub-note-row").waitForExistence(timeout: 10), "Back did not return to the list")
     }
 }

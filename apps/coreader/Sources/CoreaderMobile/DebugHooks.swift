@@ -156,6 +156,10 @@ extension AppModel {
             }
             ask(scope: .book(entry), selection: selection)
             return "done"
+        case .follow(let link):
+            guard let target = LinkTarget.parse(link) else { return "error: not a link" }
+            follow(target)
+            return "done"
         case .bookNote(let title, let text):
             guard let writer, let entry = DebugLaunch.firstMatch(title, in: books, by: { $0.book.title }) else {
                 return "error: no book matching \(title)"

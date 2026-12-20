@@ -65,7 +65,7 @@ struct AnnotationRow: View {
                 if !annotation.note.isEmpty {
                     // Notes are Markdown: *emphasis* shows as italics, not asterisks, and a
                     // [[wiki link]] reads as its name.
-                    InlineText(MarkdownBlocks.inline(annotation.note))
+                    InlineText(MarkdownBlocks.inline(annotation.note), underlinesLinks: false)
                         .font(Typo.ui(14)).foregroundStyle(palette.ink).lines(4)
                 }
                 if let label = annotation.locator.label ?? annotation.chapter {

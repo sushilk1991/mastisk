@@ -27,6 +27,37 @@ import Testing
         #expect(MarkdownBlocks.inline("See [[prompt-caching]].") == "See [Prompt caching](/a/prompt-caching).")
     }
 
+    /// Every way a wiki link is written in the real wiki: `[[label|id]]` (most), `[[id|Label]]`
+    /// (a few), `[[Page]]`, and ids whose title is not what the id reads as.
+    @Test func wikiLinksResolveBothOrdersAndCarryTheirName() {
+        #expect(MarkdownBlocks.inline("[[AI evaluation|ai-evaluation]]") == "[AI evaluation](/a/ai-evaluation?title=AI%20evaluation)")
+        #expect(MarkdownBlocks.inline("[[baked data pattern|baked-data-pattern]]") == "[baked data pattern](/a/baked-data-pattern?title=baked%20data%20pattern)")
+        #expect(MarkdownBlocks.inline("[[guard-regret-guided-harness|GUARD]]") == "[GUARD](/a/guard-regret-guided-harness?title=GUARD)")
+        #expect(MarkdownBlocks.inline("[[The delivered-file note|note-002901-delivered-file-conformance-for-media-gen]]")
+                == "[The delivered-file note](/a/note-002901-delivered-file-conformance-for-media-gen?title=The%20delivered-file%20note)")
+        #expect(MarkdownBlocks.inline("[[Claude Code]]") == "[Claude Code](/a/claude-code?title=Claude%20Code)")
+        #expect(MarkdownBlocks.inline("[[OPQ|optimal-product-quantization]]") == "[OPQ](/a/optimal-product-quantization?title=OPQ)")
+        // The label in the address survives the trip through LinkTarget, with its odd characters.
+        let address = MarkdownCleaner.articleAddress(id: "a-b", title: "Q&A (draft) = 100%")
+        #expect(LinkTarget.parse(address) == .article("a-b", title: "Q&A (draft) = 100%"))
+    }
+
+    @Test func aNoteListsThePagesItLinksTo() {
+        let links = MarkdownBlocks.pageLinks(in: "See [[AI evaluation|ai-evaluation]], [the ledger](/a/ledger-1) and [[AI evaluation|ai-evaluation]] again; [web](https://x.test) is not a page.")
+        #expect(links == [.init(id: "ai-evaluation", title: "AI evaluation"), .init(id: "ledger-1", title: "the ledger")])
+        #expect(MarkdownBlocks.pageLinks(in: "no links").isEmpty)
+    }
+
+    @Test func aLinkWhoseIdIsMissingIsFoundByItsName() {
+        func hit(_ kind: String, _ id: String, _ title: String) -> HubSearchResult {
+            try! JSONDecoder().decode(HubSearchResult.self, from: Data(#"{"kind":"\#(kind)","id":"\#(id)","title":"\#(title)"}"#.utf8))
+        }
+        let hits = [hit("note", "12", "LLM cascade"), hit("article", "llm-cascades", "LLM cascades"), hit("article", "cascade-llm", "Cascade of LLMs")]
+        #expect(HubRows.articleID(forLink: "llm cascades", in: hits) == "llm-cascades")
+        #expect(HubRows.articleID(forLink: "LLM cascade", in: hits) == nil)
+        #expect(HubRows.articleID(forLink: "Cascade of LLMs ", in: hits) == "cascade-llm")
+    }
+
     @Test func frontMatterAndCommentsAreHidden() {
         let note = "---\nid: note-1\ntitle: A: B\ntags:\n  - x\n---\n\n# Title\n<!-- agent: skip -->\nText <!-- inline --> here.\n<!--\nmulti\nline\n-->\nEnd"
         #expect(MarkdownBlocks.parse(note) == [.heading(level: 1, text: "Title"), .paragraph("Text  here."), .paragraph("End")])
