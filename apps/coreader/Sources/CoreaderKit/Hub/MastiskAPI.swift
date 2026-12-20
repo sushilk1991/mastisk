@@ -196,9 +196,9 @@ public struct MastiskAPI: Sendable {
     }
 
     @discardableResult
-    public func createNote(text: String, source: HubNoteSource = .pwa, idempotencyKey: String) async throws -> HubCreatedNote {
-        struct Body: Encodable { var text: String; var source: HubNoteSource }
-        return try await acceptedObject(HubCreatedNote.self, .post, "/api/notes", body: Body(text: text, source: source), key: idempotencyKey)
+    public func createNote(text: String, source: HubNoteSource = .pwa, context: HubNoteContext? = nil, idempotencyKey: String) async throws -> HubCreatedNote {
+        struct Body: Encodable { var text: String; var source: HubNoteSource; var context: HubNoteContext? }
+        return try await acceptedObject(HubCreatedNote.self, .post, "/api/notes", body: Body(text: text, source: source, context: context), key: idempotencyKey)
     }
 
     /// Mastisk soft-deletes the note.

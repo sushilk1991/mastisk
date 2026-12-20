@@ -280,6 +280,19 @@ public struct HubCreatedNote: Sendable, Equatable, Decodable {
 /// What `POST /api/notes` accepts as `source`.
 public enum HubNoteSource: String, Sendable, Codable { case pwa, cli }
 
+/// What a note answers: the page and the question on it (`POST /api/notes` `context`).
+public struct HubNoteContext: Sendable, Equatable, Codable {
+    public var articleID: String
+    public var sectionHeading: String
+    public var questionHTML: String
+    public init(articleID: String, sectionHeading: String, questionHTML: String) {
+        self.articleID = articleID
+        self.sectionHeading = sectionHeading
+        self.questionHTML = questionHTML
+    }
+    enum CodingKeys: String, CodingKey { case articleID = "article_id", sectionHeading = "section_heading", questionHTML = "question_html" }
+}
+
 // MARK: Tasks
 
 /// A task from `/api/tasks`: tasks/sync.py `_task_row` (a `tasks` table row).

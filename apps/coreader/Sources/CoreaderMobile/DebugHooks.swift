@@ -123,7 +123,8 @@ extension AppModel {
         switch section {
         case .today: detail == "history" ? .digestHistory : .digestDay(detail)
         case .journal: .journalDay(detail)
-        case .learning: Int(detail).map(AppRoute.learningGoal)
+        case .learning:
+            detail.hasPrefix("lesson-") ? Int(detail.dropFirst(7)).map(AppRoute.lesson) : Int(detail).map(AppRoute.learningGoal)
         case .roundtables: Int(detail).map(AppRoute.roundtable)
         default: nil
         }

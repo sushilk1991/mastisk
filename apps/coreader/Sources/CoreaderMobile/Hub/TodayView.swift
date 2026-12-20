@@ -10,6 +10,7 @@ struct TodayView: View {
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @State private var choosingFocus = false
+    @State private var guru = GuruGlance()
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -30,6 +31,7 @@ struct TodayView: View {
                             StatTiles(figures.map { ("\($0.value)", $0.label) }, tileIdentifier: "today-stat")
                         }
                     }
+                    GuruTodaySection(glance: guru)
                     let sections = TodayExtrasSections(extras: extras, todos: todos.state.value ?? [], choosingFocus: $choosingFocus)
                     sections
                     todaySection
@@ -84,6 +86,7 @@ struct TodayView: View {
             await model.loadIfStale()
             await todos.loadIfStale()
             await extras.load()
+            await guru.load(app)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -121,6 +124,7 @@ struct TodayView: View {
         await model.reload()
         await todos.reload()
         await extras.reload()
+        await guru.load(app)
         await app.refreshStatus()
         // So today's threads read offline.
         await app.hub?.prefetchDigestArticles()
