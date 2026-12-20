@@ -232,7 +232,12 @@ private struct TopCard: View {
     }
 
     private static func intent(for t: CGSize) -> QuestionDeckModel.Outcome? {
-        QuestionTriage.swipeOutcome(width: t.width, height: t.height, threshold: threshold)
+        switch QuestionTriage.swipeOutcome(width: t.width, height: t.height, threshold: threshold) {
+        case .answered?: .answered
+        case .snoozed?: .snoozed
+        case .dismissed?: .dismissed
+        case nil: nil
+        }
     }
 
     /// The colour and word the card takes on while it is dragged.
