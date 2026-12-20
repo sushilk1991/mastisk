@@ -21,6 +21,7 @@ struct SectionRouter: View {
         case .insights: InsightsScreen()
         case .capture: CaptureView()
         case .settings: SettingsView()
+        case .suggestions: HubPage(.suggestions) { screens, openSync in SuggestionsView(model: screens.suggestions, openSync: openSync) }
         case .openQuestions: HubPage(.openQuestions) { screens, openSync in OpenQuestionsView(model: screens.openQuestions, openSync: openSync) }
         case .search: HubPage(.search) { _, _ in SearchView() }
         case .journal: HubPage(.journal) { screens, openSync in JournalView(model: screens.journal, openSync: openSync) }

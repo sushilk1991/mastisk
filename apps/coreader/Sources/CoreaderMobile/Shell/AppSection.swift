@@ -8,6 +8,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case journal
     case search
     case openQuestions
+    case suggestions
     /// Compact width only: the list of every section that has no tab of its own.
     case more
 
@@ -26,6 +27,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "Insights"
         case .capture: "Capture"
         case .settings: "Settings"
+        case .suggestions: "Suggestions"
         case .openQuestions: "Open questions"
         case .search: "Search"
         case .journal: "Journal"
@@ -46,6 +48,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .insights: "chart.bar.xaxis"
         case .capture: "square.and.pencil"
         case .settings: "gearshape"
+        case .suggestions: "lightbulb"
         case .openQuestions: "questionmark.bubble"
         case .search: "magnifyingglass"
         case .journal: "book.closed"
@@ -70,6 +73,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .search]),
         Group(title: "Think", sections: [.journal, .openQuestions]),
+        Group(title: "Explore", sections: [.suggestions]),
         Group(title: "App", sections: [.capture, .settings]),
     ]
 }
