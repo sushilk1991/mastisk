@@ -61,6 +61,13 @@ final class HubScreens {
     let tasks: HubListModel<[HubTaskRow]>
     /// What Mastisk was unsure about, and captures still waiting to be sent.
     let inbox: HubListModel<[HubInboxRow]>
+    let todayExtras: TodayExtras
+    let journal: HubListModel<[HubJournalSummary]>
+    let openQuestions: HubListModel<HubOpenQuestions>
+    let suggestions: HubListModel<[HubWikiSuggestion]>
+    let learning: HubListModel<HubLearning>
+    let podcasts: HubListModel<[HubPodcast]>
+    let roundtables: HubListModel<[HubRoundtable]>
     /// Kept here so the conversation survives switching sections.
     let ask: AskSession
 
@@ -72,6 +79,13 @@ final class HubScreens {
         notes = HubListModel(cached: { await hub.cachedNotes() }, refresh: { try await hub.refreshNotes() })
         tasks = HubListModel(cached: { await hub.cachedTasks() }, refresh: { try await hub.refreshTasks() })
         inbox = HubListModel(cached: { await hub.cachedInbox() }, refresh: { try await hub.refreshInbox() })
+        todayExtras = TodayExtras(hub: hub)
+        journal = HubListModel(cached: { await hub.cachedJournalList() }, refresh: { try await hub.refreshJournalList() })
+        openQuestions = HubListModel(cached: { await hub.cachedOpenQuestions() }, refresh: { try await hub.refreshOpenQuestions() })
+        suggestions = HubListModel(cached: { await hub.cachedWikiSuggestions() }, refresh: { try await hub.refreshWikiSuggestions() })
+        learning = HubListModel(cached: { await hub.cachedLearning() }, refresh: { try await hub.refreshLearning() })
+        podcasts = HubListModel(cached: { await hub.cachedPodcasts() }, refresh: { try await hub.refreshPodcasts() })
+        roundtables = HubListModel(cached: { await hub.cachedRoundtables() }, refresh: { try await hub.refreshRoundtables() })
     }
 
     func showCurrent() async {

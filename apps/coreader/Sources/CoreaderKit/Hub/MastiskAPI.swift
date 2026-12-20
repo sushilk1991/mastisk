@@ -236,7 +236,7 @@ public struct MastiskAPI: Sendable {
 
     // MARK: Plumbing
 
-    private func get<T: Decodable>(_ type: T.Type, _ path: String, query: [String: String] = [:], timeout: TimeInterval = 15) async throws -> T {
+    func get<T: Decodable>(_ type: T.Type, _ path: String, query: [String: String] = [:], timeout: TimeInterval = 15) async throws -> T {
         try await decode(type, from: send(.get, path, query: query, timeout: timeout))
     }
 
@@ -252,9 +252,9 @@ public struct MastiskAPI: Sendable {
         return try decode(type, from: response)
     }
 
-    private func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
+    func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
 
-    private func send(_ method: HubRequest.Method, _ path: String, query: [String: String] = [:], body: Data? = nil,
+    func send(_ method: HubRequest.Method, _ path: String, query: [String: String] = [:], body: Data? = nil,
                       key: String? = nil, timeout: TimeInterval = 15) async throws -> HubResponse {
         var headers: [String: String] = [:]
         if let key { headers[HubRequest.idempotencyHeader] = key }
@@ -266,7 +266,7 @@ public struct MastiskAPI: Sendable {
         return response
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from response: HubResponse) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from response: HubResponse) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: response.body)
         } catch {

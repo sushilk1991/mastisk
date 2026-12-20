@@ -6,8 +6,10 @@ struct TodayView: View {
     let model: HubListModel<HubDigest>
     /// Today's to-dos come from the same list as the To-dos page.
     let todos: HubListModel<[HubTaskRow]>
+    let extras: TodayExtras
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
+    @State private var choosingFocus = false
     @Environment(\.palette) private var palette
     /// The stat tiles wrap onto as many rows as the width and text size need, so none is
     /// ever cut off at the edge.
@@ -36,7 +38,10 @@ struct TodayView: View {
                             }
                         }
                     }
+                    let sections = TodayExtrasSections(extras: extras, todos: todos.state.value ?? [], choosingFocus: $choosingFocus)
+                    sections
                     todaySection
+                    sections.attentionSections
                     Section {
                         NavigationLink(value: AppRoute.section(.insights)) {
                             ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)
@@ -67,11 +72,15 @@ struct TodayView: View {
                 .accessibilityIdentifier("today-list")
                 .pageBackground(palette)
                 .refreshable { await refresh() }
+                .sheet(isPresented: $choosingFocus) {
+                    FocusPicker(extras: extras, todos: todos.state.value ?? []).environment(\.palette, palette)
+                }
             }
         }
         .task {
             await model.loadIfStale()
             await todos.loadIfStale()
+            await extras.load()
         }
     }
 
@@ -100,6 +109,7 @@ struct TodayView: View {
     private func refresh() async {
         await model.reload()
         await todos.reload()
+        await extras.reload()
         await app.refreshStatus()
         // So today's threads read offline.
         await app.hub?.prefetchDigestArticles()

@@ -10,7 +10,7 @@ struct SectionRouter: View {
 
     var body: some View {
         switch section {
-        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, todos: screens.tasks, openSync: openSync) }
+        case .today: HubPage(.today) { screens, openSync in TodayView(model: screens.digest, todos: screens.tasks, extras: screens.todayExtras, openSync: openSync) }
         case .library: LibraryView()
         case .notebook: NotebookView()
         case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, inbox: screens.inbox, openSync: openSync) }

@@ -358,7 +358,7 @@ public actor HubStore {
 
     /// `isOffline` here means the last attempt to reach Mastisk failed, which is all a cache
     /// read can know.
-    private func cached<T: Codable & Sendable & Equatable>(_ key: String) -> HubSnapshot<T>? {
+    func cached<T: Codable & Sendable & Equatable>(_ key: String) -> HubSnapshot<T>? {
         guard let entry = cache.read(key) else { return nil }
         guard let value = try? JSONDecoder().decode(T.self, from: entry.body) else {
             cache.remove(key)
@@ -370,7 +370,7 @@ public actor HubStore {
     /// Fetches, caches and returns. If Mastisk cannot be reached, returns the cache instead
     /// (flagged offline), or throws when there is none. Any other failure throws: the
     /// server answered, and pretending otherwise would hide a real problem.
-    private func refreshed<T: Codable & Sendable & Equatable>(_ key: String, fetch: () async throws -> T) async throws -> HubSnapshot<T> {
+    func refreshed<T: Codable & Sendable & Equatable>(_ key: String, fetch: () async throws -> T) async throws -> HubSnapshot<T> {
         do {
             let value = try await fetch()
             let at = now()
