@@ -54,16 +54,7 @@ struct TodayView: View {
                     Section(HubRows.digestThreadsHeader(digest)) {
                         let rows = HubRows.digestThreads(digest)
                         if rows.isEmpty { Text("Nothing surfaced today.").foregroundStyle(palette.secondary) }
-                        ForEach(rows) { row in
-                            NavigationLink(value: AppRoute.article(ArticleRoute(id: row.id, title: row.title))) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink)
-                                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                                    if !row.preview.isEmpty { Text(row.preview).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(3) }
-                                    if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1) }
-                                }
-                            }
-                        }
+                        ForEach(rows) { DigestThreadCell(row: $0) }
                     }
                     if !digest.queue.isEmpty {
                         Section("Queued by agents") {
@@ -99,21 +90,32 @@ struct TodayView: View {
         // A to-do in the Top 3 focus is not listed twice.
         let focused = Set(extras.focus.map(\.uid))
         let due = TodoAgenda(todos.state.value ?? [], today: today).today.filter { !focused.contains($0.task.uid) }
-        Section {
-            if due.isEmpty {
-                Text(todos.state.value == nil ? "To-dos have not loaded yet." : "Nothing due today.").foregroundStyle(palette.secondary)
-                    .accessibilityIdentifier("today-todos-empty")
-            }
-            ForEach(due.prefix(5)) { row in
-                TodoRowView(row: row, today: today, showsDay: true, onEdit: nil, onToggle: { Task { _ = await TodoWriter(app: app).toggle(row) } })
-            }
-            Button { app.show(.todos) } label: {
-                HStack { Text(due.count > 5 ? "All to-dos (\(due.count - 5) more today)" : "All to-dos"); Spacer(); Image(systemName: "chevron.right").font(.caption) }
+        if due.isEmpty {
+            // Nothing to list: one muted row that still leads to the to-dos.
+            Section {
+                Button { app.show(.todos) } label: {
+                    HStack {
+                        Text(todos.state.value == nil ? "To-dos have not loaded yet." : "Nothing due today.").foregroundStyle(palette.secondary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary)
+                    }
                     .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("today-all-todos")
             }
-            .accessibilityIdentifier("today-all-todos")
-        } header: {
-            Text("To-dos today").accessibilityIdentifier("today-todos-header")
+        } else {
+            Section {
+                ForEach(due.prefix(5)) { row in
+                    TodoRowView(row: row, today: today, showsDay: true, onEdit: nil, onToggle: { Task { _ = await TodoWriter(app: app).toggle(row) } })
+                }
+                Button { app.show(.todos) } label: {
+                    HStack { Text(due.count > 5 ? "All to-dos (\(due.count - 5) more today)" : "All to-dos"); Spacer(); Image(systemName: "chevron.right").font(.caption) }
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("today-all-todos")
+            } header: {
+                Text("To-dos today").accessibilityIdentifier("today-todos-header")
+            }
         }
     }
 

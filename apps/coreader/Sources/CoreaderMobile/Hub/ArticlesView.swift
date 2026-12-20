@@ -264,7 +264,7 @@ private struct HubNoteDetail: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    MarkdownView(markdown: text)
+                    MarkdownView(markdown: HumanText.body(text))
                     if loaded == nil, failed {
                         Text("The full text needs Mastisk. This is the summary saved on the phone.")
                             .font(Typo.ui(12)).foregroundStyle(palette.tertiary)

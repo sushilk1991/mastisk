@@ -40,12 +40,16 @@ struct HubPage<Content: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if app.screens != nil {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { app.hubSheet = .sync } label: {
-                        Label("Sync", systemImage: syncIcon)
+                // Pull to refresh does the refreshing; this button only appears when there is
+                // something to look at (offline, waiting or refused changes).
+                if !syncValue.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { app.hubSheet = .sync } label: {
+                            Label("Sync", systemImage: syncIcon)
+                        }
+                        .accessibilityValue(syncValue)
+                        .accessibilityIdentifier("sync-button")
                     }
-                    .accessibilityValue(syncValue)
-                    .accessibilityIdentifier("sync-button")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { app.hubSheet = .capture } label: { Label("Capture", systemImage: "plus") }

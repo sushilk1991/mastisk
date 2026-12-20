@@ -109,15 +109,7 @@ struct DigestDayView: View {
                 Section(HubRows.digestThreadsHeader(digest)) {
                     let rows = HubRows.digestThreads(digest)
                     if rows.isEmpty { Text("Nothing surfaced that day.").foregroundStyle(palette.secondary) }
-                    ForEach(rows) { row in
-                        NavigationLink(value: AppRoute.article(ArticleRoute(id: row.id, title: row.title))) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.title).font(Typo.display(16, weight: .semibold)).foregroundStyle(palette.ink).lines(2)
-                                if !row.preview.isEmpty { Text(row.preview).font(Typo.ui(14)).foregroundStyle(palette.secondary).lines(3) }
-                                if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1) }
-                            }
-                        }
-                    }
+                    ForEach(rows) { DigestThreadCell(row: $0) }
                 }
             } else if let problem {
                 Section { Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger) }

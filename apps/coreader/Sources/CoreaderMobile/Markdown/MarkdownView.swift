@@ -78,15 +78,21 @@ struct MarkdownBlockView: View {
 }
 
 /// Inline Markdown (bold, italics, links, code) as the system renders it; text it cannot
-/// parse shows as it is.
+/// parse shows as it is. Every link is the accent colour and underlined, so it reads as
+/// something to tap.
 struct InlineText: View {
     let markdown: String
+    @Environment(\.palette) private var palette
     init(_ markdown: String) { self.markdown = markdown }
 
     var body: Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        if let attributed = try? AttributedString(markdown: markdown, options: options) { return Text(attributed) }
-        return Text(markdown)
+        guard var attributed = try? AttributedString(markdown: markdown, options: options) else { return Text(markdown) }
+        for range in attributed.runs.filter({ $0.link != nil }).map(\.range) {
+            attributed[range].foregroundColor = palette.accent
+            attributed[range].underlineStyle = .single
+        }
+        return Text(attributed)
     }
 }
 
@@ -144,7 +150,9 @@ private struct TableBlockView: View {
     let header: [String]
     let rows: [[String]]
     @Environment(\.palette) private var palette
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @ScaledMetric(relativeTo: .subheadline) private var characterWidth: CGFloat = 7.5
+    @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 84
 
     /// Each column is as wide as its longest cell, between 56 and 240 points; longer text
     /// wraps. Fixed widths keep the rows from overlapping inside the sideways scroll.
@@ -154,6 +162,35 @@ private struct TableBlockView: View {
     }
 
     var body: some View {
+        if sizeClass == .compact, header.count > 2 { stacked } else { grid }
+    }
+
+    /// On a phone a wide table would clip or scroll sideways: each row becomes a card with
+    /// its first cell as the title and one "column: value" line for each of the others.
+    private var stacked: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading, spacing: 4) {
+                    InlineText(row.first ?? "").font(Typo.ui(15, weight: .semibold)).foregroundStyle(palette.ink)
+                    ForEach(Array(row.enumerated().dropFirst()), id: \.offset) { column, cell in
+                        if !MarkdownBlocks.plainText(cell).isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(header.indices.contains(column) ? MarkdownBlocks.plainText(header[column]) : "")
+                                    .font(Typo.ui(12)).foregroundStyle(palette.tertiary).frame(width: labelWidth, alignment: .leading)
+                                InlineText(cell).font(Typo.ui(14)).foregroundStyle(palette.ink)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .accessibilityIdentifier("markdown-table")
+    }
+
+    private var grid: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow { ForEach(Array(header.enumerated()), id: \.offset) { column, cell in cellView(cell, column: column, bold: true) } }

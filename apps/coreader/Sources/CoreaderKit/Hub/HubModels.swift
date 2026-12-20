@@ -164,6 +164,7 @@ public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
         public var id: String
         public var label: String?
         public var weight: Double?
+        public init(id: String, label: String?, weight: Double? = nil) { self.id = id; self.label = label; self.weight = weight }
     }
     public struct Source: Sendable, Equatable, Codable {
         public var kind: String?
@@ -231,6 +232,8 @@ public struct HubTweetThread: Sendable, Equatable, Decodable, Identifiable {
 
     /// Still being written: the screen polls until it is not.
     public var isWorking: Bool { status == .pending || status == .running }
+
+    public var createdDate: Date? { HubDate.parse(createdAt) }
 
     /// The thread as one text, a blank line between posts.
     public var allText: String { posts.joined(separator: "\n\n") }

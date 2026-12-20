@@ -28,6 +28,7 @@ struct SectionRouter: View {
         case .openQuestions: HubPage(.openQuestions) { screens, openSync in OpenQuestionsView(model: screens.openQuestions, openSync: openSync) }
         case .search: HubPage(.search) { _, _ in SearchView() }
         case .journal: HubPage(.journal) { screens, openSync in JournalView(model: screens.journal, openSync: openSync) }
+        case .threads: HubPage(.threads) { _, _ in ThreadsView() }
         case .more: MoreView()
         }
     }
@@ -48,6 +49,7 @@ struct RouteDestination: View {
         case .digestHistory: DigestHistoryView()
         case .digestDay(let day): DigestDayView(day: day)
         case .journalDay(let day): JournalDayScreen(day: day)
+        case .tweetThread(let id): ThreadDraftView(id: id)
         }
     }
 }
