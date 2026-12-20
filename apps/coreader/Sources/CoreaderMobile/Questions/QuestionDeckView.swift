@@ -48,7 +48,7 @@ private struct DeckContent: View {
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
         }
-        .overlay(alignment: .bottom) { toast }
+        .overlay(alignment: .top) { toast }
         .searchable(text: $model.text, prompt: "Search questions")
         .onSubmit(of: .search) { Task { await model.reload() } }
         .onChange(of: model.text) { _, text in if text.isEmpty { Task { await model.reload() } } }
@@ -123,8 +123,8 @@ private struct DeckContent: View {
                             .transition(.identity)
                     } else {
                         QuestionCardFace(card: card)
-                            .scaleEffect(1 - 0.04 * CGFloat(depth), anchor: .top)
-                            .offset(y: 14 * CGFloat(depth))
+                            .scaleEffect(1 - 0.03 * CGFloat(depth), anchor: .top)
+                            .offset(y: 26 * CGFloat(depth))
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -166,8 +166,8 @@ private struct DeckContent: View {
             .padding(.horizontal, 18).frame(minHeight: 44)
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().stroke(palette.rule))
-            .padding(.bottom, 92)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(.top, 96)
+            .transition(.move(edge: .top).combined(with: .opacity))
             .accessibilityIdentifier("deck-toast")
         }
     }

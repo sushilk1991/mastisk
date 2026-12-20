@@ -67,12 +67,6 @@ struct GuruHomeView: View {
             }
         }
         .onDisappear { writer.stop() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { creating = true } label: { Label("New goal", systemImage: "plus.circle") }
-                    .accessibilityIdentifier("guru-new-goal")
-            }
-        }
         .sheet(isPresented: $creating) {
             NewGoalSheet { await reload() }.environment(\.palette, palette)
         }
@@ -130,6 +124,12 @@ enum GuruText {
         return parts.joined(separator: " · ")
     }
 
+    /// "Topic · " unless the lesson is titled the same.
+    static func topicPrefix(_ lesson: GuruLesson) -> String {
+        guard let topic = lesson.goalTopic, topic.caseInsensitiveCompare(lesson.title) != .orderedSame else { return "" }
+        return topic + " · "
+    }
+
     /// Reading time at about 200 words a minute, at least a minute.
     static func minutes(_ lesson: GuruLesson) -> Int {
         let words = lesson.sections.reduce(0) { $0 + $1.body.split(whereSeparator: \.isWhitespace).count }
@@ -169,7 +169,7 @@ final class LessonWriter {
                     if job.status == "failed" { state = .failed(job.error ?? "Guru could not write it."); return }
                     // The lesson commits just before the job is marked done; allow a couple of looks.
                     jobEnded += 1
-                    if jobEnded > 2 { state = .failed("Guru had nothing new to teach yet. Its syllabus may still be planned."); return }
+                    if jobEnded > 2 { state = .failed("Guru has nothing new to teach right now. Start a goal for more lessons."); return }
                 }
                 try? await Task.sleep(for: .seconds(4))
                 if Task.isCancelled { return }
@@ -191,6 +191,7 @@ struct TodayLessonCard: View {
     let writer: LessonWriter
     let onNewGoal: () -> Void
     let onWrite: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -198,11 +199,9 @@ struct TodayLessonCard: View {
             Text("Today's lesson").sectionLabel(palette)
             if let lesson = today?.lesson {
                 Text(lesson.title).font(Typo.display(22, weight: .semibold)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
-                Text("\(lesson.goalTopic.map { "\($0) · " } ?? "")Day \(lesson.dayNumber) · \(GuruText.minutes(lesson)) min read")
+                Text("\(GuruText.topicPrefix(lesson))Day \(lesson.dayNumber) · \(GuruText.minutes(lesson)) min read")
                     .font(Typo.ui(13)).foregroundStyle(palette.secondary).lines(2)
-                NavigationLink(value: AppRoute.lesson(lesson.id)) {
-                    Text(lesson.isCompleted ? "Read again" : "Start lesson")
-                }
+                Button(lesson.isCompleted ? "Read again" : "Start lesson") { app.show(.learning, pushing: [.lesson(lesson.id)]) }
                 .buttonStyle(PrimaryButtonStyle(fill: palette.accentFill))
                 .accessibilityIdentifier("guru-start-lesson")
             } else if learning.goals.isEmpty {
@@ -213,6 +212,10 @@ struct TodayLessonCard: View {
             } else if learning.goals.allSatisfy({ $0.isPlanning || $0.syllabusError != nil }) {
                 Text("Guru is planning your syllabus.").font(Typo.display(20, weight: .semibold)).foregroundStyle(palette.ink)
                 Text("Lessons start once it has.").font(Typo.ui(14)).foregroundStyle(palette.secondary)
+            } else if learning.dueReviews == 0, learning.goals.allSatisfy({ $0.totalConcepts > 0 && $0.taughtConcepts >= $0.totalConcepts }) {
+                Text("You have taught everything.").font(Typo.display(22, weight: .semibold)).foregroundStyle(palette.ink)
+                Text("Every concept in your goals has a lesson. Start a new goal for more.").font(Typo.ui(14)).foregroundStyle(palette.secondary)
+                Button("Start a goal", action: onNewGoal).buttonStyle(PrimaryButtonStyle(fill: palette.accentFill))
             } else {
                 Text("No lesson yet today.").font(Typo.display(22, weight: .semibold)).foregroundStyle(palette.ink)
                 switch writer.state {

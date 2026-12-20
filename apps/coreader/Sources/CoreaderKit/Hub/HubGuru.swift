@@ -30,12 +30,31 @@ public struct GuruSection: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// One key point of the answer key and whether the answer met it, with the words that showed it.
+public struct GuruEvidence: Sendable, Equatable, Codable {
+    public var keyPoint: String
+    public var met: Bool
+    public var quote: String
+    public init(keyPoint: String, met: Bool, quote: String = "") {
+        self.keyPoint = keyPoint
+        self.met = met
+        self.quote = quote
+    }
+    enum CodingKeys: String, CodingKey { case keyPoint = "key_point", met, quote }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        keyPoint = try c.decodeIfPresent(String.self, forKey: .keyPoint) ?? ""
+        met = try c.decodeIfPresent(Bool.self, forKey: .met) ?? false
+        quote = try c.decodeIfPresent(String.self, forKey: .quote) ?? ""
+    }
+}
+
 /// What Guru said about an answer, revealed only once it is graded.
 public struct GuruGrade: Sendable, Equatable, Codable {
     /// 1 Again, 2 Hard, 3 Good, 4 Easy.
     public var rating: Int
     public var feedback: String
-    public var evidence: [String]
+    public var evidence: [GuruEvidence]
     public var keyPoints: [String]
     public var modelAnswer: String
     /// "llm", "self" or "override".
@@ -47,7 +66,7 @@ public struct GuruGrade: Sendable, Equatable, Codable {
 
     public var isPass: Bool { rating >= 3 }
 
-    public init(rating: Int, feedback: String = "", evidence: [String] = [], keyPoints: [String] = [], modelAnswer: String = "",
+    public init(rating: Int, feedback: String = "", evidence: [GuruEvidence] = [], keyPoints: [String] = [], modelAnswer: String = "",
                 gradedBy: String? = nil, dueAt: String? = nil, mastered: Bool = false, conceptTitle: String? = nil) {
         self.rating = rating
         self.feedback = feedback
@@ -90,7 +109,7 @@ extension GuruQuestion: Decodable {
     }
     private struct Stored: Decodable {
         var feedback: String?
-        var evidence: [String]?
+        var evidence: [GuruEvidence]?
         var source: String?
         enum CodingKeys: String, CodingKey { case feedback, evidence, source }
     }
@@ -248,7 +267,7 @@ extension MastiskAPI {
         struct Result: Decodable {
             var rating: Int
             var feedback: String?
-            var evidence: [String]?
+            var evidence: [GuruEvidence]?
             var rubric: Rubric?
             var gradedBy: String?
             var dueAt: String?
@@ -295,7 +314,7 @@ public struct LessonPage: Sendable, Hashable, Identifiable {
 
 public enum LessonPaging {
     /// About how many characters of text one page holds.
-    public static let pageBudget = 900
+    public static let pageBudget = 1300
 
     public static func pages(_ sections: [GuruSection], budget: Int = pageBudget) -> [LessonPage] {
         var out: [LessonPage] = []

@@ -26,6 +26,7 @@ struct ReviewDeckView: View {
                     .padding(.horizontal, 20)
                     .onTapGesture { if !revealed { Haptics.tick(); withAnimation(.easeInOut(duration: 0.3)) { revealed = true } } }
                     .accessibilityAction(named: "Show the passage") { withAnimation { revealed = true } }
+                Spacer(minLength: 0)
                 controls(card)
             } else {
                 EmptyState(symbol: "checkmark.circle", title: total == 0 ? "Nothing to review yet" : "All caught up",
@@ -99,32 +100,37 @@ private struct CardFlip: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(note.entry.book.title).font(Typo.ui(14, weight: .semibold)).foregroundStyle(palette.accent).lines(2)
             if let chapter = note.annotation.chapter, !chapter.isEmpty { Text(chapter).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lines(1) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if revealed {
-                        Text(note.annotation.quote).font(Typo.serif(20)).lineSpacing(5).foregroundStyle(palette.ink)
-                        if !note.annotation.note.isEmpty {
-                            Card { VStack(alignment: .leading, spacing: 6) {
-                                Text("Your note").sectionLabel(palette)
-                                Text(note.annotation.note).font(Typo.ui(16)).foregroundStyle(palette.ink)
-                            } }
-                        }
-                        Button("Open in book", action: open).font(Typo.ui(15, weight: .medium)).frame(minHeight: 44)
-                    } else {
-                        Text("What comes next?").sectionLabel(palette)
-                        Text(ReviewPrompt.front(of: note.annotation.quote)).font(Typo.serif(21)).lineSpacing(5).foregroundStyle(palette.ink)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .vertical) {
+                passage
+                ScrollView { passage }.scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 260, alignment: .topLeading)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.rule, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review-card")
+    }
+
+    private var passage: some View {
+            VStack(alignment: .leading, spacing: 16) {
+                if revealed {
+                    Text(note.annotation.quote).font(Typo.serif(20)).lineSpacing(5).foregroundStyle(palette.ink)
+                    if !note.annotation.note.isEmpty {
+                        Card { VStack(alignment: .leading, spacing: 6) {
+                            Text("Your note").sectionLabel(palette)
+                            Text(note.annotation.note).font(Typo.ui(16)).foregroundStyle(palette.ink)
+                        } }
+                    }
+                    Button("Open in book", action: open).font(Typo.ui(15, weight: .medium)).frame(minHeight: 44)
+                } else {
+                    Text("What comes next?").sectionLabel(palette)
+                    Text(ReviewPrompt.front(of: note.annotation.quote)).font(Typo.serif(21)).lineSpacing(5).foregroundStyle(palette.ink)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
     }
 }
 
@@ -140,7 +146,7 @@ struct GuruTodaySection: View {
             if let lesson = today?.lesson {
                 NavigationLink(value: AppRoute.lesson(lesson.id)) {
                     ListRow(lesson.isCompleted ? "Lesson done: \(lesson.title)" : lesson.title,
-                            subtitle: "Day \(lesson.dayNumber) · \(lesson.goalTopic ?? "Guru") · \(GuruText.minutes(lesson)) min",
+                            subtitle: "\(GuruText.topicPrefix(lesson))Day \(lesson.dayNumber) · \(GuruText.minutes(lesson)) min",
                             symbol: AppSection.learning.symbol)
                 }
                 .accessibilityIdentifier("today-lesson")

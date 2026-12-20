@@ -125,7 +125,7 @@ struct LessonReaderView: View {
     private func titlePage(_ lesson: GuruLesson) -> some View {
         PageScroll {
             VStack(alignment: .leading, spacing: 14) {
-                Text("\(lesson.goalTopic.map { "\($0) · " } ?? "")Day \(lesson.dayNumber)").sectionLabel(palette)
+                Text("\(GuruText.topicPrefix(lesson))Day \(lesson.dayNumber)").sectionLabel(palette)
                 Text(lesson.title).font(Typo.display(32, weight: .semibold)).foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Text("\(GuruText.minutes(lesson)) min read" + (quiz.questions.isEmpty ? "" : " · \(quiz.questions.count) question\(quiz.questions.count == 1 ? "" : "s") at the end"))
@@ -275,7 +275,7 @@ private struct QuizCardView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Quick check · \(number) of \(of)").sectionLabel(palette)
                 if let concept = question.conceptTitle { Text(concept).font(Typo.ui(14, weight: .semibold)).foregroundStyle(palette.accent) }
-                Text(question.question).font(Typo.serif(21)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                InlineText(question.question).font(Typo.serif(21)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let grade = question.grade { result(grade) } else { input }
             }
@@ -313,23 +313,32 @@ private struct QuizCardView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(headline(grade.rating), systemImage: grade.isPass ? "checkmark.circle.fill" : "arrow.uturn.backward.circle.fill")
                 .font(Typo.ui(19, weight: .semibold)).foregroundStyle(grade.isPass ? palette.accent : palette.secondary)
-            if let given = question.answerText, !given.isEmpty {
-                Text("You said: \(given)").font(Typo.ui(14)).foregroundStyle(palette.secondary)
-            }
-            if !grade.feedback.isEmpty { Text(grade.feedback).font(Typo.serif(18)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true) }
-            if !grade.modelAnswer.isEmpty {
-                Card { VStack(alignment: .leading, spacing: 8) {
-                    Text("A good answer").sectionLabel(palette)
-                    Text(grade.modelAnswer).font(Typo.serif(17)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
-                } }
-            }
-            if !grade.keyPoints.isEmpty {
+            if !grade.evidence.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Key points").sectionLabel(palette)
+                    ForEach(grade.evidence, id: \.keyPoint) { item in
+                        Label { Text(item.keyPoint).font(Typo.ui(15)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true) }
+                            icon: { Image(systemName: item.met ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(item.met ? palette.accent : palette.secondary) }
+                            .accessibilityValue(item.met ? "covered" : "missed")
+                    }
+                }
+            } else if !grade.keyPoints.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Key points").sectionLabel(palette)
                     ForEach(grade.keyPoints, id: \.self) { point in
                         Label { Text(point).font(Typo.ui(15)).foregroundStyle(palette.ink) } icon: { Image(systemName: "circle.fill").font(.system(size: 5)) }
                     }
                 }
+            }
+            if !grade.feedback.isEmpty { Text(grade.feedback).font(Typo.ui(16)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true) }
+            if !grade.modelAnswer.isEmpty {
+                Card { VStack(alignment: .leading, spacing: 8) {
+                    Text("A good answer").sectionLabel(palette)
+                    Text(grade.modelAnswer).font(Typo.serif(17)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                } }
+            }
+            if let given = question.answerText, !given.isEmpty {
+                Text("You said: \(given)").font(Typo.ui(14)).foregroundStyle(palette.secondary)
             }
             if !grade.isPass { Text("Guru will ask this again soon.").font(Typo.ui(13)).foregroundStyle(palette.tertiary) }
             Button(number == of ? "Finish" : "Next question", action: onNext).buttonStyle(PrimaryButtonStyle(fill: palette.accentFill))

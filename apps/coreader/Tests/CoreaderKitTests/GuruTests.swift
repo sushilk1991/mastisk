@@ -14,7 +14,7 @@ import Testing
      "questions": [
        {"id": 11, "kind": "check", "position": 0, "question": "What is LoRA?", "concept_title": "LoRA", "answered": false, "rating": null, "confidence": null, "answer_text": null},
        {"id": 12, "kind": "warmup", "position": 1, "question": "Why quantize?", "concept_title": "Quantization", "answered": true, "rating": 2, "answer_text": "smaller",
-        "rubric": {"key_points": ["memory", "speed"], "model_answer": "To fit in memory."}, "grade": {"feedback": "Partly.", "evidence": ["smaller"], "source": "llm"}}]}
+        "rubric": {"key_points": ["memory", "speed"], "model_answer": "To fit in memory."}, "grade": {"feedback": "Partly.", "evidence": [{"key_point": "memory", "met": true, "quote": "smaller"}, {"key_point": "speed", "met": false, "quote": ""}], "source": "llm"}}]}
     """
 
     @Test func decodesALessonWithAnswerKeyOnlyWhenGraded() throws {
@@ -23,6 +23,7 @@ import Testing
         #expect(lesson.sections.map(\.kind) == [.section, .diagram, .image, .image])
         #expect(lesson.questions[0].grade == nil)
         let graded = try #require(lesson.questions[1].grade)
+        #expect(graded.evidence.map(\.met) == [true, false] && graded.evidence[0].quote == "smaller")
         #expect(graded.rating == 2 && !graded.isPass && graded.keyPoints == ["memory", "speed"] && graded.modelAnswer == "To fit in memory." && graded.feedback == "Partly.")
     }
 
@@ -55,7 +56,7 @@ import Testing
 
     @Test func answerSendsSelfRatingAndReadsTheRubric() async throws {
         let (api, server) = HubAPITests.api(.post, "/api/learning/questions/11/answer", .json("""
-            {"rating": 3, "feedback": "Good.", "evidence": [], "rubric": {"key_points": ["a"], "model_answer": "M"}, "graded_by": "self",
+            {"rating": 3, "feedback": "Good.", "evidence": [{"key_point": "a", "met": true, "quote": "q"}], "rubric": {"key_points": ["a"], "model_answer": "M"}, "graded_by": "self",
              "due_at": "2026-12-23T00:00:00+00:00", "recall_successes": 1, "mastered": false, "concept_slug": "lora", "concept_title": "LoRA"}
             """))
         let grade = try await api.answer(question: 11, text: "my words", selfRating: 3)
