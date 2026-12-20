@@ -15,6 +15,7 @@ struct ArticleScreen: View {
     @State private var errorText: String?
     @State private var loading = true
     @State private var editing = false
+    @State private var editBase: HubArticle?
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var writingThread = false
@@ -61,7 +62,7 @@ struct ArticleScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
+                    Button { editBase = snapshot?.value; editing = editBase != nil } label: { Label("Edit", systemImage: "pencil") }
                         .disabled(snapshot?.value.updatedAt == nil || snapshot?.isOffline == true)
                     Button { Task { await writeThread() } } label: { Label("Write a thread", systemImage: AppSection.threads.symbol) }
                         .disabled(snapshot == nil || writingThread)
@@ -74,7 +75,9 @@ struct ArticleScreen: View {
         }
         .task { await load() }
         .sheet(isPresented: $editing) {
-            if let article = snapshot?.value, let base = article.updatedAt {
+            // The article as it was when Edit was tapped: a refresh landing while the sheet is open
+            // must not hand the old draft a newer base, or it would pass the server's conflict checks.
+            if let article = editBase, let base = article.updatedAt {
                 MarkdownEditorSheet(heading: "Edit article", showsTitle: true, title: article.title, body: article.bodyMarkdown,
                                     save: { title, body in try await save(title: title, body: body, base: base, baseBody: article.bodyMarkdown) },
                                     reload: { Task { await load() } })

@@ -271,6 +271,15 @@ private func tempRoot() -> URL {
         try FileManager.default.createDirectory(at: store.fileURL, withIntermediateDirectories: false)
         await #expect(throws: (any Error).self) { try await writer.recordReview(.good, annotationID: "new", now: day(10)) }
     }
+
+    @Test func anEvictedICloudFileIsNotReplacedByOneGrade() async throws {
+        let store = ReviewStore(libraryRoot: lib.store.root)
+        let placeholder = store.fileURL.deletingLastPathComponent().appendingPathComponent(".review.json.icloud")
+        try FileManager.default.createDirectory(at: placeholder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: placeholder)
+        await #expect(throws: (any Error).self) { try await writer.recordReview(.good, annotationID: "new", now: day(10)) }
+        #expect(!FileManager.default.fileExists(atPath: store.fileURL.path))
+    }
 }
 
 @Suite struct ReviewDeckTests {

@@ -159,6 +159,13 @@ public struct ReviewStore: Sendable {
     public func loadForUpdate() throws -> ReviewState {
         let data: Data
         do { data = try Data(contentsOf: fileURL) } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            // Older iCloud leaves ".review.json.icloud" in place of an evicted file; starting
+            // from empty there would overwrite the whole history (as NotesStore guards too).
+            let placeholder = fileURL.deletingLastPathComponent().appendingPathComponent(".review.json.icloud")
+            if FileManager.default.fileExists(atPath: placeholder.path) {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+                throw CocoaError(.fileReadNoPermission)
+            }
             return ReviewState()
         }
         guard let state = LibraryJSONFile.decode(ReviewState.self, from: data) else { throw CocoaError(.fileReadCorruptFile) }
