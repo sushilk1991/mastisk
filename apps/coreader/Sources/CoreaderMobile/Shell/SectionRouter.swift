@@ -15,7 +15,7 @@ struct SectionRouter: View {
         case .notebook: NotebookView()
         case .todos: HubPage(.todos) { screens, openSync in TasksView(model: screens.tasks, inbox: screens.inbox, openSync: openSync) }
         case .ask: HubPage(.ask) { _, openSync in AskView(openSync: openSync) }
-        case .articles: HubPage(.articles) { screens, openSync in ArticlesView(model: screens.articles, openSync: openSync) }
+        case .articles: HubPage(.articles) { screens, openSync in ArticlesView(screens: screens, openSync: openSync) }
         case .notes: HubPage(.notes) { screens, openSync in HubNotesView(model: screens.notes, openSync: openSync) }
         case .graph: GraphScreen()
         case .insights: InsightsScreen()

@@ -57,6 +57,10 @@ final class HubScreens {
     @ObservationIgnored let hub: HubStore
     let digest: HubListModel<HubDigest>
     let articles: HubListModel<[HubArticleSummary]>
+    /// How many pages of each kind the wiki holds, for the filter chips on Articles.
+    let kindCounts: HubListModel<[HubKindCount]>
+    /// The newest pages of one kind ("Concept"), made when the filter is first chosen.
+    @ObservationIgnored private var kindLists: [String: HubListModel<[HubArticleSummary]>] = [:]
     let notes: HubListModel<[HubNoteRow]>
     let tasks: HubListModel<[HubTaskRow]>
     /// What Mastisk was unsure about, and captures still waiting to be sent.
@@ -69,9 +73,27 @@ final class HubScreens {
         ask = AskSession(api: hub.api)
         digest = HubListModel(cached: { await hub.cachedDigest() }, refresh: { try await hub.refreshDigest() })
         articles = HubListModel(cached: { await hub.cachedArticles() }, refresh: { try await hub.refreshArticles() })
+        kindCounts = HubListModel(cached: { await hub.cachedKindCounts() }, refresh: { try await hub.refreshKindCounts() })
         notes = HubListModel(cached: { await hub.cachedNotes() }, refresh: { try await hub.refreshNotes() })
         tasks = HubListModel(cached: { await hub.cachedTasks() }, refresh: { try await hub.refreshTasks() })
         inbox = HubListModel(cached: { await hub.cachedInbox() }, refresh: { try await hub.refreshInbox() })
+    }
+
+    /// The article list for `kind` (nil: all kinds).
+    func articleList(kind: String?) -> HubListModel<[HubArticleSummary]> {
+        guard let kind else { return articles }
+        if let made = kindLists[kind] { return made }
+        let hub = hub
+        let made = HubListModel(cached: { await hub.cachedArticles(kind: kind) }, refresh: { try await hub.refreshArticles(kind: kind) })
+        kindLists[kind] = made
+        return made
+    }
+
+    /// After an article was edited or deleted: every list that was opened, and the counts.
+    func reloadArticleLists() async {
+        await articles.reload()
+        for list in kindLists.values { await list.reload() }
+        await kindCounts.reload()
     }
 
     func showCurrent() async {

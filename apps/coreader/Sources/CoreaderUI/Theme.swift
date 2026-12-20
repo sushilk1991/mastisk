@@ -72,7 +72,8 @@ public struct Palette: Sendable {
         danger = Color(hex: t.danger)
         positive = Color(hex: t.positive)
         func css(_ v: UInt32) -> String { String(format: "#%06X", v) }
-        hex = ["page": css(t.page), "ink": css(t.ink), "accent": css(t.accent), "selection": css(t.selection), "rule": css(t.rule)]
+        hex = ["page": css(t.page), "ink": css(t.ink), "accent": css(t.accent), "selection": css(t.selection), "rule": css(t.rule),
+               "surface": css(t.surface), "raised": css(t.raised), "secondary": css(t.secondary), "tertiary": css(t.tertiary), "danger": css(t.danger)]
     }
 }
 

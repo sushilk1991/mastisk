@@ -136,6 +136,21 @@ public struct HubArticleSummary: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// One kind of wiki page and how many there are.
+public struct HubKindCount: Sendable, Equatable, Codable {
+    public var kind: String
+    public var count: Int
+    public init(kind: String, count: Int) { self.kind = kind; self.count = count }
+}
+
+/// `GET /api/vault/file`.
+public struct HubVaultFile: Sendable, Equatable, Decodable {
+    public var path: String
+    public var content: String
+    public var sha256: String
+    enum CodingKeys: String, CodingKey { case path, content, sha256 = "content_sha256" }
+}
+
 /// `GET /api/articles/{id}`: routes/articles.py via db/queries.py `get_article`.
 public struct HubArticle: Sendable, Equatable, Codable, Identifiable {
     public struct Section: Sendable, Equatable, Codable {
@@ -215,6 +230,8 @@ public struct HubNote: Sendable, Equatable, Codable, Identifiable {
     }
     public var id: Int
     public var slug: String?
+    /// The note's file in the vault, which is what an edit writes to.
+    public var path: String?
     public var source: String?
     public var createdAt: String?
     public var classification: String?
@@ -229,13 +246,14 @@ public struct HubNote: Sendable, Equatable, Codable, Identifiable {
     public var createdDate: Date? { HubDate.parse(createdAt) }
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, source, createdAt = "created_at", classification, summary, tags
+        case id, slug, path, source, createdAt = "created_at", classification, summary, tags
         case escalationState = "escalation_state", body, deletedAt = "deleted_at", relatedArticles = "related_articles"
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
         slug = try c.decodeIfPresent(String.self, forKey: .slug)
+        path = try c.decodeIfPresent(String.self, forKey: .path)
         source = try c.decodeIfPresent(String.self, forKey: .source)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         classification = try c.decodeIfPresent(String.self, forKey: .classification)

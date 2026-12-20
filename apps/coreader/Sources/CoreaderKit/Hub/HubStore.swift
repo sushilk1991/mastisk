@@ -9,6 +9,12 @@ public struct HubSnapshot<Value: Sendable & Equatable>: Sendable, Equatable {
     /// True when Mastisk could not be reached and `value` comes from the cache: show
     /// "Offline, showing data from <fetchedAt>".
     public var isOffline: Bool
+
+    public init(value: Value, fetchedAt: Date?, isOffline: Bool) {
+        self.value = value
+        self.fetchedAt = fetchedAt
+        self.isOffline = isOffline
+    }
 }
 
 /// A note row: one from Mastisk, or one the person wrote that is still waiting to be sent.
@@ -117,9 +123,36 @@ public actor HubStore {
         try await refreshed("digest") { try await api.digest() }
     }
 
-    public func cachedArticles() -> HubSnapshot<[HubArticleSummary]>? { cached("articles") }
-    public func refreshArticles() async throws -> HubSnapshot<[HubArticleSummary]> {
-        try await refreshed("articles") { try await api.articles() }
+    /// The newest articles, all kinds (`kind` nil) or one kind ("Concept", "Entity", ...). The
+    /// wiki holds tens of thousands, so each list is the newest page of its kind.
+    public func cachedArticles(kind: String? = nil) -> HubSnapshot<[HubArticleSummary]>? { cached(Self.articlesKey(kind)) }
+    public func refreshArticles(kind: String? = nil) async throws -> HubSnapshot<[HubArticleSummary]> {
+        try await refreshed(Self.articlesKey(kind)) { try await api.articles(kind: kind) }
+    }
+    private static func articlesKey(_ kind: String?) -> String { kind.map { "articles:\($0)" } ?? "articles" }
+
+    /// How many articles of each kind the wiki holds (the web sidebar's counts).
+    public func cachedKindCounts() -> HubSnapshot<[HubKindCount]>? { cached("kindcounts") }
+    public func refreshKindCounts() async throws -> HubSnapshot<[HubKindCount]> {
+        try await refreshed("kindcounts") { try await api.articleKindCounts() }
+    }
+
+    /// Saves an edit of an article. Never queued and never answered from the cache: an edit
+    /// made against a version that has since changed must be seen as a conflict (409), so
+    /// this needs Mastisk now.
+    public func saveArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String) async throws -> HubArticle {
+        let saved = try await api.updateArticle(id: id, title: title, bodyMarkdown: bodyMarkdown, baseUpdatedAt: baseUpdatedAt)
+        if let body = try? JSONEncoder().encode(saved) { cache.write(Self.articleKey(id), body: body) }
+        reachable = true
+        return saved
+    }
+
+    /// Deletes an article on Mastisk (needs it now, like `saveArticle`) and forgets the copy
+    /// saved here; lists drop it when they next refresh.
+    public func deleteArticle(id: String) async throws {
+        try await api.deleteArticle(id: id)
+        cache.remove(Self.articleKey(id))
+        reachable = true
     }
 
     /// One cached copy per article, so a story opened (or prefetched) once reads offline.

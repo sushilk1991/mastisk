@@ -33,6 +33,45 @@ public struct MastiskAPI: Sendable {
         try await get(HubArticle.self, "/api/articles/\(HubRequest.segment(id))")
     }
 
+    /// The counts the web sidebar shows next to Concepts, Entities, Sources and Synthesis.
+    public func articleKindCounts() async throws -> [HubKindCount] {
+        struct Sidebar: Decodable {
+            struct Node: Decodable { var kind: String; var label: String?; var count: Int?; var id: String? }
+            var vault: [Node]
+        }
+        let sidebar = try await get(Sidebar.self, "/api/sidebar")
+        let kinds = ["Concepts": "Concept", "Entities": "Entity", "Sources": "Source", "Synthesis": "Synthesis"]
+        return sidebar.vault.compactMap { node in
+            guard node.kind == "folder", let label = node.label, let kind = kinds[label], let count = node.count else { return nil }
+            return HubKindCount(kind: kind, count: count)
+        }
+    }
+
+    /// `PATCH /api/articles/{id}`: the title and the Markdown body, made from the version
+    /// whose `updated_at` is `baseUpdatedAt`. A newer version answers 409.
+    public func updateArticle(id: String, title: String, bodyMarkdown: String, baseUpdatedAt: String) async throws -> HubArticle {
+        struct Body: Encodable { var title: String; var body_md: String; var base_updated_at: String }
+        return try await decode(HubArticle.self, from: send(.patch, "/api/articles/\(HubRequest.segment(id))",
+                                                           body: json(Body(title: title, body_md: bodyMarkdown, base_updated_at: baseUpdatedAt)), timeout: 30))
+    }
+
+    public func deleteArticle(id: String) async throws {
+        _ = try await send(.delete, "/api/articles/\(HubRequest.segment(id))")
+    }
+
+    /// A note's file as stored in the vault (front matter included), with the fingerprint a
+    /// save must quote (`GET /api/vault/file`).
+    public func vaultFile(path: String) async throws -> HubVaultFile {
+        try await get(HubVaultFile.self, "/api/vault/file", query: ["path": path])
+    }
+
+    /// `PUT /api/vault/file`: replaces the file when it still has the fingerprint
+    /// `baseSHA256`, else answers 409. Front matter cannot change.
+    public func saveVaultFile(path: String, content: String, baseSHA256: String) async throws {
+        struct Body: Encodable { var path: String; var content: String; var base_sha256: String }
+        _ = try await send(.put, "/api/vault/file", body: json(Body(path: path, content: content, base_sha256: baseSHA256)), timeout: 30)
+    }
+
     public func search(_ text: String, limit: Int = 20) async throws -> [HubSearchResult] {
         struct Page: Decodable { var results: [HubSearchResult] }
         return try await get(Page.self, "/api/search", query: ["q_param": text, "limit": String(limit)]).results
