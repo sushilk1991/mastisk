@@ -41,7 +41,7 @@ import Testing
 
     @Test func wikiLinksShowTheirLabelAndOpenTheArticle() {
         // The label comes first, the article id second: `[[label|id]]`.
-        #expect(MarkdownBlocks.inline("See [[Tool use]] and [[Tools|tool-use]].") == "See [Tool use](/a/tool-use) and [Tools](/a/tool-use).")
+        #expect(MarkdownBlocks.inline("See [[Tool use]] and [[Tools|tool-use]].") == "See [Tool use](/a/tool-use) and [Tools](/a/tool-use?title=Tools).")
         #expect(MarkdownBlocks.inline("broken [[link") == "broken [[link")
         #expect(MarkdownBlocks.parse("About [[Prompt caching]]") == [.paragraph("About [Prompt caching](/a/prompt-caching)")])
         #expect(MarkdownBlocks.plainText("[[evidence-gated review|evidence-gated-review-authority]] holds") == "evidence-gated review holds")

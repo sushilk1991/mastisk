@@ -93,7 +93,9 @@ struct SearchView: View {
         remember()
         switch result.kind {
         case "article":
-            app.show(.articles, pushing: [.article(ArticleRoute(id: result.targetID, title: result.title))])
+            app.open(.article(ArticleRoute(id: result.targetID, title: result.title)))
+        case "note":
+            if let id = Int(result.targetID) { app.open(.note(id)) } else { opened = result }
         case "journal":
             app.show(.journal, pushing: [.journalDay(result.targetID)])
         case "task":
@@ -199,38 +201,20 @@ enum SearchHistory {
     static func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }
 
-/// A hit that has no screen of its own on the phone: a note shows its text, anything else
-/// the snippet the search found.
+/// A hit that has no screen of its own on the phone: the snippet the search found.
 private struct SearchDetailSheet: View {
     let result: HubSearchResult
-    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
-    @State private var note: HubNote?
-    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let subtitle = result.subtitle { Text(subtitle).font(Typo.ui(12)).foregroundStyle(palette.tertiary) }
-                    if result.kind == "note" {
-                        if let note {
-                            ForEach(Array(MarkdownBlocks.parse(note.body ?? note.summary ?? "").enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
-                            ForEach(note.relatedArticles, id: \.articleID) { link in
-                                Button {
-                                    dismiss()
-                                    app.show(.articles, pushing: [.article(ArticleRoute(id: link.articleID, title: link.title ?? link.articleID))])
-                                } label: { Label(link.title ?? link.articleID, systemImage: "doc.text").frame(minHeight: 44, alignment: .leading) }
-                            }
-                        } else {
-                            LoadingOrProblem(problem)
-                        }
-                    } else {
-                        Text(SearchView.snippet(result.snippet, palette: palette)).font(Typo.serif(17)).foregroundStyle(palette.ink)
-                        Text("This is stored in Mastisk. The phone shows the match; open it on the Mac or in the web app for the rest.")
-                            .font(Typo.ui(13)).foregroundStyle(palette.secondary)
-                    }
+                    Text(SearchView.snippet(result.snippet, palette: palette)).font(Typo.serif(17)).foregroundStyle(palette.ink)
+                    Text("This is stored in Mastisk. The phone shows the match; open it on the Mac or in the web app for the rest.")
+                        .font(Typo.ui(13)).foregroundStyle(palette.secondary)
                 }
                 .padding(20)
             }
@@ -239,18 +223,6 @@ private struct SearchDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if result.kind == "note", let id = Int(result.targetID) {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            dismiss()
-                            app.ask(scope: .note(id: id, label: result.title))
-                        } label: { Label("Ask about this", systemImage: "sparkles") }
-                    }
-                }
-            }
-            .task {
-                guard result.kind == "note", let id = Int(result.targetID) else { return }
-                do { note = try await app.hub?.api.note(id: id) } catch { problem = HubErrorText.message(for: error) }
             }
         }
         .presentationDetents([.medium, .large])

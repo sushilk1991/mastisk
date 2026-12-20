@@ -42,6 +42,8 @@ public enum DebugAction: Sendable, Equatable {
     case sync
     /// `app.ask(scope:selection:)` for a book, as the reader's Ask button calls it.
     case ask(title: String, selection: String?)
+    /// Follows a link as a tap on it would: `/a/<id>`, `/notes/<id>`, an address.
+    case follow(String)
     /// Text that is not an action; reported in the log, never run.
     case invalid(String)
 
@@ -57,6 +59,7 @@ public enum DebugAction: Sendable, Equatable {
         case .status: "status"
         case .sync: "sync"
         case .ask: "ask"
+        case .follow: "follow"
         case .invalid(let text): "invalid(\(text))"
         }
     }
@@ -136,6 +139,7 @@ public enum DebugLaunch {
                   let title = String(value[..<bar]).trimmingCharacters(in: .whitespaces).nonEmpty,
                   let note = String(value[value.index(after: bar)...]).trimmingCharacters(in: .whitespaces).nonEmpty else { return .invalid(text) }
             return .bookNote(title: title, text: note)
+        case "follow": return .follow(value)
         case "ask":
             let parts = value.split(separator: "|", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
             guard let title = parts.first?.nonEmpty else { return .invalid(text) }

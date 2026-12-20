@@ -49,6 +49,7 @@ struct RouteDestination: View {
         switch route {
         case .book(let id): BookDetailView(bookID: id)
         case .article(let route): ArticleScreen(route: route)
+        case .note(let id): HubNoteScreen(id: id)
         case .askThread: AskThreadView()
         case .section(let section): SectionRouter(section: section)
         case .roundtable(let id): RoundtableDetailView(id: id)

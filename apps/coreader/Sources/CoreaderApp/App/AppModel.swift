@@ -422,7 +422,8 @@ final class AppModel {
         switch target {
         case .book(let url): if let link = DeepLink(url: url) { open(link: link) }
         case .web(let url), .mail(let url): NSWorkspace.shared.open(url)
-        case .article(let id): Task { await hub.open(article: id) }
+        case .article(let id, _): Task { await hub.open(article: id) }
+        case .note: break  // the Mac has no screen for a single note
         }
     }
 

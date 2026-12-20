@@ -153,7 +153,6 @@ struct HubNotesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var problem: String?
-    @State private var detail: HubNote?
     @State private var pendingDelete: HubNote?
 
     var body: some View {
@@ -192,10 +191,6 @@ struct HubNotesView: View {
             }
         }
         .task { await model.loadIfStale() }
-        .sheet(item: $detail) { note in
-            HubNoteDetail(note: note, onChanged: { Task { await model.reload() } }).environment(\.palette, palette)
-                .presentationDetents([.medium, .large])
-        }
         .confirmationDialog("Delete this note?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { note in
             Button("Delete note", role: .destructive) { Task { await delete(note) } }
@@ -205,15 +200,17 @@ struct HubNotesView: View {
         }
     }
 
-    private func noteRow(_ row: HubNoteRow) -> some View {
-        Button { detail = row.note } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(HubRows.title(of: row)).font(Typo.ui(16)).foregroundStyle(palette.ink)
-                // Plain text, no icon: an icon here indented the line and the separator
-                // away from the title. A pending note already says "Waiting to send".
-                Text(HubRows.subtitle(of: row, now: Date()))
-                    .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
-            }
+    @ViewBuilder private func noteRow(_ row: HubNoteRow) -> some View {
+        let label = VStack(alignment: .leading, spacing: 3) {
+            Text(HubRows.title(of: row)).font(Typo.ui(16)).foregroundStyle(palette.ink)
+            // Plain text, no icon: an icon here indented the line and the separator
+            // away from the title. A pending note already says "Waiting to send".
+            Text(HubRows.subtitle(of: row, now: Date()))
+                .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
+        }
+        // A note opens as a page on the stack, so Back returns to the list, and a link in it does too.
+        Group {
+            if let note = row.note { NavigationLink(value: AppRoute.note(note.id)) { label } } else { label }
         }
         .accessibilityIdentifier("hub-note-row")
         // No full swipe: deleting takes the swipe and then a tap on Delete.
@@ -237,9 +234,10 @@ struct HubNotesView: View {
     }
 }
 
-private struct HubNoteDetail: View {
-    let note: HubNote
-    let onChanged: () -> Void
+/// A note from Mastisk as a page: its text (with links that open pages), tags and the pages it
+/// is linked to. From the list on the phone until the full text arrives.
+struct HubNoteScreen: View {
+    let id: Int
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
@@ -257,76 +255,101 @@ private struct HubNoteDetail: View {
         let sha256: String
     }
 
-    private var current: HubNote { loaded ?? note }
-    private var text: String { current.body ?? current.summary ?? current.slug ?? "" }
+    private var current: HubNote? { loaded ?? app.screens?.notes.state.value?.compactMap(\.note).first { $0.id == id } }
+    private var text: String { current.flatMap { $0.body ?? $0.summary ?? $0.slug } ?? "" }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let current {
                     MarkdownView(markdown: HumanText.body(text))
                     if loaded == nil, failed {
                         Text("The full text needs Mastisk. This is the summary saved on the phone.")
                             .font(Typo.ui(12)).foregroundStyle(palette.tertiary)
                     }
-                    if !note.tags.isEmpty {
+                    if !current.tags.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) { ForEach(note.tags, id: \.self) { Chip("#\($0)") } }
+                            HStack(spacing: 6) { ForEach(current.tags, id: \.self) { Chip("#\($0)") } }
                         }
                     }
-                    if let problem { Text(problem).font(Typo.ui(13)).foregroundStyle(palette.danger) }
+                    relatedPages(current)
+                } else if failed {
+                    Text("This note needs Mastisk.").font(Typo.ui(14)).foregroundStyle(palette.secondary)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
-                .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(20)
+                if let problem { Text(problem).font(Typo.ui(13)).foregroundStyle(palette.danger) }
             }
-            .background(palette.page)
-            .navigationTitle("Note")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        let label = MarkdownBlocks.plainText(text, limit: 80)
-                        dismiss()
-                        app.ask(scope: .note(id: note.id, label: label.isEmpty ? "Note \(note.id)" : label))
-                    } label: { Label("Ask about this", systemImage: "sparkles") }
-                        .accessibilityIdentifier("ask-about-note")
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(20)
+        }
+        .background(palette.page)
+        .navigationTitle("Note")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    let label = MarkdownBlocks.plainText(text, limit: 80)
+                    app.ask(scope: .note(id: id, label: label.isEmpty ? "Note \(id)" : label))
+                } label: { Label("Ask about this", systemImage: "sparkles") }
+                    .accessibilityIdentifier("ask-about-note")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { Task { await openEditor() } } label: { Label("Edit", systemImage: "pencil") }
+                        .disabled(current?.path == nil)
+                    Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete", systemImage: "trash") }
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+                    .accessibilityIdentifier("note-menu")
+            }
+        }
+        .task { await load() }
+        .sheet(item: $editing) { edit in
+            MarkdownEditorSheet(heading: "Edit note", showsTitle: false, title: "", body: edit.file.body,
+                                save: { _, body in try await save(edit, body: body) },
+                                reload: { Task { await load() } })
+                .environment(\.palette, palette)
+        }
+        .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete note", role: .destructive) { Task { await delete() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The note is removed from Mastisk.")
+        }
+    }
+
+    /// The wiki pages Mastisk linked this note to, each a row that opens the page.
+    @ViewBuilder private func relatedPages(_ note: HubNote) -> some View {
+        if !note.relatedArticles.isEmpty {
+            Text("Linked pages").sectionLabel(palette).padding(.top, 8)
+            ForEach(note.relatedArticles, id: \.articleID) { link in
+                let name = link.title.flatMap { $0.isEmpty ? nil : $0 } ?? HumanText.title(fromID: link.articleID)
+                NavigationLink(value: AppRoute.article(ArticleRoute(id: link.articleID, title: name))) {
+                    HStack(spacing: 8) {
+                        Text(name).font(Typo.ui(15)).foregroundStyle(palette.accent).underline().lineLimit(3).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { Task { await openEditor() } } label: { Label("Edit", systemImage: "pencil") }
-                            .disabled(current.path == nil)
-                        Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete", systemImage: "trash") }
-                    } label: { Label("More", systemImage: "ellipsis.circle") }
-                        .accessibilityIdentifier("note-menu")
-                }
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
-            }
-            .task { await load() }
-            .sheet(item: $editing) { edit in
-                MarkdownEditorSheet(heading: "Edit note", showsTitle: false, title: "", body: edit.file.body,
-                                    save: { _, body in try await save(edit, body: body) },
-                                    reload: { Task { await load() } })
-                    .environment(\.palette, palette)
-            }
-            .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete note", role: .destructive) { Task { await delete() } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The note is removed from Mastisk.")
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("note-linked-page")
+                Divider()
             }
         }
     }
 
     private func load() async {
-        guard let hub = app.hub else { return }
-        do { loaded = try await hub.api.note(id: note.id); failed = false } catch { failed = true }
+        guard let hub = app.hub else { failed = true; return }
+        do { loaded = try await hub.api.note(id: id); failed = false } catch { failed = true }
     }
 
     /// Edits go to the note's file, read now: the front matter stays as it is and the
     /// fingerprint of what was read is what a save is checked against.
     private func openEditor() async {
-        guard let hub = app.hub, let path = current.path else { return }
+        guard let hub = app.hub, let path = current?.path else { return }
         do {
             let file = try await hub.api.vaultFile(path: path)
             editing = NoteEdit(path: path, file: NoteFile(file.content), sha256: file.sha256)
@@ -344,15 +367,15 @@ private struct HubNoteDetail: View {
             throw EditFailure(error)
         }
         await load()
-        onChanged()
+        Task { await app.screens?.notes.reload() }
     }
 
     private func delete() async {
         guard let hub = app.hub else { return }
         do {
-            let outcome = try await hub.deleteNote(id: note.id)
+            let outcome = try await hub.deleteNote(id: id)
             if case .rejected = outcome { problem = CaptureText.message(for: outcome).text; return }
-            onChanged()
+            Task { await app.screens?.notes.reload() }
             dismiss()
         } catch {
             problem = error.localizedDescription

@@ -55,7 +55,7 @@ struct ThreadsView: View {
             }
         }
         .sheet(isPresented: $composing) {
-            NewThreadSheet { id in app.push(.tweetThread(id), orOpen: .threads) }.environment(\.palette, palette)
+            NewThreadSheet { id in app.open(.tweetThread(id), fallback: .threads) }.environment(\.palette, palette)
         }
         .confirmationDialog("Delete this thread?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { thread in

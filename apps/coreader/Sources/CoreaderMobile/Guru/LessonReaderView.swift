@@ -16,6 +16,8 @@ struct LessonReaderView: View {
     @State private var items: [Item] = []
     @State private var page = 0
     @State private var chatting = false
+    // Kept here, not in the sheet: a link in the chat closes the sheet, and the typed question must survive.
+    @State private var chatDraft = ""
     @State private var finishing = false
     @State private var finishProblem: String?
 
@@ -48,7 +50,7 @@ struct LessonReaderView: View {
                 }
             }
         }
-        .sheet(isPresented: $chatting) { LessonChatSheet(lessonID: id).environment(\.palette, palette) }
+        .sheet(isPresented: $chatting) { LessonChatSheet(lessonID: id, draft: $chatDraft).environment(\.palette, palette) }
         .task { if lesson == nil { await load() } }
     }
 
@@ -375,11 +377,11 @@ private struct QuizCardView: View {
 /// Questions about the lesson, answered by Guru with the lesson and your quiz in view.
 struct LessonChatSheet: View {
     let lessonID: Int
+    @Binding var draft: String
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var messages: [GuruChatMessage] = []
-    @State private var draft = ""
     @State private var sending = false
     @State private var problem: String?
     @FocusState private var focused: Bool
@@ -422,6 +424,7 @@ struct LessonChatSheet: View {
             .task { messages = (try? await app.hub?.api.lessonChat(lessonID: lessonID)) ?? [] }
         }
         .presentationDetents([.medium, .large])
+        .dismissesOnNavigation()
     }
 
     private func bubble(_ message: GuruChatMessage) -> some View {
@@ -453,7 +456,9 @@ struct LessonChatSheet: View {
             messages += stored
         } catch {
             messages.removeAll { $0.id == -1 }
-            draft = held
+            // Never drop text: anything typed since (the sheet may have closed and reopened, and
+            // another send may have failed too) stays, and the failed question is added back.
+            draft = draft.isEmpty ? held : draft + "\n" + held
             problem = HubErrorText.message(for: error)
         }
     }
