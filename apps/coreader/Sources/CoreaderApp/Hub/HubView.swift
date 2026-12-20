@@ -344,6 +344,9 @@ private struct FailedList: View {
         case .patchTask(let uid, _): return "Change \(task(uid))"
         case .deleteNote(let id): return "Delete note \(id)"
         case .pinArticle(let id, let pinned): return "\(pinned ? "Pin" : "Unpin") article \(id)"
+        case .captureAs(let text, _, _, _): return "Capture \(quote(text))"
+        case .reclassify(let itemID, let target): return "File \(itemID) as \(target.rawValue)"
+        case .setTaskReminder(let uid, _, let fireAt): return "\(fireAt == nil ? "Remove" : "Set") reminder for \(task(uid))"
         }
     }
 }

@@ -4,6 +4,8 @@ import SwiftUI
 
 struct TodayView: View {
     let model: HubListModel<HubDigest>
+    /// Today's to-dos come from the same list as the To-dos page.
+    let todos: HubListModel<[HubTaskRow]>
     let openSync: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -34,6 +36,7 @@ struct TodayView: View {
                             }
                         }
                     }
+                    todaySection
                     Section {
                         NavigationLink(value: AppRoute.section(.insights)) {
                             ListRow("Insights", subtitle: "Reading time, streak and how the wiki grows", symbol: AppSection.insights.symbol)
@@ -66,11 +69,37 @@ struct TodayView: View {
                 .refreshable { await refresh() }
             }
         }
-        .task { await model.loadIfStale() }
+        .task {
+            await model.loadIfStale()
+            await todos.loadIfStale()
+        }
+    }
+
+    /// What is due today and what is overdue: the top of the To-dos page.
+    @ViewBuilder private var todaySection: some View {
+        let today = TodoDay.string(Date())
+        let due = TodoAgenda(todos.state.value ?? [], today: today).today
+        Section {
+            if due.isEmpty {
+                Text(todos.state.value == nil ? "To-dos have not loaded yet." : "Nothing due today.").foregroundStyle(palette.secondary)
+                    .accessibilityIdentifier("today-todos-empty")
+            }
+            ForEach(due.prefix(5)) { row in
+                TodoRowView(row: row, today: today, showsDay: true, onEdit: nil, onToggle: { Task { _ = await TodoWriter(app: app).toggle(row) } })
+            }
+            Button { app.show(.todos) } label: {
+                HStack { Text(due.count > 5 ? "All to-dos (\(due.count - 5) more today)" : "All to-dos"); Spacer(); Image(systemName: "chevron.right").font(.caption) }
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("today-all-todos")
+        } header: {
+            Text("To-dos today").accessibilityIdentifier("today-todos-header")
+        }
     }
 
     private func refresh() async {
         await model.reload()
+        await todos.reload()
         await app.refreshStatus()
         // So today's threads read offline.
         await app.hub?.prefetchDigestArticles()

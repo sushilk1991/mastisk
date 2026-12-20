@@ -57,6 +57,23 @@ public struct MastiskAPI: Sendable {
         return try await get([HubTask].self, "/api/tasks", query: query)
     }
 
+    /// Pending and past reminders; a to-do's own have `entityType == "task"`.
+    public func reminders() async throws -> [HubReminder] {
+        try await get([HubReminder].self, "/api/reminders")
+    }
+
+    /// Captures the router was not sure about, newest first.
+    public func triage() async throws -> [HubTriageItem] {
+        try await get([HubTriageItem].self, "/api/triage")
+    }
+
+    /// What Mastisk can say about a capture before it is sent. Nothing is written and no
+    /// model is asked, so it is quick enough to call as the person types.
+    public func previewCapture(text: String, ts: String?) async throws -> HubCapturePreview {
+        struct Body: Encodable { var text: String; var ts: String? }
+        return try await decode(HubCapturePreview.self, from: send(.post, "/api/quick-capture/preview", body: json(Body(text: text, ts: ts)), timeout: 8))
+    }
+
     public func journalDay(_ day: String) async throws -> HubJournalDay {
         try await get(HubJournalDay.self, "/api/journal/\(HubRequest.segment(day))")
     }
@@ -153,11 +170,36 @@ public struct MastiskAPI: Sendable {
 
     /// `ts` is the moment the person captured it (ISO 8601 with offset); Mastisk uses it to
     /// resolve "tomorrow" and files the capture on that day, which matters for a queued one.
+    /// With `kind` the person has decided, and no model is asked; `due` (a to-do's date, with
+    /// `kind == .task`) beats date words in the text.
     @discardableResult
-    public func quickCapture(text: String, ts: String?, idempotencyKey: String) async throws -> HubCaptureResult {
-        struct Body: Encodable { var text: String; var ts: String? }
-        // Mastisk asks a model where the capture belongs before it answers.
-        return try await acceptedObject(HubCaptureResult.self, .post, "/api/quick-capture", body: Body(text: text, ts: ts), key: idempotencyKey, timeout: 60)
+    public func quickCapture(text: String, ts: String?, kind: HubCaptureKind? = nil, due: String? = nil,
+                             idempotencyKey: String) async throws -> HubCaptureResult {
+        struct Body: Encodable { var text: String; var ts: String?; var kind: HubCaptureKind?; var due: String? }
+        // Without a kind, Mastisk asks a model where the capture belongs before it answers.
+        return try await acceptedObject(HubCaptureResult.self, .post, "/api/quick-capture", body: Body(text: text, ts: ts, kind: kind, due: due),
+                                        key: idempotencyKey, timeout: kind == nil ? 60 : 15)
+    }
+
+    /// Files an item the router was unsure about (or one just captured) as `target`.
+    /// An item that is already gone answers 404.
+    public func reclassify(itemID: String, to target: HubTriageTarget, idempotencyKey: String) async throws {
+        struct Body: Encodable { var type: String }
+        _ = try await send(.post, "/api/triage/\(HubRequest.segment(itemID))/reclassify", body: json(Body(type: target.rawValue)), key: idempotencyKey)
+    }
+
+    /// Replaces a to-do's own reminder: cancels its pending custom ones, then sets one at `fireAt`
+    /// (ISO 8601) unless it is nil. Safe to run again.
+    public func setTaskReminder(uid: String, title: String, fireAt: String?, idempotencyKey: String) async throws {
+        for reminder in try await reminders() where reminder.entityType == "task" && reminder.entityID == uid
+            && reminder.kind == "custom" && reminder.status == "pending" {
+            do { _ = try await send(.delete, "/api/reminders/\(reminder.id)", key: idempotencyKey + ":\(reminder.id)") }
+            // Fired or cancelled since the list was read: nothing left to cancel.
+            catch HubError.http(let status, _) where status == 404 || status == 409 { continue }
+        }
+        guard let fireAt else { return }
+        struct Body: Encodable { var kind = "custom"; var fire_at: String; var title: String; var body: String; var entity_type = "task"; var entity_id: String }
+        _ = try await send(.post, "/api/reminders", body: json(Body(fire_at: fireAt, title: "To-do", body: title, entity_id: uid)), key: idempotencyKey)
     }
 
     @discardableResult
