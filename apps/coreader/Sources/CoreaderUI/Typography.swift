@@ -47,7 +47,7 @@ public enum Typo {
         #endif
     }
 
-    static func label() -> Font {
+    public static func label() -> Font {
         #if os(iOS)
         .system(.caption, design: .default, weight: .semibold)
         #else

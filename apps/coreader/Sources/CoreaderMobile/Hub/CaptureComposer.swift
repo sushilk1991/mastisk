@@ -338,7 +338,7 @@ struct JournalDayView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let entry {
                         let log = entry.sections["Log"] ?? entry.bodyMarkdown ?? ""
-                        ForEach(Array(MarkdownBlocks.parse(log).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
+                        MarkdownView(markdown: log)
                     } else if let problem {
                         Text(problem).font(Typo.ui(14)).foregroundStyle(palette.danger)
                     } else {

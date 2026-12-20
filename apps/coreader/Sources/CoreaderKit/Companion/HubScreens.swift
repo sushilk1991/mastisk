@@ -172,7 +172,7 @@ public enum HubRows {
             // source of its own: not "no evidence", so it is not shown.
             if let sources = thread.sources, sources > 0 { detail.append(sources == 1 ? "1 source" : "\(sources) sources") }
             if !thread.links.isEmpty { detail.append("Related: " + thread.links[0]) }
-            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: clipped(thread.body ?? "", 110), detail: detail.joined(separator: " · "))
+            return DigestThreadRow(id: thread.articleID, title: thread.title, preview: MarkdownBlocks.plainText(thread.body ?? "", limit: 110), detail: detail.joined(separator: " · "))
         }
     }
 
@@ -183,7 +183,7 @@ public enum HubRows {
         if let considered = digest.meta?.considered, let selected = digest.meta?.selected, considered > 0, selected > 0 {
             return "\(selected) of \(considered) updated pages picked for this digest."
         }
-        let text = digest.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = MarkdownBlocks.plainText(digest.summary ?? "")
         return text.isEmpty || digest.counters.contains(where: { $0.value > 0 }) ? nil : text
     }
 
@@ -212,7 +212,7 @@ public enum HubRows {
         let terms = fold(query).split(whereSeparator: \.isWhitespace)
         guard !terms.isEmpty else { return articles }
         return articles.filter { article in
-            let haystack = fold([article.title, article.summary ?? "", article.kind].joined(separator: " "))
+            let haystack = fold([article.title, MarkdownBlocks.plainText(article.summary ?? ""), article.kind].joined(separator: " "))
             return terms.allSatisfy { haystack.contains($0) }
         }
     }
@@ -232,7 +232,8 @@ public enum HubRows {
             text = humanized(slug: note.slug ?? "")
         }
         let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
-        return line.isEmpty ? "Untitled note" : clipped(line, 140)
+        let plain = MarkdownBlocks.plainText(line)
+        return plain.isEmpty ? "Untitled note" : clipped(plain, 140)
     }
 
     /// Drops the "HHMMSS-" time prefix Mastisk puts on inbox files, turns dashes and

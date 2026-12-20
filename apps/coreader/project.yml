@@ -114,7 +114,11 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: Sources/CoreaderMobile
+        excludes: ["Diagram/**"]
       - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+      - path: Sources/CoreaderMobile/Diagram
         type: folder
         buildPhase: resources
     dependencies:

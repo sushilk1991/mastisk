@@ -345,7 +345,7 @@ private struct TurnView: View {
             case .waiting:
                 Pending()
             case .answer(let text, let sources):
-                ForEach(Array(MarkdownBlocks.parse(MarkdownBlocks.citing(text, sources: sources)).enumerated()), id: \.offset) { _, block in MarkdownBlockView(block: block) }
+                MarkdownView(markdown: MarkdownBlocks.citing(text, sources: sources))
                 HStack(spacing: 4) {
                     Button { UIPasteboard.general.string = text } label: { Label("Copy", systemImage: "doc.on.doc").frame(minHeight: 44) }
                         .accessibilityIdentifier("ask-copy")

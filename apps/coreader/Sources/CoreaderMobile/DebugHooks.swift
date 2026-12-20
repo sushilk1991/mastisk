@@ -110,6 +110,8 @@ extension AppModel {
                       let match = DebugLaunch.firstMatch(query, in: threads, by: { $0.title }) {
                 found = ArticleRoute(id: match.articleID, title: match.title)
             }
+            // Anything else is taken as an article id, so a screenshot can open any article.
+            if found == nil, !query.contains(" ") { found = ArticleRoute(id: query, title: query) }
             guard let found else { return "no article matching \(query)" }
             show(.articles, pushing: [.article(found)])
         }
