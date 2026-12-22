@@ -88,7 +88,7 @@ private struct ReaderTopBar: View {
                 Button { app.closeReader() } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        Text(app.readerOpenedFromNotebook ? "Notebook" : "Library").font(Typo.ui(13))
+                        Text(app.section.title).font(Typo.ui(13))
                     }
                     .foregroundStyle(palette.secondary)
                     .padding(.horizontal, 8)
@@ -96,13 +96,14 @@ private struct ReaderTopBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Back to the library (⌘[)")
-                .padding(.leading, 78)
+                .help("Back to \(app.section.title) (⌘[)")
+                .padding(.leading, 86)
 
                 ChromeButton(symbol: "list.bullet", help: "Contents (⌘T)", isOn: reader.showsContents) { reader.showsContents.toggle() }
                     .popover(isPresented: $reader.showsContents, arrowEdge: .bottom) {
                         ContentsPopover(reader: reader).environment(\.palette, palette)
                     }
+                TestDataTag().padding(.leading, 6)
 
                 Spacer()
 

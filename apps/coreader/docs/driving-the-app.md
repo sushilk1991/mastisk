@@ -40,11 +40,14 @@ capture. Wait about a second after a command before capturing; opening a book ta
 | --- | --- |
 | `import /abs/a.epub\|/abs/b.pdf` | Add files (the file dialog cannot be driven) |
 | `link <url, arXiv id or DOI>` | Add a paper or save a web article |
-| `applebooks` | Open the Import from Apple Books sheet (`COREADER_APPLE_BOOKS` points it at a stand-in folder) |
+| `findbooks` | Open Find Books. `COREADER_FIND_HOME` is a stand-in home folder for its Downloads and iCloud Drive; `COREADER_OTHER_MACS="Name=ssh-host,…"` stands in for the Macs found over Tailscale |
+| `applebooks` | Open Find Books on Apple Books (`COREADER_APPLE_BOOKS` points it at a stand-in folder) |
 | `open <part of a title>` / `close` | Open a book / go back to the shelf |
 | `next`, `prev`, `goto 0.5` | Turn pages, jump to a fraction of the book |
 | `select <text on the visible page>` | Select that text, as dragging over it would |
 | `theme paper\|sepia\|dusk\|night` | Switch theme |
+| `go <section>` | Show a section of the sidebar by its `AppSection` name: `library`, `notebook`, `graph`, `today`, `ask`, `todos`, `articles`, `notes`, `threads`, `journal`, `openQuestions`, `learning` (Guru), `review`, `projects`, `routines`, `people`, `inventory`, `content`, `suggestions`, `podcasts`, `roundtables`, `mastisk`, `settings` |
+| `sidebar on\|off` | Show or hide the sidebar |
 | `notebook`, `notebook close`, `notebook book=<title> kind=highlights\|notes\|images color=green sort=book\|newest\|oldest text=<words>` | Open the notebook (all notes), optionally filtered |
 | `cover <part of a title>`, `cover all` | Design a new cover (slow: an image model runs) |
 | `onboard done` / `onboard reset` | Skip or show the first-run screen |
@@ -53,11 +56,11 @@ capture. Wait about a second after a command before capturing; opening a book ta
 | `dump` | Write a line of state to `$COREADER_DEV_STATE/debug.log` |
 | `active` | What happens when the window comes to the front: reload the shelf from disk, merge iCloud conflicts (logs `conflicts: checked N books, … merged M`), refresh the hub if it is showing |
 
-### The Mastisk hub
+### The Mastisk sections
 
 | Command | Effect |
 | --- | --- |
-| `hub`, `hub today\|articles\|notes\|tasks\|ask\|mastisk` | Open the hub (on that section) |
+| `hub`, `hub today\|articles\|notes\|tasks\|ask\|mastisk` | Today, or that section |
 | `hub close` | Back to the shelf |
 | `hub note <text>` | Add a plain note |
 | `hub capture <text>` | Quick capture: Mastisk decides where it goes (can take ~10 s while its model works) |
@@ -68,7 +71,7 @@ capture. Wait about a second after a command before capturing; opening a book ta
 | `hub ask <question>` | Ask (online only; calls Mastisk's model) |
 | `hub sync` | Find Mastisk, send queued writes, refresh everything |
 | `hub dump` | Log one line: reachable, host and port, counts per section, pending, failed, last sync |
-| `hub focus`, `hub first`, `hub checkfirst` | What the Hub menu's Focus Input (⌘L), Open First Article (⌥⌘O) and Check Off First Open Task (⌥⌘↩) do |
+| `hub focus`, `hub first`, `hub checkfirst` | What the Mastisk menu's Focus Input (⌘L), Open First Article (⌥⌘O) and Check Off First Open Task (⌥⌘↩) do |
 
 The hub's cache is `$COREADER_DEV_STATE/caches/Hub/<server>/`, its outbox
 `$COREADER_DEV_STATE/support/Hub/<server>/outbox.json`. To test offline, stop the Mastisk
@@ -82,10 +85,11 @@ only when Mastisk's health advertises a `public_url`; a loopback address is neve
 | --- | --- |
 | `ax` | Log the accessibility tree of the front window (and any sheet): role, label, value, help, `disabled`, `selected`, `FOCUSED`, and `UNLABELED` on a button, field or toggle with no name. Ends with a count and whether macOS full keyboard access is on. Page text inside the book or the Mastisk web tab belongs to WebKit and is not listed |
 | `menu` | Log the main menu with its shortcuts |
-| `menu press <title>`, `menu key cmd+shift+h` | Choose a menu item by title, or send a key combination to the menu. An unattended app is never frontmost, so SwiftUI has not refreshed which items are enabled: gated items (Hub menu on other screens) report "shown disabled" and may not run. Test those through the commands above |
+| `menu press <title>`, `menu key cmd+shift+h` | Choose a menu item by title, or send a key combination to the menu. An unattended app is never frontmost, so SwiftUI has not refreshed which items are enabled: gated items (Mastisk menu on other sections) report "shown disabled" and may not run. Test those through the commands above |
 
-The Hub menu is the keyboard map: ⇧⌘H opens or leaves the hub, ⌘1 to ⌘6 the sections, ⌘L focuses the
-screen's input, ⌥⌘O opens the first article, ⌥⌘↩ checks off the first open task, ⌘R syncs, ⌘[ goes back.
+The Go and Mastisk menus are the keyboard map: ⌘1 to ⌘9 are the first nine sections in the sidebar's order,
+⌃⌘S shows or hides the sidebar, ⇧⌘H is Today, ⌘L focuses the section's input, ⌥⌘O opens the first article,
+⌥⌘↩ checks off the first open task, ⌘R syncs.
 Other buttons are reachable with Tab only when macOS full keyboard access is on (System Settings, Keyboard).
 
 ## On-screen, on test data

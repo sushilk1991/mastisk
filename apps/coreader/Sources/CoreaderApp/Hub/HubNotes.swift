@@ -7,31 +7,26 @@ import SwiftUI
 struct HubNotes: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @State private var text = ""
+    private var text: String {
+        get { app.hub.noteDraft }
+        nonmutating set { app.hub.noteDraft = newValue }
+    }
     @State private var isQuick = false
-    /// Quick capture waits on Mastisk's model and can take several seconds.
-    @State private var isSending = false
+    private var isSending: Bool { app.hub.isSendingNote }
     @FocusState private var focused: Bool
 
     var body: some View {
         let hub = app.hub
-        HubPage {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Capture").sectionLabel(palette).padding(.bottom, 10)
+        Page {
+            VStack(alignment: .leading, spacing: 24) {
                 capture
-                    .padding(.bottom, 40)
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Recent notes").sectionLabel(palette)
-                    Spacer()
-                    HubStamp(fetchedAt: hub.notes?.fetchedAt, isOffline: hub.notes?.isOffline ?? false)
-                }
-                .padding(.bottom, 4)
-                Rectangle().fill(palette.rule).frame(height: 0.5)
-                if let rows = hub.notes?.value, !rows.isEmpty {
-                    ForEach(rows) { row in NoteRow(row: row) }
-                } else {
-                    Text(hub.hasLooked && !hub.isSyncing ? "No notes yet. Whatever you capture above lands here." : "Loading…")
-                        .font(Typo.ui(13)).foregroundStyle(palette.secondary).padding(.vertical, 18)
+                CardSection("Recent notes") {
+                    if let rows = hub.notes?.value, !rows.isEmpty {
+                        ForEach(rows) { NoteRow(row: $0) }
+                    } else {
+                        Text(hub.hasLooked && !hub.isSyncing ? "No notes yet. Whatever you capture above lands here." : "Loading…")
+                            .font(Typo.ui(13.5)).foregroundStyle(palette.secondary)
+                    }
                 }
             }
         }
@@ -40,7 +35,7 @@ struct HubNotes: View {
     private var capture: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $text)
+                TextEditor(text: Bindable(app.hub).noteDraft)
                     .font(Typo.serif(16)).foregroundStyle(palette.ink)
                     .scrollContentBackground(.hidden)
                     .focused($focused)
@@ -58,32 +53,24 @@ struct HubNotes: View {
                 modeButton("Quick capture", isOn: isQuick) { isQuick = true }
                 Spacer()
                 Text("⌘↩").font(Typo.ui(11.5)).foregroundStyle(palette.secondary).accessibilityHidden(true)
-                Button {
+                if isSending { ProgressView().controlSize(.small) }
+                CapsuleButton(title: isSending ? "Sending" : "Add") {
                     let sent = text, quick = isQuick
-                    isSending = true
+                    app.hub.isSendingNote = true
                     Task {
                         if await app.hub.capture(sent, quick: quick), text == sent { text = "" }
-                        isSending = false
+                        app.hub.isSendingNote = false
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        if isSending { ProgressView().controlSize(.mini) }
-                        Text(isSending ? "Sending" : "Add").font(Typo.ui(13, weight: .medium))
-                    }
-                    .foregroundStyle(palette.page)
-                    .padding(.horizontal, 16).frame(height: 28).background(palette.ink, in: Capsule())
                 }
-                .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .help(isQuick ? "Send to Mastisk to be filed (⌘↩)" : "Save this note (⌘↩)")
                 .accessibilityLabel(isQuick ? "Add quick capture" : "Add note")
                 .disabled(!canSend)
-                .opacity(canSend ? 1 : 0.4)
             }
             .padding(.horizontal, 10).padding(.bottom, 10)
         }
-        .background(palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(focused ? palette.accent.opacity(0.5) : palette.rule, lineWidth: focused ? 1 : 0.5))
+        .raisedCard(palette)
+        .overlay { if focused { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.accent.opacity(0.5), lineWidth: 1) } }
         // Capture is what this page is for: start typing the moment it opens.
         .onAppear { DispatchQueue.main.async { focused = true } }
         .onChange(of: app.hub.inputFocusRequests) { focused = true }
@@ -144,8 +131,6 @@ private struct NoteRow: View {
                 .buttonStyle(.plain).help("Delete this note").accessibilityLabel("Delete note: \(HubText.plain(app.hub.text(of: row)).prefix(50))")
             }
         }
-        .padding(.vertical, 14)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.rule.opacity(0.7)).frame(height: 0.5) }
         .onHover { hovering = $0 }
     }
 }

@@ -114,7 +114,7 @@ struct ConnectionsList: View {
         }
     }
 
-    private var divider: some View { Rectangle().fill(palette.rule.opacity(0.7)).frame(height: 0.5).padding(.leading, 50) }
+    private var divider: some View { Hairline().padding(.leading, 50) }
 
     private func row<Trailing: View>(symbol: String, title: String, detail: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -177,27 +177,18 @@ struct LibraryLocationRow: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         @Bindable var app = app
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Settings").font(Typo.display(22)).foregroundStyle(palette.ink)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.tertiary)
-                        .frame(width: 26, height: 26).background(palette.ink.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("Close (Esc)").accessibilityLabel("Close")
-            }
-            ScrollView {
+        VStack(spacing: 0) {
+            PageBar(title: AppSection.settings.title)
+            Page(width: 680) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Library").sectionLabel(palette).padding(.top, 18)
+                    Text("Library").groupHeading(palette)
                     LibrarySection()
-                    Text("Connections").sectionLabel(palette).padding(.top, 14)
+                    Text("Connections").groupHeading(palette).padding(.top, 14)
                     ConnectionsList()
-                    Text("Covers").sectionLabel(palette).padding(.top, 14)
+                    Text("Covers").groupHeading(palette).padding(.top, 14)
                     Toggle(isOn: $app.generatesCovers) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Design covers for papers and plain PDFs").frame(maxWidth: .infinity, alignment: .leading).font(Typo.ui(13.5, weight: .semibold)).foregroundStyle(palette.ink)
@@ -226,7 +217,7 @@ struct SettingsView: View {
                         .background(palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.rule, lineWidth: 0.5))
                     }
-                    Text("Updates").sectionLabel(palette).padding(.top, 14)
+                    Text("Updates").groupHeading(palette).padding(.top, 14)
                     HStack(spacing: 12) {
                         Toggle(isOn: Binding(get: { app.updater.checksAutomatically }, set: { app.updater.checksAutomatically = $0 })) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -237,11 +228,7 @@ struct SettingsView: View {
                         }
                         .toggleStyle(.switch)
                         .accessibilityLabel("Check for updates automatically")
-                        Button("Check Now") {
-                            dismiss()
-                            // After this sheet has gone: only one sheet can be up at a time.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.updater.check(byRequest: true) }
-                        }
+                        Button("Check Now") { app.updater.check(byRequest: true) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -250,8 +237,5 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(26)
-        .frame(width: 600, height: 620)
-        .background(palette.page)
     }
 }

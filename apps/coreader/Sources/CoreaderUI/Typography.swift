@@ -43,7 +43,17 @@ public enum Typo {
         #if os(iOS)
         .system(style(for: size), design: .default, weight: weight)
         #else
-        .system(size: size, weight: weight)
+        // Nothing on the Mac is set smaller than this: it is read from further away than a phone.
+        .system(size: max(size, 12), weight: weight)
+        #endif
+    }
+
+    /// Code and diagram source.
+    public static func mono(_ size: CGFloat) -> Font {
+        #if os(iOS)
+        .system(style(for: size), design: .monospaced)
+        #else
+        .system(size: size, design: .monospaced)
         #endif
     }
 
@@ -51,7 +61,7 @@ public enum Typo {
         #if os(iOS)
         .system(.caption, design: .default, weight: .semibold)
         #else
-        .system(size: 10.5, weight: .semibold)
+        .system(size: 11.5, weight: .semibold)
         #endif
     }
 }

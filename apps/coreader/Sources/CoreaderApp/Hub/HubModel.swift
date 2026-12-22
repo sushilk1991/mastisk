@@ -1,4 +1,5 @@
 import CoreaderKit
+import CoreaderUI
 import Foundation
 
 /// Everything the hub screen shows, over one `HubStore`. The store holds the cache and the
@@ -7,23 +8,6 @@ import Foundation
 @MainActor
 @Observable
 final class HubModel {
-    enum Section: String, CaseIterable, Identifiable {
-        case today, articles, notes, tasks, ask, mastisk
-        var id: String { rawValue }
-        /// ⌘1 to ⌘6 in the Hub menu.
-        var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
-        var title: String {
-            switch self {
-            case .today: "Today"
-            case .articles: "Articles"
-            case .notes: "Notes"
-            case .tasks: "Tasks"
-            case .ask: "Ask"
-            case .mastisk: "Mastisk"
-            }
-        }
-    }
-
     /// One search result as the list draws it.
     struct Hit: Identifiable {
         var kind: String
@@ -34,7 +18,8 @@ final class HubModel {
         var id: String { "\(kind):\(targetID)" }
     }
 
-    var section: Section = .today
+    /// Shows a section of the app.
+    var show: (AppSection) -> Void = { _ in }
 
     // Connection
     private(set) var baseURL: URL?
@@ -69,6 +54,12 @@ final class HubModel {
     private(set) var article: HubSnapshot<HubArticle>?
     private(set) var articleError: String?
     var query = ""
+    /// Text not sent yet, kept here so that looking at another section does not lose it.
+    var noteDraft = ""
+    /// Quick capture waits on Mastisk's model and can take several seconds.
+    var isSendingNote = false
+    var questionDraft = ""
+    var taskDraft = ""
     private(set) var results: [Hit]?
     private(set) var searchNote: String?
 
@@ -78,17 +69,18 @@ final class HubModel {
 
     /// Opens the first article in view: the top search hit, else the first in the list.
     func openFirstArticle() {
-        section = .articles
+        show(.articles)
         let target = query.trimmingCharacters(in: .whitespaces).isEmpty
             ? articles?.value.first?.id
             : results?.first { $0.kind == "article" }?.targetID
         if let target { Task { await open(article: target) } }
     }
 
-    /// Checks off the task at the top of the open list, for the keyboard.
+    /// Checks off the task at the top of the page, for the keyboard.
     func checkFirstOpenTask() async {
-        section = .tasks
-        guard let row = tasks?.value.first(where: { !$0.task.checked && !$0.task.uid.hasPrefix("pending-") }) else { return }
+        show(.todos)
+        let agenda = TodoAgenda(tasks?.value ?? [], today: TodoDay.string(Date()))
+        guard let row = agenda.today.first ?? agenda.upcoming.first?.rows.first ?? agenda.anytime.first ?? agenda.someday.first else { return }
         await setChecked(row, true)
     }
 
@@ -252,7 +244,7 @@ final class HubModel {
     // MARK: Articles
 
     func open(article id: String) async {
-        section = .articles
+        show(.articles)
         await loadArticle(id)
     }
 
@@ -393,6 +385,8 @@ final class HubModel {
 
     // MARK: Debug
 
+    private static let debugSections: [String: AppSection] = ["today": .today, "articles": .articles, "notes": .notes, "tasks": .todos, "ask": .ask, "mastisk": .mastisk]
+
     /// `hub`, `hub <section>`, `hub close`, `hub capture|note|task|check|open|ask|search …`,
     /// `hub sync`, `hub dump`. See docs/driving-the-app.md.
     func debug(_ arg: String, app: AppModel) async {
@@ -401,11 +395,11 @@ final class HubModel {
         let rest = parts.count > 1 ? parts[1] : ""
         let root = app.library.root
         // The commands act on the store, which the hub screen opens; they work without it on screen too.
-        if store == nil, !["", "close"].contains(verb), Section(rawValue: verb) == nil { await connect(libraryRoot: root) }
+        if store == nil, !["", "close"].contains(verb), Self.debugSections[verb] == nil { await connect(libraryRoot: root) }
         func find<T>(_ items: [T], _ text: (T) -> String) -> T? { items.first { text($0).localizedCaseInsensitiveContains(rest) } }
         switch verb {
-        case "": app.openHub()
-        case "close": app.closeHub()
+        case "": app.go(.today)
+        case "close": app.go(.library)
         case "capture": await capture(rest, quick: true)
         case "note": await capture(rest, quick: false)
         case "task":
@@ -419,11 +413,11 @@ final class HubModel {
         case "check":
             if let row = find(tasks?.value ?? [], { $0.task.text }) { await setChecked(row, !row.task.checked) } else { DebugHooks.log("hub check: no task matches “\(rest)”") }
         case "open":
-            if let item = find(articles?.value ?? [], { $0.title }) { app.openHub(.articles); await open(article: item.id) } else { DebugHooks.log("hub open: no article matches “\(rest)”") }
-        case "search": app.openHub(.articles); query = rest; await search()
+            if let item = find(articles?.value ?? [], { $0.title }) { app.go(.articles); await open(article: item.id) } else { DebugHooks.log("hub open: no article matches “\(rest)”") }
+        case "search": app.go(.articles); query = rest; await search()
         case "ask":
             // ask <question> | ask new | ask open <part of a title>
-            app.openHub(.ask)
+            app.go(.ask)
             if rest == "new" { ask?.startNew() }
             else if rest.hasPrefix("open "), let found = ask?.recent.first(where: { $0.title.localizedCaseInsensitiveContains(rest.dropFirst(5)) }) { await ask?.open(found.id) }
             else { await ask?.ask(rest) }
@@ -433,9 +427,9 @@ final class HubModel {
         case "checkfirst": await checkFirstOpenTask()
         case "dump":
             let all = tasks?.value ?? []
-            DebugHooks.log("hub reachable=\(String(describing: status?.isReachable)) host=\(baseURL?.host ?? "none") port=\(baseURL?.port ?? 0) section=\(section.rawValue) threads=\(digest?.value.threads.count ?? -1) articles=\(articles?.value.count ?? -1) notes=\(notes?.value.count ?? -1) pendingNotes=\(notes?.value.filter(\.isPending).count ?? 0) tasks=\(all.filter { !$0.task.checked }.count)open/\(all.count)total pendingTasks=\(all.filter(\.isPending).count) pending=\(status?.pendingCount ?? -1) failed=\(status?.failedCount ?? -1) lastSync=\(status?.lastSync.map { ISODate.string($0) } ?? "never") turns=\(ask?.transcript.turns.count ?? -1) conversation=\(ask?.transcript.conversationID ?? "none") recent=\(ask?.recent.count ?? -1) selected=\(selectedArticleID ?? "none") pinned=\(pinned.count)")
+            DebugHooks.log("hub reachable=\(String(describing: status?.isReachable)) host=\(baseURL?.host ?? "none") port=\(baseURL?.port ?? 0) section=\(app.section.rawValue) threads=\(digest?.value.threads.count ?? -1) articles=\(articles?.value.count ?? -1) notes=\(notes?.value.count ?? -1) pendingNotes=\(notes?.value.filter(\.isPending).count ?? 0) tasks=\(all.filter { !$0.task.checked }.count)open/\(all.count)total pendingTasks=\(all.filter(\.isPending).count) pending=\(status?.pendingCount ?? -1) failed=\(status?.failedCount ?? -1) lastSync=\(status?.lastSync.map { ISODate.string($0) } ?? "never") turns=\(ask?.transcript.turns.count ?? -1) conversation=\(ask?.transcript.conversationID ?? "none") recent=\(ask?.recent.count ?? -1) selected=\(selectedArticleID ?? "none") pinned=\(pinned.count)")
         default:
-            if let section = Section(rawValue: verb) { app.openHub(section) } else { DebugHooks.log("unknown hub command: \(arg)") }
+            if let section = Self.debugSections[verb] { app.go(section) } else { DebugHooks.log("unknown hub command: \(arg)") }
         }
     }
 }

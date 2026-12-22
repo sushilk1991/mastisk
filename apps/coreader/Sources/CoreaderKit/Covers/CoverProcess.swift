@@ -3,13 +3,17 @@ import Foundation
 // Runs local command-line tools, which only a Mac can do; the iOS build leaves this out.
 #if os(macOS)
 
-/// One child-process invocation for cover generation.
+/// One child-process invocation.
 struct CoverCommand: Sendable, Equatable {
     var executable: URL
     var arguments: [String]
     var environment: [String: String]
     var workingDirectory: URL
     var timeout: TimeInterval
+    /// Given to the child on standard input.
+    var input: Data?
+    /// Where standard output goes instead of into the result; errors still go there.
+    var outputFile: URL?
 }
 
 struct CoverCommandResult: Sendable, Equatable {
@@ -43,8 +47,25 @@ struct CoverProcessRunner: CoverCommandRunning {
         process.arguments = command.arguments
         process.environment = command.environment
         process.currentDirectoryURL = command.workingDirectory
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = log
+        var opened: [FileHandle] = []
+        defer { for handle in opened { try? handle.close() } }
+        if let input = command.input {
+            // From a file too: a child that never reads cannot block us.
+            let source = logURL.appendingPathExtension("in")
+            try input.write(to: source)
+            defer { try? FileManager.default.removeItem(at: source) }
+            opened.append(try FileHandle(forReadingFrom: source))
+            process.standardInput = opened.last
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
+        if let file = command.outputFile {
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+            opened.append(try FileHandle(forWritingTo: file))
+            process.standardOutput = opened.last
+        } else {
+            process.standardOutput = log
+        }
         process.standardError = log
 
         let child = Child(process)

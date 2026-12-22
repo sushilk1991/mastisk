@@ -1,5 +1,6 @@
 #if DEBUG
 import CoreaderKit
+import CoreaderUI
 import Foundation
 
 // Debug-build launch hooks, so a script can open a screen and run a few actions in a

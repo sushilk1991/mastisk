@@ -21,67 +21,19 @@ struct NotebookView: View {
             } else {
                 HStack(spacing: 0) {
                     NotebookSidebar(notebook: notebook)
-                        .frame(width: 252)
-                    Rectangle().fill(palette.rule.opacity(0.7)).frame(width: 0.5)
+                        .frame(width: 232)
+                    Hairline(vertical: true)
                     NotebookList(notebook: notebook, visible: visible)
                 }
             }
         }
-        .background(palette.surface)
         .onAppear { notebook.reload(app: app) }
     }
 
     private func header(_ visible: [LibraryNote]) -> some View {
         @Bindable var notebook = app.notebook
-        return ZStack {
-            Text("Notebook")
-                .font(.system(size: 17, weight: .semibold, design: .serif))
-                .foregroundStyle(palette.ink)
-
-            HStack(spacing: 0) {
-                Button { app.closeNotebook() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                        Text("Library").font(Typo.ui(13))
-                    }
-                    .foregroundStyle(palette.secondary)
-                    .padding(.horizontal, 8).frame(height: 30)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Back to the library")
-                .background {
-                    // Escape goes back, except while a note is being typed: there it cancels the edit.
-                    if notebook.editing == nil {
-                        Button("") { app.closeNotebook() }.keyboardShortcut(.cancelAction).opacity(0)
-                    }
-                }
-                .padding(.leading, 78)
-
-                Spacer(minLength: 24)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.tertiary)
-                    TextField("Search notes", text: $notebook.query.text)
-                        .textFieldStyle(.plain)
-                        .font(Typo.ui(13))
-                        .foregroundStyle(palette.ink)
-                        .focused($searchFocused)
-                        .frame(width: 190)
-                    if !notebook.query.text.isEmpty {
-                        Button { notebook.query.text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.tertiary) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(palette.raised.opacity(0.8), in: Capsule())
-                .overlay(Capsule().strokeBorder(palette.rule, lineWidth: 0.5))
-                .padding(.trailing, 8)
-
+        return PageBar(title: AppSection.notebook.title) {
+            SearchCapsule(prompt: "Search notes", text: $notebook.query.text, focus: $searchFocused).frame(width: 220)
                 Menu {
                     Button("Copy \(visible.count == notebook.notes.count ? "All" : "These") as Markdown") {
                         NSPasteboard.general.clearContents()
@@ -100,33 +52,17 @@ struct NotebookView: View {
                 .disabled(visible.isEmpty)
                 .help("Copy or export the notes shown")
                 .accessibilityLabel("Copy or export")
-                .padding(.trailing, 20)
-            }
         }
-        .frame(height: 54)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.rule.opacity(0.7)).frame(height: 0.5) }
         .background {
             Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).opacity(0)
         }
     }
 
     private var empty: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "text.quote").font(.system(size: 30, weight: .light)).foregroundStyle(palette.tertiary)
-            Text("Nothing in the notebook yet").font(Typo.display(22)).foregroundStyle(palette.ink)
-            Text("Highlights, notes and images you keep while reading gather here, from every book.\nOpen a book, select a passage and pick a colour to make the first one.")
-                .font(Typo.ui(13)).foregroundStyle(palette.secondary)
-                .multilineTextAlignment(.center).lineSpacing(4)
-            Button("Back to Library") { app.closeNotebook() }
-                .buttonStyle(.plain)
-                .font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.accent)
-                .padding(.top, 6)
-            Spacer()
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyState(symbol: AppSection.notebook.symbol, title: "Nothing in the notebook yet",
+                   message: "Highlights, notes and images you keep while reading gather here, from every book. Open a book, select a passage and pick a colour to make the first one.",
+                   actionTitle: "Go to Library") { app.go(.library) }
+            .frame(maxWidth: 560).frame(maxWidth: .infinity)
     }
 
     private func export(_ visible: [LibraryNote]) {
@@ -218,7 +154,7 @@ private struct NotebookSidebar: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).sectionLabel(palette)
+        Text(title).groupHeading(palette)
             .padding(.horizontal, 10).padding(.top, 20).padding(.bottom, 6)
     }
 
@@ -299,7 +235,7 @@ private struct NotebookList: View {
                         // In a book the chapter is named once, above its first note.
                         if group.entry != nil, let chapter = note.annotation.chapter, !chapter.isEmpty,
                            index == 0 || group.notes[index - 1].annotation.chapter != chapter {
-                            Text(chapter).sectionLabel(palette)
+                            Text(chapter).groupHeading(palette)
                                 .padding(.top, index == 0 ? 4 : 18).padding(.bottom, 8).padding(.leading, 2)
                         }
                         NotebookRow(notebook: notebook, note: note, showsBook: group.entry == nil)
@@ -307,14 +243,13 @@ private struct NotebookList: View {
                     }
                 }
             }
-            .padding(.horizontal, 44)
-            .padding(.top, 26)
+            .padding(.horizontal, Shell.margin)
+            .padding(.top, 24)
             .padding(.bottom, 72)
             .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .scrollContentBackground(.hidden)
-        .background(palette.surface)
     }
 
     /// The one header: the book (when one is picked) or "All notes", and a single count that

@@ -2,106 +2,129 @@ import CoreaderKit
 import CoreaderUI
 import SwiftUI
 
-/// The day's digest: what Mastisk read and touched, the threads worth opening, and what
-/// the agents have queued.
+/// The iPad's Today: the digest, what is due, the review waiting and the threads worth
+/// opening. A wide window puts what is due beside the digest instead of under it.
 struct HubToday: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let hub = app.hub
-        if let snapshot = hub.digest {
-            let digest = snapshot.value
-            HubPage(width: 1080) {
-                HStack(alignment: .top, spacing: 56) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Digest").sectionLabel(palette)
-                            Spacer()
-                            HubStamp(fetchedAt: snapshot.fetchedAt, isOffline: snapshot.isOffline)
+        Group {
+            if let digest = hub.digest?.value {
+                Page(width: 1120) {
+                    if width >= 900 {
+                        HStack(alignment: .top, spacing: 24) {
+                            VStack(spacing: 24) { summary(digest); threads(digest) }
+                            VStack(spacing: 24) { review; todos; queue(digest) }.frame(width: 340)
                         }
-                        .padding(.bottom, 8)
-                        Text(digest.date ?? digest.isoDate)
-                            .font(Typo.display(34)).foregroundStyle(palette.ink)
-                            .padding(.bottom, 14)
-                        if let summary = HubRows.digestIntro(digest) {
-                            Text(summary)
-                                .font(Typo.serif(18, italic: true)).foregroundStyle(palette.secondary)
-                                .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
-                                .padding(.bottom, 34)
-                        }
-                        threads(digest)
+                    } else {
+                        VStack(spacing: 24) { summary(digest); review; todos; threads(digest); queue(digest) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    aside(digest).frame(width: 250)
+                }
+            } else if hub.hasLooked, !hub.isSyncing {
+                EmptyState(symbol: AppSection.today.symbol, title: "No digest yet",
+                           message: "Today's digest appears here once Mastisk has made one and this Mac has reached it.")
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func summary(_ digest: HubDigest) -> some View {
+        CardSection {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(digest.date ?? digest.isoDate).font(Typo.display(24, weight: .semibold)).foregroundStyle(palette.ink)
+                if let intro = HubRows.digestIntro(digest) {
+                    Text(intro).font(Typo.serif(16)).foregroundStyle(palette.secondary).lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } else if hub.hasLooked, !hub.isSyncing {
-            VStack(spacing: 8) {
-                Text("No digest yet").font(Typo.display(22)).foregroundStyle(palette.ink)
-                Text("Today's digest appears here once Mastisk has made one and this Mac has reached it.")
-                    .font(Typo.ui(13)).foregroundStyle(palette.secondary)
-            }
-        } else {
-            ProgressView().controlSize(.small)
+            .padding(.vertical, 4)
+            let figures = HubRows.digestFigures(digest)
+            if !figures.isEmpty { StatTiles(figures.map { ("\($0.value)", $0.label) }) }
         }
     }
 
-    @ViewBuilder
+    private var review: some View {
+        let due = app.review.due.count
+        return CardSection {
+            LinkRow(title: due > 0 ? "Review · \(due) due" : "Review", subtitle: due > 0 ? "Recall what you highlighted" : "Clear for today",
+                    symbol: AppSection.review.symbol) { app.go(.review) }
+        }
+    }
+
+    /// What is due today and what is overdue: the top of the To-dos page.
+    private var todos: some View {
+        let today = TodoDay.string(Date())
+        let due = TodoAgenda(app.hub.tasks?.value ?? [], today: today).today
+        return CardSection("To-dos today", detail: due.isEmpty ? nil : "\(due.count)") {
+            if due.isEmpty { Text("Nothing due today.").font(Typo.ui(13.5)).foregroundStyle(palette.secondary) }
+            ForEach(due.prefix(6)) { TodoRow(row: $0, today: today, showsDay: true) }
+            LinkRow(title: due.count > 6 ? "All to-dos (\(due.count - 6) more today)" : "All to-dos") { app.go(.todos) }
+        }
+    }
+
     private func threads(_ digest: HubDigest) -> some View {
-        HStack(spacing: 8) {
-            Text("Threads").sectionLabel(palette)
-            Text("\(digest.threads.count)").font(Typo.ui(11).monospacedDigit()).foregroundStyle(palette.tertiary)
-        }
-        .padding(.bottom, 4)
-        Rectangle().fill(palette.rule).frame(height: 0.5)
-        if digest.threads.isEmpty {
-            Text("Nothing has been picked out for today yet. The articles are all under Articles.")
-                .font(Typo.ui(13)).foregroundStyle(palette.secondary).padding(.vertical, 18)
-        }
-        ForEach(Array(digest.threads.enumerated()), id: \.element.id) { index, thread in
-            Button { Task { await app.hub.open(article: thread.articleID) } } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text("\(index + 1)").font(Typo.display(15)).foregroundStyle(palette.tertiary).frame(width: 18, alignment: .trailing)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(thread.title).font(Typo.display(21)).foregroundStyle(palette.ink).multilineTextAlignment(.leading)
-                        if let body = thread.body, !body.isEmpty {
-                            Text(HubText.plain(body)).font(Typo.ui(13.5)).foregroundStyle(palette.secondary)
-                                .lineSpacing(3).lineLimit(3).multilineTextAlignment(.leading)
-                        }
-                        if let sources = thread.sources, sources > 0 {
-                            Text("\(sources) \(sources == 1 ? "source" : "sources")").font(Typo.ui(11.5)).foregroundStyle(palette.tertiary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 16)
-                .contentShape(Rectangle())
+        let rows = HubRows.digestThreads(digest)
+        return CardSection(HubRows.digestThreadsHeader(digest)) {
+            if rows.isEmpty {
+                Text("Nothing has been picked out for today yet.").font(Typo.ui(13.5)).foregroundStyle(palette.secondary)
             }
-            .buttonStyle(.plain)
-            Rectangle().fill(palette.rule.opacity(0.7)).frame(height: 0.5)
+            ForEach(rows) { row in
+                Button { Task { await app.hub.open(article: row.id) } } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.title).font(Typo.display(17, weight: .semibold)).foregroundStyle(palette.accent)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !row.preview.isEmpty { Text(row.preview).font(Typo.ui(13.5)).foregroundStyle(palette.secondary).lineSpacing(3).lineLimit(3) }
+                        if !row.detail.isEmpty { Text(row.detail).font(Typo.ui(12)).foregroundStyle(palette.tertiary).lineLimit(1) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
-    private func aside(_ digest: HubDigest) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("At a glance").sectionLabel(palette).padding(.bottom, 10)
-            ForEach(Array(HubRows.digestFigures(digest).enumerated()), id: \.offset) { _, counter in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(counter.value)").font(Typo.display(26)).foregroundStyle(palette.ink).monospacedDigit()
-                        .frame(minWidth: 40, alignment: .trailing)
-                    Text(counter.label).font(Typo.ui(12.5)).foregroundStyle(palette.secondary)
-                }
-                .padding(.vertical, 6)
-            }
-            if !digest.queue.isEmpty {
-                Text("Queued by agents").sectionLabel(palette).padding(.top, 28).padding(.bottom, 10)
-                ForEach(Array(digest.queue.enumerated()), id: \.offset) { _, title in
-                    Text(title).font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineSpacing(2)
-                        .padding(.vertical, 4)
+    @ViewBuilder private func queue(_ digest: HubDigest) -> some View {
+        if !digest.queue.isEmpty {
+            CardSection("Queued by agents") {
+                ForEach(digest.queue, id: \.self) {
+                    Text(MarkdownBlocks.plainText($0)).font(Typo.ui(13)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .padding(.top, 4)
+    }
+}
+
+/// A row that leads somewhere: symbol, title, second line, chevron.
+struct LinkRow: View {
+    let title: String
+    var subtitle: String?
+    var symbol: String?
+    let action: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(palette.accent).frame(width: 22).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Typo.ui(13.5, weight: subtitle == nil ? .medium : .regular)).foregroundStyle(subtitle == nil ? palette.accent : palette.ink)
+                    if let subtitle { Text(subtitle).font(Typo.ui(12)).foregroundStyle(palette.secondary) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

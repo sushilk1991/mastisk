@@ -1,9 +1,9 @@
 import Foundation
 
-/// Every top-level place in the app, and the one list the navigation is built from: the
-/// tab bar (compact width), the sidebar (regular width) and the More list read it.
-/// `SectionRouter` says what each one shows.
-enum AppSection: String, CaseIterable, Identifiable, Hashable {
+/// Every top-level place in the app, with its name and symbol: the one list the navigation is
+/// built from on the phone (tab bar and More list), the iPad and the Mac (sidebars).
+/// `SectionRouter` (iOS) and `Shell` (Mac) say what each one shows.
+public enum AppSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case today, library, notebook, todos, ask, articles, notes, graph, insights, capture, settings
     case journal
     case search
@@ -17,10 +17,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case threads
     /// Compact width only: the list of every section that has no tab of its own.
     case more
+    /// Mac only: Mastisk's own web app, whole.
+    case mastisk
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .today: "Today"
         case .library: "Library"
@@ -49,10 +51,11 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .content: "Content"
         case .quotes: "Quotes"
         case .more: "More"
+        case .mastisk: "Mastisk web"
         }
     }
 
-    var symbol: String {
+    public var symbol: String {
         switch self {
         case .today: "sun.max"
         case .library: "books.vertical"
@@ -81,23 +84,29 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .content: "rectangle.stack"
         case .quotes: "quote.opening"
         case .more: "ellipsis"
+        case .mastisk: "brain"
         }
     }
 
     /// Capture is a sheet over whatever is showing, not a place to be.
-    var isSheet: Bool { self == .capture }
+    public var isSheet: Bool { self == .capture }
 
     /// The bottom bar on iPhone: four sections and More. Everything else is under More.
-    static let tabs: [AppSection] = [.library, .notebook, .today, .ask]
+    public static let tabs: [AppSection] = [.library, .notebook, .today, .ask]
 
-    struct Group: Identifiable {
-        let title: String
-        let sections: [AppSection]
-        var id: String { title }
+    public struct Group: Identifiable, Sendable {
+        public let title: String
+        public let sections: [AppSection]
+        public var id: String { title }
+
+        public init(title: String, sections: [AppSection]) {
+            self.title = title
+            self.sections = sections
+        }
     }
 
     /// The sidebar's groups, and the More list's (minus the sections that have a tab).
-    static let groups: [Group] = [
+    public static let groups: [Group] = [
         Group(title: "Reading", sections: [.library, .notebook, .graph, .insights]),
         Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .threads, .search]),
         Group(title: "Think", sections: [.journal, .openQuestions, .learning, .review]),
@@ -105,29 +114,15 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         Group(title: "Explore", sections: [.suggestions, .podcasts, .roundtables]),
         Group(title: "App", sections: [.capture, .settings]),
     ]
-}
 
-/// A screen pushed on a section's stack. One `NavigationStack` per tab or detail pane holds
-/// a list of these (`AppModel.paths`), so links and debug routes can set it.
-enum AppRoute: Hashable {
-    case book(String)
-    case article(ArticleRoute)
-    /// A Mastisk note, by id.
-    case note(Int)
-    /// The open Ask thread (`AskSession`), pushed on the Ask tab; regular width shows it in a column instead.
-    case askThread
-    /// A section opened from the More list.
-    case section(AppSection)
-    case roundtable(Int)
-    case learningGoal(Int)
-    case lesson(Int)
-    case digestHistory
-    case digestDay(String)
-    case journalDay(String)
-    case project(String)
-    case person(String)
-    case inventoryItem(String)
-    case contentItem(String)
-    case quote(String)
-    case tweetThread(Int)
+    /// The Mac sidebar: the iPad's groups, less what the Mac shows inside another section
+    /// (Search in Articles, Capture in Notes) or has no screen for (Insights, Quotes).
+    public static let macGroups: [Group] = [
+        Group(title: "Reading", sections: [.library, .notebook, .graph]),
+        Group(title: "Mastisk", sections: [.today, .ask, .todos, .articles, .notes, .threads]),
+        Group(title: "Think", sections: [.journal, .openQuestions, .learning, .review]),
+        Group(title: "Personal", sections: [.projects, .routines, .people, .inventory, .content]),
+        Group(title: "Explore", sections: [.suggestions, .podcasts, .roundtables]),
+        Group(title: "App", sections: [.mastisk, .settings]),
+    ]
 }

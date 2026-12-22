@@ -17,6 +17,8 @@ struct CoreaderApp: App {
         }
     }
 
+    private var inMastisk: Bool { app.route == .home && app.section.needsMastisk }
+
     var body: some Scene {
         // A group, not a single Window: a single-window scene does not open when the app is
         // launched in the background. "New Window" is removed below, so there is only one.
@@ -37,18 +39,19 @@ struct CoreaderApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Add Books…") { app.importer.chooseFiles() }.keyboardShortcut("o", modifiers: .command)
                 Button("Add from Link…") { app.overlay = .addLink }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Find Books…") { app.overlay = .findBooks }.keyboardShortcut("f", modifiers: [.command, .option])
                 Button("Import from Apple Books…") { app.overlay = .appleBooks }
             }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { app.updater.check(byRequest: true) }
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { app.overlay = .settings }.keyboardShortcut(",", modifiers: .command)
+                Button("Settings…") { app.go(.settings) }.keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu("Reading") {
-                Button("Notebook") { app.openNotebook() }.keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Daily Review") { app.overlay = .review }.keyboardShortcut("r", modifiers: [.command, .shift])
-                Button("Notes Graph") { app.overlay = .graph }.keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Notebook") { app.go(.notebook) }.keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Daily Review") { app.go(.review) }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Notes Graph") { app.go(.graph) }.keyboardShortcut("g", modifiers: [.command, .shift])
                 Divider()
                 Button("Next Page") { app.reader?.nextPage() }.keyboardShortcut(.rightArrow, modifiers: .command).disabled(app.reader == nil)
                 Button("Previous Page") { app.reader?.previousPage() }.keyboardShortcut(.leftArrow, modifiers: .command).disabled(app.reader == nil)
@@ -56,24 +59,26 @@ struct CoreaderApp: App {
                 Button("Bigger Text") { app.settings.fontSize = min(30, app.settings.fontSize + 1) }.keyboardShortcut("+", modifiers: .command)
                 Button("Smaller Text") { app.settings.fontSize = max(13, app.settings.fontSize - 1) }.keyboardShortcut("-", modifiers: .command)
             }
-            // Everything the hub screen does is here too, so every action has a key and none needs the mouse.
-            CommandMenu("Hub") {
-                Button(app.route == .hub ? "Back to Library" : "Open Mastisk Hub") { app.route == .hub ? app.closeHub() : app.openHub() }
-                    .keyboardShortcut("h", modifiers: [.command, .shift])
-                Divider()
-                ForEach(HubModel.Section.allCases) { section in
-                    Button(section.title) { app.openHub(section) }
-                        .keyboardShortcut(KeyEquivalent(Character("\(section.shortcutNumber)")), modifiers: .command)
-                        .disabled(app.route != .hub)
+            CommandGroup(replacing: .sidebar) {
+                Button(app.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { withAnimation(.easeInOut(duration: 0.2)) { app.showsSidebar.toggle() } }
+                    .keyboardShortcut("s", modifiers: [.command, .control]).disabled(app.route != .home)
+            }
+            CommandMenu("Go") {
+                ForEach(AppSection.numbered) { section in
+                    Button(section.title) { app.go(section) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(section.shortcutNumber ?? 0)")), modifiers: .command)
                 }
+            }
+            // Everything the Mastisk sections do is here too, so every action has a key and none needs the mouse.
+            CommandMenu("Mastisk") {
+                Button("Today") { app.go(.today) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Divider()
-                Button("Focus Input") { app.hub.focusInput() }.keyboardShortcut("l", modifiers: .command).disabled(app.route != .hub)
-                Button("Open First Article") { app.hub.openFirstArticle() }.keyboardShortcut("o", modifiers: [.command, .option]).disabled(app.route != .hub)
-                Button("Check Off First Open Task") { Task { await app.hub.checkFirstOpenTask() } }
-                    .keyboardShortcut(.return, modifiers: [.command, .option]).disabled(app.route != .hub)
+                Button("Focus Input") { app.hub.focusInput() }.keyboardShortcut("l", modifiers: .command).disabled(!inMastisk)
+                Button("Open First Article") { app.hub.openFirstArticle() }.keyboardShortcut("o", modifiers: [.command, .option]).disabled(!inMastisk)
+                Button("Check Off First Open To-do") { Task { await app.hub.checkFirstOpenTask() } }
+                    .keyboardShortcut(.return, modifiers: [.command, .option]).disabled(!inMastisk)
                 Button("Sync Now") { Task { await app.hub.refresh(libraryRoot: app.library.root) } }
-                    .keyboardShortcut("r", modifiers: .command).disabled(app.route != .hub || app.hub.isSyncing)
-                Button("Back to Library") { app.closeHub() }.keyboardShortcut("[", modifiers: .command).disabled(app.route != .hub)
+                    .keyboardShortcut("r", modifiers: .command).disabled(app.route != .home || app.hub.isSyncing)
             }
         }
     }
@@ -110,14 +115,8 @@ struct RootView: View {
         ZStack {
             palette.surface.ignoresSafeArea()
             switch app.route {
-            case .shelf:
-                ShelfView()
-                    .transition(.opacity)
-            case .notebook:
-                NotebookView()
-                    .transition(.opacity)
-            case .hub:
-                HubView()
+            case .home:
+                Shell()
                     .transition(.opacity)
             case .reader:
                 if let reader = app.reader {
@@ -134,8 +133,8 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
-        .overlay(alignment: .topLeading) { if AppPaths.isIsolated { TestDataMarker() } }
         .ignoresSafeArea()
+        .background(CentredWindowButtons())
         .environment(\.palette, palette)
         .preferredColorScheme(app.theme.isDark ? .dark : .light)
         .tint(palette.accent)
@@ -149,11 +148,9 @@ struct RootView: View {
         .sheet(item: $app.overlay) { overlay in
             Group {
                 switch overlay {
-                case .review: ReviewView()
-                case .graph: GraphView()
-                case .settings: SettingsView()
                 case .addLink: AddLinkView()
-                case .appleBooks: AppleBooksSheet()
+                case .findBooks: FindBooksSheet()
+                case .appleBooks: FindBooksSheet(source: .appleBooks)
                 }
             }
             .environment(app)
@@ -193,18 +190,62 @@ struct RootView: View {
 }
 
 /// Shown on every screen while the app runs on test data (`COREADER_SUPPORT` set), so it
-/// cannot be taken for the installed app. Sits under the window buttons, clear of the toolbars.
-private struct TestDataMarker: View {
+/// cannot be taken for the installed app. It has a place in each bar, and is nothing otherwise.
+struct TestDataTag: View {
     var body: some View {
-        Text("TEST DATA")
-            .font(.system(size: 9, weight: .heavy)).tracking(0.8)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7).frame(height: 16)
-            .background(Color(hex: 0x9A3412), in: Capsule())
-            .padding(.leading, 10).padding(.top, 34)
-            .help("This window uses a test library and test settings, not your own.")
-            .accessibilityLabel("Test data. This window uses a test library, not your own.")
+        if AppPaths.isIsolated {
+            Text("TEST DATA")
+                .font(.system(size: 9, weight: .heavy)).tracking(0.6)
+                .foregroundStyle(.white)
+                .fixedSize()
+                .padding(.horizontal, 7).frame(height: 16)
+                .background(Color(hex: 0x9A3412), in: Capsule())
+                .help("This window uses a test library and test settings, not your own.")
+                .accessibilityLabel("Test data. This window uses a test library, not your own.")
+        }
     }
+}
+
+/// Centres the window's close, minimise and zoom buttons on the 52-point bars the app draws.
+/// (An empty toolbar would do it too, but then every scroll view reaches up under the bar and
+/// takes its clicks.) AppKit puts them back whenever it lays the title bar out, so this
+/// follows the title bar's own frame.
+private struct CentredWindowButtons: NSViewRepresentable {
+    final class Probe: NSView {
+        private var watching: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            watching.forEach(NotificationCenter.default.removeObserver)
+            watching = []
+            guard let window, let bar = window.standardWindowButton(.closeButton)?.superview?.superview else { return }
+            bar.postsFrameChangedNotifications = true
+            for (name, object) in [(NSView.frameDidChangeNotification, bar as NSObject), (NSWindow.didResizeNotification, window),
+                                   (NSWindow.didBecomeKeyNotification, window), (NSWindow.didExitFullScreenNotification, window)] {
+                watching.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.centre() }
+                })
+            }
+            centre()
+        }
+
+        private func centre() {
+            guard let window, !window.styleMask.contains(.fullScreen),
+                  let bar = window.standardWindowButton(.closeButton)?.superview?.superview, let frame = bar.superview?.bounds else { return }
+            let wanted = NSRect(x: 0, y: frame.height - Shell.barHeight, width: frame.width, height: Shell.barHeight)
+            if bar.frame != wanted { bar.frame = wanted }
+            var x: CGFloat = 20
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(kind) else { continue }
+                let origin = NSPoint(x: x, y: ((Shell.barHeight - button.frame.height) / 2).rounded())
+                if button.frame.origin != origin { button.setFrameOrigin(origin) }
+                x += button.frame.width + 9
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
 }
 
 private struct NoticeView: View {

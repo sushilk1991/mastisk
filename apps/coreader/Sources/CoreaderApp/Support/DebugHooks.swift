@@ -71,17 +71,21 @@ enum DebugHooks {
             let frame = web.convert(web.bounds, to: nil)
             let w = Int(frame.width * scale), h = Int(frame.height * scale)
             let originX = Int(originX + frame.minX), originY = Int(windowTop + window.frame.height - frame.maxY)
+            // A web view inside a scrolling page can reach past the window: only what shows is drawn.
+            let shown = web.convert(web.visibleRect.intersection(web.bounds), to: nil)
+            let shownTop = Int(windowTop + window.frame.height - shown.maxY)
+            let rows = max(0, shownTop)..<max(0, shownTop, min(height, shownTop + Int(shown.height)))
             web.takeSnapshot(with: nil) { snap, _ in
                 MainActor.assumeIsolated {
-                    if let cg = snap?.cgImage(forProposedRect: nil, context: nil, hints: nil), w > 0, h > 0,
+                    if let cg = snap?.cgImage(forProposedRect: nil, context: nil, hints: nil), w > 0, h > 0, !rows.isEmpty,
                        let pixels = base.data?.assumingMemoryBound(to: UInt8.self) {
                         let top = context(w, h)
                         top.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
                         let t = top.data!.assumingMemoryBound(to: UInt8.self)
-                        let keyAt = ((originY + h / 2) * width + min(originX + w - 2, width - 1)) * 4
+                        let keyAt = ((rows.lowerBound + rows.count / 2) * width + min(originX + w - 2, width - 1)) * 4
                         let key = (Int(pixels[keyAt]), Int(pixels[keyAt + 1]), Int(pixels[keyAt + 2]))
-                        for y in 0..<h where originY + y < height {
-                            for x in 0..<w where originX + x < width {
+                        for y in 0..<h where rows.contains(originY + y) {
+                            for x in 0..<w where originX + x >= 0 && originX + x < width {
                                 let b = ((originY + y) * width + originX + x) * 4, i = (y * w + x) * 4
                                 let a = Int(t[i + 3])
                                 guard a > 0, abs(Int(pixels[b]) - key.0) + abs(Int(pixels[b + 1]) - key.1) + abs(Int(pixels[b + 2]) - key.2) < 6 else { continue }

@@ -1,13 +1,11 @@
 import CoreaderUI
 import SwiftUI
 
-/// Renders the Markdown an agent writes: paragraphs, headings, lists, quotes, code
-/// fences, rules and simple tables. Inline styling goes through `AttributedString`.
+/// Renders the short Markdown an agent or the reader writes (chat, notes): paragraphs, headings,
+/// lists, quotes, code, Mermaid diagrams, rules and simple tables. Articles use `MarkdownBlocksView`. Inline styling goes through `AttributedString`.
 struct MarkdownText: View {
     let text: String
     var baseSize: CGFloat = 13.5
-    /// Long-form reading (articles): body text in the serif face, with more air.
-    var prose = false
     @Environment(\.palette) private var palette
 
     enum Block: Equatable {
@@ -16,6 +14,7 @@ struct MarkdownText: View {
         case bullet(indent: Int, marker: String, text: String)
         case quote(String)
         case code(String)
+        case diagram(String)
         case rule
         case table([[String]])
     }
@@ -23,7 +22,7 @@ struct MarkdownText: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: prose ? 14 : 9) {
+        VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
                 view(for: block)
                 jumps(for: block)
@@ -78,7 +77,7 @@ struct MarkdownText: View {
     private func view(for block: Block) -> some View {
         switch block {
         case .paragraph(let s):
-            inline(s).font(bodyFont).lineSpacing(prose ? 6 : 3.5).foregroundStyle(palette.ink)
+            inline(s).font(Typo.ui(baseSize)).lineSpacing(3.5).foregroundStyle(palette.ink)
         case .heading(let level, let s):
             inline(s)
                 .font(Typo.display(level <= 1 ? baseSize + 5 : (level == 2 ? baseSize + 3 : baseSize + 1), weight: .semibold))
@@ -90,7 +89,7 @@ struct MarkdownText: View {
                     .font(Typo.ui(baseSize).monospacedDigit())
                     .foregroundStyle(palette.tertiary)
                     .frame(minWidth: 12, alignment: .trailing)
-                inline(s).font(bodyFont).lineSpacing(prose ? 6 : 3.5).foregroundStyle(palette.ink)
+                inline(s).font(Typo.ui(baseSize)).lineSpacing(3.5).foregroundStyle(palette.ink)
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .quote(let s):
@@ -109,6 +108,8 @@ struct MarkdownText: View {
                     .padding(10)
             }
             .background(palette.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        case .diagram(let source):
+            DiagramView(source: source)
         case .rule:
             Rectangle().fill(palette.rule).frame(height: 0.5).padding(.vertical, 2)
         case .table(let rows):
@@ -126,8 +127,6 @@ struct MarkdownText: View {
             }
         }
     }
-
-    private var bodyFont: Font { prose ? Typo.serif(baseSize) : Typo.ui(baseSize) }
 
     private func inline(_ s: String) -> Text {
         var options = AttributedString.MarkdownParsingOptions()
@@ -150,6 +149,7 @@ struct MarkdownText: View {
         var out: [Block] = []
         var paragraph: [String] = []
         var code: [String]?
+        var isDiagram = false
         var quote: [String] = []
         var table: [[String]] = []
 
@@ -162,8 +162,15 @@ struct MarkdownText: View {
         for raw in text.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") {
-                if let lines = code { out.append(.code(lines.joined(separator: "\n"))); code = nil }
-                else { flush(); code = [] }
+                if let lines = code {
+                    let source = lines.joined(separator: "\n")
+                    out.append(isDiagram ? .diagram(source) : .code(source))
+                    code = nil
+                } else {
+                    flush()
+                    code = []
+                    isDiagram = line.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("mermaid")
+                }
                 continue
             }
             if code != nil { code?.append(raw); continue }

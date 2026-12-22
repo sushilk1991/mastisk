@@ -9,8 +9,8 @@ struct HubArticles: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ArticleList().frame(width: 344)
-            Rectangle().fill(palette.rule.opacity(0.7)).frame(width: 0.5)
+            ArticleList().frame(width: 300)
+            Hairline(vertical: true)
             ArticleReader().frame(maxWidth: .infinity)
         }
     }
@@ -24,35 +24,16 @@ private struct ArticleList: View {
     var body: some View {
         @Bindable var hub = app.hub
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
-                TextField("", text: $hub.query, prompt: Text("Search the wiki").foregroundStyle(palette.tertiary))
-                    .textFieldStyle(.plain).font(Typo.ui(13)).foregroundStyle(palette.ink)
-                    .focused($searchFocused)
-                    .accessibilityLabel("Search the wiki")
-                    .onSubmit { hub.openFirstArticle() }
-                    .help("Search the wiki; Return opens the first article (⌘L to jump here)")
-                if !hub.query.isEmpty {
-                    Button { hub.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.tertiary) }
-                        .buttonStyle(.plain).accessibilityLabel("Clear search").help("Clear search")
-                }
-            }
-            .padding(.horizontal, 12).frame(height: 32)
-            .background(palette.raised.opacity(0.8), in: Capsule())
-            .overlay(Capsule().strokeBorder(palette.rule, lineWidth: 0.5))
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            SearchCapsule(prompt: "Search the wiki", text: $hub.query, focus: $searchFocused)
+                .onSubmit { hub.openFirstArticle() }
+                .help("Search the wiki; Return opens the first article (⌘L to jump here)")
+                .padding(.horizontal, 12).padding(.vertical, 12)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !hub.query.trimmingCharacters(in: .whitespaces).isEmpty {
                         searchResults
                     } else if let articles = hub.articles {
-                        HStack {
-                            Text("\(articles.value.count) articles").font(Typo.ui(11.5)).foregroundStyle(palette.tertiary)
-                            Spacer()
-                            HubStamp(fetchedAt: articles.fetchedAt, isOffline: articles.isOffline)
-                        }
-                        .padding(.horizontal, 20).padding(.bottom, 8)
                         ForEach(articles.value) { item in
                             row(id: item.id, title: item.title, meta: [item.kind, item.readingMinutes.map { "\($0) min" }].compactMap { $0 }.joined(separator: " · "), detail: item.summary)
                         }
@@ -61,7 +42,7 @@ private struct ArticleList: View {
                             .font(Typo.ui(13)).foregroundStyle(palette.secondary).padding(20)
                     }
                 }
-                .padding(.bottom, 24)
+                .padding(.horizontal, 8).padding(.bottom, 24)
             }
             .scrollContentBackground(.hidden)
         }
@@ -71,14 +52,13 @@ private struct ArticleList: View {
             try? await Task.sleep(for: .milliseconds(320))
             if !Task.isCancelled { await hub.search() }
         }
-        .background(palette.surface)
     }
 
     @ViewBuilder
     private var searchResults: some View {
         let hub = app.hub
         if let note = hub.searchNote {
-            Text(note).font(Typo.ui(11.5)).foregroundStyle(palette.accent).padding(.horizontal, 20).padding(.bottom, 8)
+            Text(note).font(Typo.ui(11.5)).foregroundStyle(palette.accent).padding(.horizontal, 12).padding(.bottom, 8)
         }
         if let results = hub.results {
             if results.isEmpty {
@@ -111,10 +91,9 @@ private struct ArticleList: View {
                         .font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
                 }
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isOn ? palette.raised : .clear)
-            .overlay(alignment: .leading) { Rectangle().fill(isOn ? palette.accent : .clear).frame(width: 2) }
+            .background(isOn ? palette.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -147,13 +126,8 @@ private struct ArticleReader: View {
         } else if hub.selectedArticleID != nil {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(spacing: 8) {
-                Image(systemName: "books.vertical").font(.system(size: 28, weight: .light)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
-                Text("Pick an article to read").font(Typo.display(20)).foregroundStyle(palette.ink)
-                Text("Search covers the whole wiki. Articles you have opened stay readable offline.")
-                    .font(Typo.ui(13)).foregroundStyle(palette.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyState(symbol: AppSection.articles.symbol, title: "Pick an article to read",
+                       message: "Search covers the whole wiki. Articles you have opened stay readable offline.")
         }
     }
 
@@ -161,12 +135,12 @@ private struct ArticleReader: View {
         let article = snapshot.value
         let hub = app.hub
         let titles = hub.articles?.value ?? []
-        return HubPage(width: 700) {
+        return Page(width: 720) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(article.kind).sectionLabel(palette)
+                    Text(article.kind).groupHeading(palette)
                     Spacer()
-                    HubStamp(fetchedAt: snapshot.fetchedAt, isOffline: snapshot.isOffline)
+                    if snapshot.isOffline { HubStamp(snapshot) }
                     Button { Task { await hub.togglePin(article.id) } } label: {
                         let pinned = hub.isPinned(article.id)
                         Label(pinned ? "Pinned" : "Pin", systemImage: pinned ? "pin.fill" : "pin")
@@ -182,7 +156,7 @@ private struct ArticleReader: View {
                     .accessibilityValue(hub.isPinned(article.id) ? "Pinned" : "Not pinned")
                 }
                 .padding(.bottom, 10)
-                Text(article.title).font(Typo.display(36, weight: .semibold)).foregroundStyle(palette.ink)
+                Text(article.title).font(Typo.display(30, weight: .semibold)).foregroundStyle(palette.ink)
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
                 let meta = [article.readingTime, HubDate.parse(article.updatedAt).map { "Updated " + $0.formatted(date: .abbreviated, time: .omitted) }]
                     .compactMap { $0 }.joined(separator: " · ")
@@ -202,7 +176,7 @@ private struct ArticleReader: View {
     @ViewBuilder
     private func body(of article: HubArticle, titles: [HubArticleSummary]) -> some View {
         if !article.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            MarkdownText(text: HubText.wikiLinks(article.bodyMarkdown, titles: titles), baseSize: 16.5, prose: true)
+            MarkdownBlocksView(markdown: HumanText.body(HubText.wikiLinks(article.bodyMarkdown, titles: titles)))
         } else if article.sections.isEmpty {
             Text("This article has no text yet.").font(Typo.ui(13)).foregroundStyle(palette.secondary)
         } else {
@@ -215,7 +189,7 @@ private struct ArticleReader: View {
                                 .foregroundStyle(section.kind == "callout" ? palette.accent : palette.ink)
                                 .textCase(section.kind == "callout" ? .uppercase : nil)
                         }
-                        MarkdownText(text: text, baseSize: 16.5, prose: true)
+                        MarkdownBlocksView(markdown: text)
                     }
                     .padding(section.kind == "callout" ? 16 : 0)
                     .background { if section.kind == "callout" { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accent.opacity(0.07)) } }
@@ -227,7 +201,7 @@ private struct ArticleReader: View {
     @ViewBuilder
     private func related(_ article: HubArticle, titles: [HubArticleSummary]) -> some View {
         if !article.related.isEmpty {
-            Text("Related").sectionLabel(palette).padding(.top, 36).padding(.bottom, 10)
+            Text("Related").groupHeading(palette).padding(.top, 36).padding(.bottom, 10)
             FlowLayout(spacing: 6) {
                 ForEach(article.related, id: \.id) { item in
                     Button { Task { await app.hub.open(article: item.id) } } label: {
@@ -245,7 +219,7 @@ private struct ArticleReader: View {
     @ViewBuilder
     private func sources(_ article: HubArticle) -> some View {
         if !article.sourceList.isEmpty {
-            Text("Sources").sectionLabel(palette).padding(.top, 30).padding(.bottom, 8)
+            Text("Sources").groupHeading(palette).padding(.top, 30).padding(.bottom, 8)
             ForEach(Array(article.sourceList.enumerated()), id: \.offset) { _, source in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let url = source.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme) {

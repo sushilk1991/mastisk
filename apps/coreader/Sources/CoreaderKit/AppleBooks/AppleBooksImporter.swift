@@ -110,10 +110,17 @@ enum CloudDownload {
         throw AppleBooksError.notDownloaded(name)
     }
 
-    /// A file reads if its first byte does; a folder, if every file inside does.
+    /// Whether the bytes are only in iCloud. Asked of the file's flags: reading to find out would
+    /// make iCloud fetch it, and over a whole library, all of it.
+    static func isInCloudOnly(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
+    }
+
+    /// A file reads if its first byte does; a folder, if every file inside does. Never starts a download.
     static func isReadable(_ url: URL) -> Bool {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return false }
+        guard !isInCloudOnly(url), FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return false }
         guard isDirectory.boolValue else { return canRead(url) }
         var failed = false
         guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [], errorHandler: { _, _ in failed = true; return false }) else { return false }
@@ -124,7 +131,7 @@ enum CloudDownload {
     }
 
     private static func canRead(_ file: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        guard !isInCloudOnly(file), let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
         return (try? handle.read(upToCount: 1)) != nil
     }

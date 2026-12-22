@@ -165,6 +165,62 @@ enum Integrations {
         return candidates.map { URL(fileURLWithPath: $0) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    private static func tailscaleStatus() async -> Data? {
+        guard let tailscale = tailscaleCLI else { return nil }
+        // The app's own binary is both GUI and CLI; without this it can open the GUI.
+        let status = await run(tailscale, ["status", "--json"], timeout: 6, environment: ["TAILSCALE_BE_CLI": "1"])
+        return status.status == 0 ? status.output.data(using: .utf8) : nil
+    }
+
+    // MARK: Books on other Macs
+
+    /// The home folder `COREADER_FIND_HOME` names, for off-screen runs; else the person's own.
+    static var localBookFinder: BookFinder {
+        ProcessInfo.processInfo.environment["COREADER_FIND_HOME"].map { BookFinder(home: URL(fileURLWithPath: $0, isDirectory: true)) } ?? BookFinder()
+    }
+
+    /// The Macs on the Tailscale network that take ssh. Apps that join the network under their
+    /// own name look like Macs too; they do not answer, so asking weeds them out.
+    static func otherMacs() async -> [OtherMac] {
+        // Off-screen runs name theirs: `COREADER_OTHER_MACS="Mini=user-or-alias,Air=air.example"`.
+        if let given = ProcessInfo.processInfo.environment["COREADER_OTHER_MACS"] {
+            return given.split(separator: ",").compactMap { pair in
+                let parts = pair.split(separator: "=").map(String.init)
+                return parts.count == 2 ? OtherMac(name: parts[0], host: parts[1]) : nil
+            }
+        }
+        let config = (try? String(contentsOf: home.appendingPathComponent(".ssh/config"), encoding: .utf8)) ?? ""
+        let macs = OtherMac.online(tailscaleStatus: await tailscaleStatus(), sshConfig: config)
+        return await withTaskGroup(of: OtherMac?.self) { group in
+            for mac in macs {
+                group.addTask {
+                    // Reads the machine's ssh greeting, by way of any alias; no sign-in is tried.
+                    let answer = await run(URL(fileURLWithPath: "/usr/bin/ssh"), ["-G", "--", mac.host], timeout: 5)
+                    let settings = Dictionary(answer.output.split(separator: "\n").compactMap { line -> (String, String)? in
+                        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+                        return parts.count == 2 ? (parts[0], parts[1]) : nil
+                    }, uniquingKeysWith: { first, _ in first })
+                    let port = await run(URL(fileURLWithPath: "/usr/bin/nc"), ["-z", "-G", "4", settings["hostname"] ?? mac.host, settings["port"] ?? "22"], timeout: 6)
+                    return port.status == 0 ? mac : nil
+                }
+            }
+            var open: [OtherMac] = []
+            for await mac in group { if let mac { open.append(mac) } }
+            return open.sorted { ($0.name, $0.host) < ($1.name, $1.host) }
+        }
+    }
+
+    /// The Terminal command that lets this Mac sign in to that one, naming the key ssh will use there.
+    static func signInCommand(host: String, user: String) async -> String {
+        let target = user.isEmpty ? host : "\(user)@\(host)"
+        let settings = await run(URL(fileURLWithPath: "/usr/bin/ssh"), ["-G", "--", target], timeout: 5)
+        let keys = settings.output.split(separator: "\n").filter { $0.hasPrefix("identityfile ") }.map { String($0.dropFirst("identityfile ".count)) }
+        if let key = keys.first(where: { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath + ".pub") }) {
+            return "ssh-copy-id -i \(key).pub \(target)"
+        }
+        return "ssh-keygen -t ed25519 && ssh-copy-id \(target)"
+    }
+
     /// Last Mastisk address that answered, so the next check does not need Tailscale.
     private static let rememberedMastiskKey = "mastiskURL"
 
@@ -203,11 +259,7 @@ enum Integrations {
         let defaults = AppPaths.defaults
         let remembered = AppPaths.isIsolated ? nil : defaults.string(forKey: rememberedMastiskKey).flatMap(URL.init(string:))
         var found = await locator.locate(remembered: remembered, tailscaleStatus: nil)
-        if found == nil, let tailscale = tailscaleCLI {
-            // The app's own binary is both GUI and CLI; without this it can open the GUI.
-            let status = await run(tailscale, ["status", "--json"], timeout: 6, environment: ["TAILSCALE_BE_CLI": "1"])
-            if status.status == 0 { found = await locator.locate(remembered: nil, tailscaleStatus: status.output.data(using: .utf8)) }
-        }
+        if found == nil, let status = await tailscaleStatus() { found = await locator.locate(remembered: nil, tailscaleStatus: status) }
         if let found, !found.isLocal, !AppPaths.isIsolated { defaults.set(found.baseURL.absoluteString, forKey: rememberedMastiskKey) }
         if found == nil, !AppPaths.isIsolated { defaults.removeObject(forKey: rememberedMastiskKey) }
         return found

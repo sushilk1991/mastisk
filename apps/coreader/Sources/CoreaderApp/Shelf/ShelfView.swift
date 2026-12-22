@@ -6,14 +6,20 @@ import UniformTypeIdentifiers
 struct ShelfView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @State private var shelf = ShelfModel()
+    @State private var width: CGFloat = 0
     @State private var isDropTarget = false
     @FocusState private var searchFocused: Bool
 
-    private let columns = [GridItem(.adaptive(minimum: 150 * BookCover.growth, maximum: 230), spacing: 30, alignment: .topLeading)]
+    /// As many equal columns as fit, stretched to fill the width: the last one ends on the same
+    /// edge as the cards and buttons above it.
+    private static let gap: CGFloat = 28
+    private var columnCount: Int { max(2, Int((width + Self.gap) / (156 + Self.gap))) }
+    private var cellWidth: CGFloat { max(100, ((width - Self.gap * CGFloat(columnCount - 1)) / CGFloat(columnCount)).rounded(.down)) }
+    /// Covers are whole points wide; the points left over go between them, so the last one ends on the page's edge.
+    private var columnGap: CGFloat { max(Self.gap, (width - cellWidth * CGFloat(columnCount)) / CGFloat(columnCount - 1)) }
 
     var body: some View {
-        @Bindable var shelf = shelf
+        @Bindable var shelf = app.shelf
         let visible = shelf.visible(app.books)
         VStack(spacing: 0) {
             header
@@ -37,33 +43,35 @@ struct ShelfView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        controls
+                            .padding(.bottom, 20)
                         if shelf.tab == .library, !shelf.hasFilters {
-                            Today(shelf: shelf)
+                            Today(isWide: width >= 760)
                                 .padding(.bottom, 28)
                         }
-                        filters(count: visible.count)
-                            .padding(.bottom, 24)
                         if visible.isEmpty {
                             NoMatches(shelf: shelf)
                         } else {
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellWidth), spacing: columnGap, alignment: .topLeading), count: columnCount),
+                                      alignment: .leading, spacing: 32) {
                                 ForEach(visible) { entry in
-                                    BookCell(entry: entry, shelf: shelf)
+                                    BookCell(entry: entry, shelf: shelf, width: cellWidth)
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, 56)
-                    .padding(.top, 28)
-                    .padding(.bottom, 64)
-                    .frame(maxWidth: 1500, alignment: .leading)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, Shell.margin)
+                    .padding(.top, 20)
+                    .padding(.bottom, 56)
                 }
                 .scrollContentBackground(.hidden)
+                // The space there is, not what the grid takes: the grid is sized from this.
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width - Shell.margin * 2 } action: { width = $0 }
             }
         }
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { if let mirror = app.mirror { SyncStatusLine(mirror: mirror) } }
+        // The sidebar says this while it is showing.
+        .overlay(alignment: .bottom) { if !app.showsSidebar, let mirror = app.mirror { SyncStatusLine(mirror: mirror) } }
         .overlay {
             if isDropTarget && !app.books.isEmpty {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -94,139 +102,47 @@ struct ShelfView: View {
     // MARK: Header
 
     private var header: some View {
-        @Bindable var shelf = shelf
-        return ZStack {
-            // Centred on the window by themselves, so the search field growing does not
-            // push them sideways.
-            HStack(spacing: 26) {
-                ForEach(ShelfTab.allCases) { tab in
-                    let count = tab.status.map { s in app.books.filter { $0.book.status == s }.count } ?? app.books.count
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { shelf.tab = tab }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(tab.title)
-                                .font(Typo.ui(13, weight: shelf.tab == tab ? .semibold : .regular))
-                                .foregroundStyle(shelf.tab == tab ? palette.ink : palette.secondary)
-                            if count > 0 {
-                                Text("\(count)")
-                                    .font(Typo.ui(11).monospacedDigit())
-                                    .foregroundStyle(palette.tertiary)
-                            }
-                        }
-                        .padding(.vertical, 6)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(shelf.tab == tab ? palette.accent : .clear)
-                                .frame(height: 1.5)
-                                .offset(y: 4)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(shelf.tab == tab ? .isSelected : [])
-                }
+        @Bindable var shelf = app.shelf
+        return PageBar(title: AppSection.library.title) {
+            SearchCapsule(prompt: "Search library", text: $shelf.query, focus: $searchFocused).frame(width: 200)
+            Menu {
+                Button("Add Files…") { app.importer.chooseFiles() }
+                Button("Add from Link…") { app.overlay = .addLink }
+                Button("Find Books on Your Macs and iCloud…") { app.overlay = .findBooks }
+                Button("Import from Apple Books…") { app.overlay = .appleBooks }
+            } label: {
+                Label("Add", systemImage: "plus")
+                    .font(Typo.ui(13, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(palette.accentFill, in: Capsule())
+            } primaryAction: {
+                app.importer.chooseFiles()
             }
-
-            HStack(spacing: 0) {
-            Text("Coreader")
-                .font(.system(size: 19, weight: .semibold, design: .serif))
-                .italic()
-                .foregroundStyle(palette.ink)
-                .padding(.leading, 84)
-
-            Spacer(minLength: 24)
-
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.tertiary)
-                        .accessibilityHidden(true)
-                    TextField("Search", text: $shelf.query)
-                        .accessibilityLabel("Search library")
-                        .textFieldStyle(.plain)
-                        .font(Typo.ui(13))
-                        .foregroundStyle(palette.ink)
-                        .focused($searchFocused)
-                        .frame(width: searchFocused || !shelf.query.isEmpty ? 170 : 90)
-                        .animation(.easeOut(duration: 0.18), value: searchFocused)
-                    if !shelf.query.isEmpty {
-                        Button { shelf.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.tertiary) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Clear search")
-                            .help("Clear search")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(palette.raised.opacity(0.8), in: Capsule())
-                .overlay(Capsule().strokeBorder(palette.rule, lineWidth: 0.5))
-                .padding(.trailing, 6)
-
-                ChromeButton(symbol: "text.quote", help: "Notebook: all your notes (⇧⌘N)") { app.openNotebook() }
-                ChromeButton(symbol: "brain", help: "Mastisk hub: digest, articles, notes and tasks (⇧⌘H)", badge: app.hub.waitingCount, badgeNoun: "waiting to send") { app.openHub() }
-                ChromeButton(symbol: "rectangle.stack", help: "Daily review (⇧⌘R)", badge: app.review.due.count, badgeNoun: "due") { app.overlay = .review }
-                Menu {
-                    Button { app.overlay = .graph } label: { Label("Notes Graph", systemImage: "point.3.connected.trianglepath.dotted") }
-                    Button { app.overlay = .settings } label: { Label("Settings…", systemImage: "gearshape") }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(palette.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("More: notes graph, settings")
-                .accessibilityLabel("More")
-
-                Menu {
-                    Button("Add Files…") { app.importer.chooseFiles() }
-                    Button("Add from Link…") { app.overlay = .addLink }
-                    Button("Import from Apple Books…") { app.overlay = .appleBooks }
-                } label: {
-                    Label("Add", systemImage: "plus")
-                        .font(Typo.ui(13, weight: .medium))
-                        .foregroundStyle(palette.page)
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(palette.ink, in: Capsule())
-                } primaryAction: {
-                    app.importer.chooseFiles()
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .padding(.leading, 6)
-                .help("Add books (click) or add from a link (hold)")
-            }
-            .padding(.trailing, 20)
-            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Add books (click) or add from a link (hold)")
         }
-        .frame(height: 54)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.rule.opacity(0.7)).frame(height: 0.5) }
+        // The window gives its first field the focus; a shelf is for looking at first.
+        .onAppear { DispatchQueue.main.async { searchFocused = false } }
         .background {
             Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).opacity(0)
         }
     }
 
-    // MARK: Filters
+    // MARK: Which books
 
-    private func filters(count: Int) -> some View {
-        @Bindable var shelf = shelf
+    private var controls: some View {
+        @Bindable var shelf = app.shelf
         return HStack(spacing: 10) {
-            Text(shelf.tab == .library ? "All books" : shelf.tab.title)
-                .font(Typo.display(22))
-                .foregroundStyle(palette.ink)
-            Text("\(count)")
-                .font(Typo.ui(13).monospacedDigit())
-                .foregroundStyle(palette.tertiary)
-                .padding(.top, 5)
+            Picker("Shelf", selection: $shelf.tab) {
+                ForEach(ShelfTab.allCases) { tab in
+                    let count = tab.status.map { s in app.books.filter { $0.book.status == s }.count } ?? app.books.count
+                    Text(count > 0 ? "\(tab.title)  \(count)" : tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
 
-            Spacer()
+            Spacer(minLength: 12)
 
             if let kind = shelf.kind {
                 ActiveFilter(title: kind.shelfTitle) { shelf.kind = nil }
@@ -264,9 +180,10 @@ struct ShelfView: View {
                     Text("Filter & Sort").font(Typo.ui(12.5))
                 }
                 .foregroundStyle(palette.ink)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: 26)
-                .background(palette.ink.opacity(0.07), in: Capsule())
+                .background(palette.raised, in: Capsule())
+                .overlay(Capsule().strokeBorder(palette.rule, lineWidth: 0.5))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -384,11 +301,11 @@ struct FilterChip: View {
 private struct BookCell: View {
     let entry: BookEntry
     let shelf: ShelfModel
+    /// Every cell in the grid is this wide, whatever the shape of its cover.
+    let width: CGFloat
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var hovering = false
-    /// What the cover is drawn at; the text under it keeps to the same edge.
-    @State private var coverWidth: CGFloat = 150
 
     // Kept deliberately flat. The grid builds a whole row of these in one frame while
     // scrolling, so every control here is paid for six or more times at once: buttons,
@@ -398,7 +315,7 @@ private struct BookCell: View {
         let book = entry.book
         VStack(alignment: .leading, spacing: 0) {
             Button { app.open(entry.id) } label: {
-                BookCover(entry: entry, width: 150, grows: true) { coverWidth = $0 }
+                BookCover(entry: entry, width: width)
                     .overlay(alignment: .topTrailing) {
                         if book.status == .read {
                             Image(systemName: "checkmark")
@@ -411,19 +328,11 @@ private struct BookCell: View {
                                 .accessibilityLabel("Read")
                         }
                     }
-                    .overlay(alignment: .bottomLeading) {
-                        if book.status == .reading, book.progress > 0.005 {
-                            Rectangle().fill(.white.opacity(0.95))
-                                .frame(width: coverWidth * min(1, book.progress), height: 3)
-                                .frame(width: coverWidth, alignment: .leading)
-                                .background(.black.opacity(0.35))
-                        }
-                    }
                     .offset(y: hovering ? -4 : 0)
                     .animation(.spring(duration: 0.3), value: hovering)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 14)
+            .padding(.bottom, 12)
 
             Button { shelf.detail = entry } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -432,7 +341,6 @@ private struct BookCell: View {
                         .foregroundStyle(palette.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
                     if !book.authorLine.isEmpty {
                         Text(book.shortAuthors)
                             .font(Typo.ui(11.5))
@@ -440,7 +348,8 @@ private struct BookCell: View {
                             .lineLimit(1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Room for two lines of title and one of authors, so the line under it is level across a row.
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -462,6 +371,8 @@ private struct BookCell: View {
                         Button { hovering = true } label: { StarPicture(rating: rating, size: 10) }
                             .buttonStyle(.plain)
                             .accessibilityRepresentation { StarRating(rating: book.rating, size: 10) { app.setRating($0, for: entry.id) } }
+                    } else {
+                        Text(ProgressText.line(for: book)).font(Typo.ui(11).monospacedDigit()).foregroundStyle(palette.tertiary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -485,7 +396,7 @@ private struct BookCell: View {
             .frame(height: 16)
             .padding(.top, 6)
         }
-        .frame(width: max(150, coverWidth), alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu { BookMenu(entry: entry, shelf: shelf) }
@@ -521,9 +432,10 @@ struct BookMenu: View {
     }
 }
 
-/// Top of the library: what to pick up next, and today's reading at a glance.
+/// Top of the library: what to pick up next, and today's reading at a glance. Two cards of one
+/// height; a narrow window stacks them.
 private struct Today: View {
-    let shelf: ShelfModel
+    let isWide: Bool
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
@@ -533,76 +445,66 @@ private struct Today: View {
     }
 
     var body: some View {
-        if let lead = current.first {
-            // One compact row, like Apple Books' Continue: the book to pick up, then today's numbers.
-            HStack(alignment: .center, spacing: 20) {
-                // Keyed by book: every cover file is called cover.jpg, so without this the picture of the
-                // book that was shown first stays when the lead changes.
-                Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 64).id(lead.id) }
-                    .buttonStyle(.plain)
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(spacing: 16))
+        layout {
+            Group {
+                if let lead = current.first { resume(lead) } else { nothing }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .raisedCard(palette)
+            TodayStats()
+                .padding(16)
+                .frame(maxWidth: isWide ? 320 : .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .raisedCard(palette)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
 
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Continue reading").sectionLabel(palette)
-                    Text(lead.book.title)
-                        .font(Typo.display(21, weight: .regular))
-                        .foregroundStyle(palette.ink)
-                        .lineLimit(1)
-                        .padding(.top, 6)
-                    if !lead.book.authorLine.isEmpty {
-                        Text(lead.book.shortAuthors)
-                            .font(Typo.serif(14, italic: true))
-                            .foregroundStyle(palette.secondary)
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                    }
-                    HStack(spacing: 10) {
-                        ProgressLine(value: lead.book.progress).frame(width: 160)
-                        Text(progressText(lead.book))
-                            .font(Typo.ui(12).monospacedDigit())
-                            .foregroundStyle(palette.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.top, 10)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var nothing: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Nothing on the go").font(Typo.display(20, weight: .semibold)).foregroundStyle(palette.ink)
+            Text("Pick a book to start.").font(Typo.ui(13.5)).foregroundStyle(palette.secondary)
+        }
+    }
 
-                if current.count > 1 {
-                    HStack(spacing: 8) {
-                        ForEach(current.dropFirst().prefix(3)) { other in
-                            Button { app.open(other.id) } label: { BookCover(entry: other, width: 40) }
-                                .buttonStyle(.plain)
-                                .help(other.book.title)
-                        }
-                    }
-                }
-
-                Button { app.open(lead.id) } label: {
-                    Text("Resume")
-                        .font(Typo.ui(13, weight: .semibold))
-                        .foregroundStyle(palette.page)
-                        .padding(.horizontal, 18)
-                        .frame(height: 30)
-                        .background(palette.accent, in: Capsule())
-                }
+    private func resume(_ lead: BookEntry) -> some View {
+        HStack(alignment: .center, spacing: 18) {
+            // Keyed by book: every cover file is called cover.jpg, so without this the picture of the
+            // book that was shown first stays when the lead changes.
+            Button { app.open(lead.id) } label: { BookCover(entry: lead, width: 80).id(lead.id) }
                 .buttonStyle(.plain)
-                .keyboardShortcut(.defaultAction)
 
-                TodayStats()
-                    .frame(width: 230)
-            }
-            .frame(height: 100)
-        } else {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Nothing on the go").sectionLabel(palette)
-                    Text("Pick a book to start.")
-                        .font(Typo.display(24, weight: .regular))
-                        .foregroundStyle(palette.ink)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Continue reading").font(Typo.ui(12, weight: .semibold)).foregroundStyle(palette.secondary)
+                Text(lead.book.title)
+                    .font(Typo.display(19, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(2)
+                    .padding(.top, 4)
+                if !lead.book.authorLine.isEmpty {
+                    Text(lead.book.shortAuthors).font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineLimit(1).padding(.top, 2)
                 }
-                Spacer()
-                TodayStats().frame(width: 230)
+                HStack(spacing: 10) {
+                    ProgressLine(value: lead.book.progress).frame(maxWidth: 180)
+                    Text(progressText(lead.book)).font(Typo.ui(12).monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1).fixedSize()
+                }
+                .padding(.top, 10)
+                CapsuleButton(title: "Resume") { app.open(lead.id) }
+                    .keyboardShortcut(.defaultAction)
+                    .padding(.top, 12)
             }
-            .frame(height: 100)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isWide, current.count > 1 {
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(current.dropFirst().prefix(3)) { other in
+                        Button { app.open(other.id) } label: { BookCover(entry: other, width: 52) }
+                            .buttonStyle(.plain)
+                            .help(other.book.title)
+                    }
+                }
+            }
         }
     }
 
@@ -614,49 +516,26 @@ private struct Today: View {
     }
 }
 
-/// Today's reading: minutes, streak, notes, and the review waiting.
+/// Today's reading: minutes, streak, notes, the week, and the review waiting.
 private struct TodayStats: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
     var body: some View {
         let review = app.review
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Today").sectionLabel(palette)
-            HStack(alignment: .firstTextBaseline, spacing: 20) {
-                stat("\(review.secondsToday.minutes)", "min read")
-                stat("\(review.streak)", "day streak")
-                stat("\(review.all.filter { $0.annotation.kind != .image }.count)", "notes")
+        VStack(alignment: .leading, spacing: 12) {
+            StatTiles([
+                ("\(review.secondsToday.minutes)", "min today"),
+                ("\(review.streak)", "day streak"),
+                ("\(review.all.filter { $0.annotation.kind != .image }.count)", "notes"),
+            ])
+            // An empty week is a row of letters under nothing: left out until there is something to show.
+            if review.week.contains(where: { $0.seconds >= 60 }) {
+                SeriesChart(review.week.map { SeriesChart.Point(date: $0.day, value: $0.seconds / 60) },
+                            unit: "minutes", height: 44, showsValueAxis: false)
             }
-            .padding(.top, 8)
-
-            SeriesChart(review.week.map { SeriesChart.Point(date: $0.day, value: $0.seconds / 60) },
-                        unit: "minutes", height: 44, showsValueAxis: false)
-                .padding(.top, 8)
-                .frame(width: 150)
-
-            Button { app.overlay = .review } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "rectangle.stack").font(.system(size: 11))
-                    Text(review.due.isEmpty ? "Review is clear for today" : "\(review.due.count) highlight\(review.due.count == 1 ? "" : "s") to review")
-                        .font(Typo.ui(12, weight: .medium))
-                    if !review.due.isEmpty { Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)) }
-                }
-                .foregroundStyle(review.due.isEmpty ? palette.tertiary : palette.accent)
-            }
-            .buttonStyle(.plain)
-            .disabled(review.due.isEmpty)
-            .padding(.top, 8)
-        }
-        .padding(.leading, 24)
-        .frame(maxHeight: .infinity, alignment: .center)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.rule).frame(width: 0.5) }
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value).font(Typo.display(22, weight: .regular).monospacedDigit()).foregroundStyle(palette.ink)
-            Text(label).font(Typo.ui(11)).foregroundStyle(palette.secondary)
+            Spacer(minLength: 0)
+            LinkRow(title: review.due.isEmpty ? "Review is clear for today" : "\(review.due.count) highlight\(review.due.count == 1 ? "" : "s") to review") { app.go(.review) }
         }
     }
 }
@@ -702,7 +581,7 @@ private struct EmptyShelf: View {
             Text("Your shelf is empty")
                 .font(Typo.display(30, weight: .regular))
                 .foregroundStyle(palette.ink)
-            Text("Drop EPUB, PDF, MOBI or AZW3 files here,\nor paste a link to a paper or an article.")
+            Text("Drop EPUB, PDF, MOBI or AZW3 files here, or find the ones\nalready on your Macs, in iCloud and in Apple Books.")
                 .font(Typo.ui(14))
                 .foregroundStyle(palette.secondary)
                 .multilineTextAlignment(.center)
@@ -714,11 +593,11 @@ private struct EmptyShelf: View {
                         .font(Typo.ui(13, weight: .semibold))
                         .foregroundStyle(palette.page)
                         .padding(.horizontal, 20).frame(height: 36)
-                        .background(palette.accent, in: Capsule())
+                        .background(palette.accentFill, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                Button { app.overlay = .addLink } label: {
-                    Text("Add from Link…")
+                Button { app.overlay = .findBooks } label: {
+                    Text("Find Books…")
                         .font(Typo.ui(13, weight: .medium))
                         .foregroundStyle(palette.ink)
                         .padding(.horizontal, 20).frame(height: 36)

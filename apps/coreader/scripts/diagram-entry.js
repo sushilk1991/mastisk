@@ -1,4 +1,4 @@
-// Source of diagram.js (scripts/build-diagram.sh turns it into Sources/CoreaderMobile/Diagram/diagram.js). Same renderer and the same safety
+// Source of diagram.js (scripts/build-diagram.sh turns it into Sources/Diagram/diagram.js). Same renderer and the same safety
 // limits as the web app's MermaidBlock.tsx: Pele draws, DOMPurify cleans, no links, no images.
 import { mount } from 'pele';
 import DOMPurify from 'dompurify';

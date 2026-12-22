@@ -1,34 +1,37 @@
-import CoreaderUI
 import SwiftUI
 import WebKit
 
 /// A Mermaid diagram drawn by Pele, the same renderer, limits and sanitising as the web app
 /// (`scripts/build-diagram.sh` bundles it). The page is local and sealed: a content security
 /// policy allows only its own script, nothing navigates, and the diagram source goes in as
-/// data. Tap to open it full screen, where it pinches and pans. Source Pele cannot draw
+/// data. Tap or click to open it large, where it pinches and pans. Source Pele cannot draw
 /// shows as text, as on the web.
-struct DiagramView: View {
-    let source: String
+public struct DiagramView: View {
+    private let source: String
     @Environment(\.palette) private var palette
     @State private var height: CGFloat = 160
     @State private var failed = false
     @State private var expanded = false
 
-    var body: some View {
+    public init(source: String) { self.source = source }
+
+    public var body: some View {
         if failed {
-            Text(source).font(.system(.footnote, design: .monospaced)).foregroundStyle(palette.secondary)
+            Text(source).font(Typo.mono(13)).foregroundStyle(palette.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityLabel("Diagram that could not be drawn")
         } else {
             DiagramWebView(source: source, palette: palette, interactive: false, height: $height, failed: $failed)
                 .frame(height: height)
-                .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { expanded = true } }
-                .accessibilityElement()
-                .accessibilityLabel("Diagram")
-                .accessibilityHint("Opens it full screen")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("diagram")
+                .accessibilityHidden(true)
+                .overlay {
+                    Button { expanded = true } label: { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Diagram")
+                        .accessibilityHint("Opens it large")
+                        .accessibilityIdentifier("diagram")
+                }
                 .sheet(isPresented: $expanded) { ExpandedDiagram(source: source) }
         }
     }
@@ -42,17 +45,49 @@ private struct ExpandedDiagram: View {
     @State private var failed = false
 
     var body: some View {
+        #if os(macOS)
+        // Its own bar: a sheet's system toolbars do not take the app's colours.
+        VStack(spacing: 0) {
+            HStack {
+                Text("Diagram").font(Typo.ui(15, weight: .semibold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20).frame(height: 52)
+            Divider().overlay(palette.rule)
+            drawing
+        }
+        .background(palette.page)
+        .frame(minWidth: 860, idealWidth: 1000, minHeight: 560, idealHeight: 720)
+        .onExitCommand { dismiss() }
+        #else
         NavigationStack {
-            DiagramWebView(source: source, palette: palette, interactive: true, height: $height, failed: $failed)
+            drawing
                 .background(palette.page)
                 .navigationTitle("Diagram")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        #endif
+    }
+
+    private var drawing: some View {
+        DiagramWebView(source: source, palette: palette, interactive: true, height: $height, failed: $failed)
     }
 }
 
-private struct DiagramWebView: UIViewRepresentable {
+#if os(iOS)
+private typealias PlatformViewRepresentable = UIViewRepresentable
+#else
+private typealias PlatformViewRepresentable = NSViewRepresentable
+
+/// A drawing inside a scrolling page: the wheel and clicks belong to the page around it.
+private final class PassiveWebView: WKWebView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+#endif
+
+private struct DiagramWebView: PlatformViewRepresentable {
     let source: String
     let palette: Palette
     let interactive: Bool
@@ -70,16 +105,41 @@ private struct DiagramWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    #if os(iOS)
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController.add(Bridge(context.coordinator), name: "diagram")
-        let web = WKWebView(frame: .zero, configuration: configuration)
+        let web = WKWebView(frame: .zero, configuration: configuration(context))
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.isScrollEnabled = interactive
         web.isUserInteractionEnabled = interactive
+        load(web, context)
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) { update(web, context) }
+    #else
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = configuration(context)
+        let web = interactive ? WKWebView(frame: .zero, configuration: configuration) : PassiveWebView(frame: .zero, configuration: configuration)
+        web.setValue(false, forKey: "drawsBackground")
+        web.allowsMagnification = interactive
+        if interactive { web.pageZoom = 1.4 }
+        load(web, context)
+        return web
+    }
+
+    func updateNSView(_ web: WKWebView, context: Context) { update(web, context) }
+    #endif
+
+    private func configuration(_ context: Context) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(Bridge(context.coordinator), name: "diagram")
+        return configuration
+    }
+
+    private func load(_ web: WKWebView, _ context: Context) {
         web.navigationDelegate = context.coordinator
         if let page = Bundle.main.url(forResource: "diagram", withExtension: "html", subdirectory: "Diagram") {
             context.coordinator.page = page
@@ -87,10 +147,9 @@ private struct DiagramWebView: UIViewRepresentable {
         } else {
             DispatchQueue.main.async { failed = true }
         }
-        return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
+    private func update(_ web: WKWebView, _ context: Context) {
         context.coordinator.parent = self
         context.coordinator.draw(in: web)
     }
@@ -110,7 +169,7 @@ private struct DiagramWebView: UIViewRepresentable {
             let key = parent.source + "\u{0}" + (parent.theme["bg"] ?? "") + (parent.theme["fg"] ?? "")
             guard drawn != key else { return }
             drawn = key
-            web.callAsyncJavaScript("renderDiagram(source, theme, interactive)",
+            web.callAsyncJavaScript("document.body.classList.toggle('large', interactive); renderDiagram(source, theme, interactive)",
                                     arguments: ["source": parent.source, "theme": parent.theme, "interactive": parent.interactive],
                                     in: nil, in: .page, completionHandler: nil)
         }

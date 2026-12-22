@@ -6,7 +6,7 @@ shows the same Mastisk. Everything here was compiled and its logic unit-tested, 
 
 ## What it does
 
-Navigation is one `AppSection` list (`Sources/CoreaderMobile/Shell/AppSection.swift`). iPhone (compact
+Navigation is one `AppSection` list (`Sources/CoreaderUI/AppSection.swift`). iPhone (compact
 width): tabs Library, Notebook, Today, Ask and More; More lists the rest (Graph, To-dos, Articles, Notes, the Think, Personal and Explore groups,
 Capture, Settings). iPad (regular width): a sidebar with every section. `SectionRouter.swift` is the one
 place that says what a section shows; roots never make their own `NavigationStack` (the shell does,
@@ -37,7 +37,7 @@ article or note passes `HumanText.body` first: commit hashes, local file paths a
 hidden (the page on the server is unchanged). Tables with three or more columns stack into cards on a phone.
 
 Articles, notes, digest text and Ask answers all go through `MarkdownBlocks.parse` (core) and
-`MarkdownView` (`Sources/CoreaderMobile/Markdown`). `MarkdownCleaner` first removes what must never show:
+`MarkdownView` (`Sources/CoreaderMobile/Markdown`, over `MarkdownBlocksView` in `CoreaderUI`, which the Mac uses too). `MarkdownCleaner` first removes what must never show:
 front matter, `<!-- -->` comments, HTML (summaries are HTML: `<em>`, `<span class="link">`, `<br>` become
 Markdown or nothing), stray `|---|` rows from broken table captures (rows split by blank lines are
 rejoined into one table). Wiki links `[[label|id]]` open the article. Blocks: headings, nested lists

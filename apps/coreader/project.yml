@@ -12,8 +12,8 @@ settings:
   base:
     SWIFT_VERSION: 6.0
     MACOSX_DEPLOYMENT_TARGET: "15.0"
-    CURRENT_PROJECT_VERSION: 8
-    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 9
+    MARKETING_VERSION: 1.2.0
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -30,6 +30,10 @@ targets:
       # Folder reference: the web reader loads modules by relative path, so the tree
       # must reach the bundle unflattened.
       - path: Sources/CoreaderApp/Web
+        type: folder
+        buildPhase: resources
+      # Mermaid drawn by Pele (`DiagramView`), shared with the iPhone and iPad app.
+      - path: Sources/Diagram
         type: folder
         buildPhase: resources
       # The agent skill ships inside the app so Settings can install it.
@@ -69,6 +73,7 @@ targets:
       path: Sources/CoreaderApp/Info.plist
       properties:
         CFBundleDisplayName: Coreader
+        NSDownloadsFolderUsageDescription: Coreader looks for books here when you choose Find Books.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.productivity
@@ -114,11 +119,10 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: Sources/CoreaderMobile
-        excludes: ["Diagram/**"]
       - path: Sources/CoreaderApp/Web
         type: folder
         buildPhase: resources
-      - path: Sources/CoreaderMobile/Diagram
+      - path: Sources/Diagram
         type: folder
         buildPhase: resources
     dependencies:

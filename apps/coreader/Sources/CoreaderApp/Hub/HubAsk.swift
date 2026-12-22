@@ -8,15 +8,17 @@ import WebKit
 struct HubAsk: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @State private var question = ""
+    private var question: String {
+        get { app.hub.questionDraft }
+        nonmutating set { app.hub.questionDraft = newValue }
+    }
     @FocusState private var focused: Bool
 
     var body: some View {
         let hub = app.hub
         let turns = hub.ask?.transcript.turns ?? []
         VStack(spacing: 0) {
-            if let session = hub.ask { ConversationBar(session: session) }
-            HubPage(width: 740, followsEnd: !turns.isEmpty) {
+            Page(width: 740, followsEnd: !turns.isEmpty) {
                 VStack(alignment: .leading, spacing: 36) {
                     if turns.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -39,27 +41,21 @@ struct HubAsk: View {
         let hub = app.hub
         let blocked = hub.isOffline || hub.baseURL == nil
         return HStack(spacing: 10) {
-            TextField("", text: $question, prompt: Text(blocked ? "Ask needs Mastisk to be reachable" : "Ask a question").foregroundStyle(palette.tertiary))
+            TextField("", text: Bindable(app.hub).questionDraft, prompt: Text(blocked ? "Ask needs Mastisk to be reachable" : "Ask a question").foregroundStyle(palette.tertiary))
                 .textFieldStyle(.plain).font(Typo.ui(14)).foregroundStyle(palette.ink)
                 .focused($focused).onSubmit(send).disabled(blocked)
                 .accessibilityLabel("Question for Mastisk")
                 .onChange(of: hub.inputFocusRequests) { focused = true }
             if hub.isAsking { ProgressView().controlSize(.small) }
-            Button(action: send) {
-                Text("Ask").font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.page)
-                    .padding(.horizontal, 16).frame(height: 28).background(palette.ink, in: Capsule())
-            }
-            .buttonStyle(.plain)
+            CapsuleButton(title: "Ask", action: send)
             .help("Ask Mastisk (Return)")
-            .accessibilityLabel("Ask")
             .disabled(blocked || hub.isAsking || question.trimmingCharacters(in: .whitespaces).isEmpty)
-            .opacity(blocked || hub.isAsking || question.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
         }
-        .padding(.horizontal, 16).frame(height: 48)
-        .background(palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(focused ? palette.accent.opacity(0.5) : palette.rule, lineWidth: focused ? 1 : 0.5))
+        .padding(.leading, 16).padding(.trailing, 10).frame(height: 46)
+        .raisedCard(palette)
+        .overlay { if focused { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.accent.opacity(0.5), lineWidth: 1) } }
         .frame(maxWidth: 740)
-        .padding(.horizontal, 40).padding(.bottom, 18)
+        .padding(.horizontal, Shell.margin).padding(.bottom, 20)
         .frame(maxWidth: .infinity)
     }
 
@@ -70,13 +66,16 @@ struct HubAsk: View {
     }
 }
 
-/// The conversation on screen: switch to a recent one, or start a new one.
-private struct ConversationBar: View {
+/// In the page bar: switch to a recent conversation, or start a new one.
+struct ConversationMenu: View {
     let session: AskSession
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
+            if let notice = session.notice {
+                Text(notice).font(Typo.ui(12)).foregroundStyle(palette.danger).lineLimit(1)
+            }
             Menu {
                 if session.recent.isEmpty {
                     Text("No conversations yet")
@@ -98,10 +97,6 @@ private struct ConversationBar: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel("Recent conversations")
-            Spacer(minLength: 0)
-            if let notice = session.notice {
-                Text(notice).font(Typo.ui(12)).foregroundStyle(palette.danger).lineLimit(1)
-            }
             Button { session.startNew() } label: {
                 Label("New conversation", systemImage: "square.and.pencil").font(Typo.ui(12.5, weight: .medium))
             }
@@ -110,8 +105,6 @@ private struct ConversationBar: View {
             .accessibilityLabel("New conversation")
         }
         .foregroundStyle(palette.accent)
-        .padding(.horizontal, 40).padding(.top, 10)
-        .frame(maxWidth: 820).frame(maxWidth: .infinity)
     }
 }
 
@@ -125,7 +118,7 @@ private struct ExchangeView: View {
             Text(turn.question).font(Typo.display(22)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
             switch turn.result {
             case .answer(let text, let sources):
-                MarkdownText(text: MarkdownBlocks.citing(MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(text, titles: app.hub.articles?.value ?? [])), sources: sources), baseSize: 15.5, prose: true)
+                MarkdownBlocksView(markdown: MarkdownBlocks.citing(MarkdownBlocks.autolinkedMarkdown(HubText.wikiLinks(text, titles: app.hub.articles?.value ?? [])), sources: sources))
                     .environment(\.openURL, OpenURLAction { url in
                         // A model wrote this from web pages: a link goes only where `LinkTarget` allows.
                         if url.scheme == HubText.articleScheme { Task { await app.hub.open(article: url.lastPathComponent) }; return .handled }
@@ -134,7 +127,7 @@ private struct ExchangeView: View {
                         return .handled
                     })
                 if !sources.isEmpty {
-                    Text("Sources").sectionLabel(palette).padding(.top, 4)
+                    Text("Sources").groupHeading(palette).padding(.top, 4)
                     FlowLayout(spacing: 6) {
                         ForEach(sources) { source in
                             Button {
@@ -164,11 +157,13 @@ private struct ExchangeView: View {
     }
 }
 
-// MARK: - The full Mastisk app
+// MARK: - Mastisk's own pages
 
-/// Mastisk's own web app, so nothing it can do is lost. Shown only while Mastisk is
+/// A page of Mastisk's web app, so nothing it can do is lost: the whole app, or for a section
+/// the Mac has no page for, that page alone in this app's colours. Shown only while Mastisk is
 /// reachable: offline, a plain explanation beats the browser's error page.
 struct HubWeb: View {
+    let section: AppSection
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var failure: String?
@@ -177,27 +172,51 @@ struct HubWeb: View {
     var body: some View {
         let hub = app.hub
         if let base = hub.baseURL, !hub.isOffline, failure == nil {
-            MastiskWebView(url: base, failure: $failure).id("\(base.absoluteString)#\(reloads)")
+            let url = base.appending(path: Self.path(of: section))
+            MastiskWebView(url: url, style: style, failure: $failure).id("\(url.absoluteString)#\(app.theme.rawValue)#\(reloads)")
         } else {
-            VStack(spacing: 10) {
-                Image(systemName: "wifi.slash").font(.system(size: 28, weight: .light)).foregroundStyle(palette.tertiary).accessibilityHidden(true)
-                Text("Mastisk is offline").font(Typo.display(22)).foregroundStyle(palette.ink)
-                Text(failure ?? "The full Mastisk app needs a live connection. Everything under Today, Articles, Notes and Tasks keeps working from this Mac in the meantime.")
-                    .font(Typo.ui(13)).foregroundStyle(palette.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-                Button("Try again") {
-                    failure = nil
-                    reloads += 1
-                    Task { await hub.refresh(libraryRoot: app.library.root) }
-                }
-                .buttonStyle(.plain).font(Typo.ui(13, weight: .medium)).foregroundStyle(palette.accent).padding(.top, 4)
+            EmptyState(symbol: "wifi.slash", title: "Mastisk is offline",
+                       message: failure ?? "\(section.title) needs a live connection. Today, Articles, Notes and To-dos keep working from this Mac in the meantime.",
+                       actionTitle: "Try again") {
+                failure = nil
+                reloads += 1
+                Task { await hub.refresh(libraryRoot: app.library.root) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: 520)
         }
+    }
+
+    private static func path(of section: AppSection) -> String {
+        switch section {
+        case .threads: "tweets"
+        case .openQuestions: "open-questions"
+        case .mastisk: ""
+        default: section.rawValue
+        }
+    }
+
+    /// The app's theme, and for a single page none of the web app's own navigation: the
+    /// sidebar here does that.
+    private var style: String {
+        let hex = palette.hex
+        // `!important`: Mastisk's own sheet is as specific and loads later.
+        let variables = [("bg", "page"), ("bg-elev", "surface"), ("bg-sunk", "surface"), ("bg-card", "raised"), ("line", "rule"), ("line-soft", "rule"),
+                         ("fg", "ink"), ("fg-mute", "secondary"), ("fg-faint", "tertiary"), ("fg-inv", "page"), ("accent", "accent")]
+            .map { "--\($0.0): \(hex[$0.1] ?? "inherit") !important;" }.joined(separator: " ")
+        let theme = ":root { color-scheme: \(app.theme.isDark ? "dark" : "light") !important; \(variables) }"
+        guard section != .mastisk else { return theme }
+        return theme + """
+         .titlebar, .sidebar, .rail, .mobile-nav { display: none !important; }
+        .app { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+        .main { grid-area: 1 / 1 !important; }
+        .view { padding-top: 28px !important; }
+        """
     }
 }
 
 private struct MastiskWebView: NSViewRepresentable {
     let url: URL
+    let style: String
     @Binding var failure: String?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -206,6 +225,11 @@ private struct MastiskWebView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         // An isolated run keeps nothing: no cookies or storage shared with the installed app.
         configuration.websiteDataStore = AppPaths.isIsolated ? .nonPersistent() : .default()
+        // JSON-encoded, the style sheet is a safe JavaScript string literal.
+        let css = (try? String(data: JSONEncoder().encode(style), encoding: .utf8)) ?? "\"\""
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "const s = document.createElement('style'); s.textContent = \(css); document.documentElement.append(s);",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.setValue(false, forKey: "drawsBackground")

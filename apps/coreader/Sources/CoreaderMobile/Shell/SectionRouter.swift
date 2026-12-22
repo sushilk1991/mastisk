@@ -1,3 +1,4 @@
+import CoreaderUI
 import SwiftUI
 
 /// What each section shows. To add or replace a screen, edit its case here and nothing else:
@@ -36,7 +37,7 @@ struct SectionRouter: View {
         case .content: HubPage(.content) { screens, openSync in ContentPipelineView(model: screens.content, openSync: openSync) }
         case .quotes: HubPage(.quotes) { screens, openSync in QuotesView(model: screens.quotes, openSync: openSync) }
         case .threads: HubPage(.threads) { _, _ in ThreadsView() }
-        case .more: MoreView()
+        case .more, .mastisk: MoreView()
         }
     }
 }

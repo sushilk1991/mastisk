@@ -63,13 +63,25 @@ final class ImportService {
     }
 
     /// Copies one Apple Books book into the library. The caller shows the outcome, per book.
-    func importFromAppleBooks(_ book: AppleBooksEntry) async throws -> LibraryStore.ImportResult {
+    func importFromAppleBooks(_ book: AppleBooksEntry, designsCover: Bool = true) async throws -> LibraryStore.ImportResult {
         let library = app.library
         let result = try await AppleBooksImporter(library: library).importBook(book)
         if adopt(result, from: library), !result.isDuplicate {
             // The catalog's title and authors win over whatever the file calls itself.
-            Task { await enrich(result.entry, sourceName: book.sourceURL) }
+            Task { await enrich(result.entry, sourceName: book.sourceURL, designsCover: designsCover) }
         }
+        return result
+    }
+
+    /// Copies a book found on a Mac or in iCloud into the library. The caller shows the outcome, per book.
+    func importFound(_ book: FoundBook, with finder: BookFinder, designsCover: Bool = true) async throws -> LibraryStore.ImportResult {
+        let library = app.library
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("coreader-found-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let file = try await finder.fetch(book, to: scratch)
+        let result = try await offMain { try library.importFileReportingDuplicate(at: file) }
+        if adopt(result, from: library), !result.isDuplicate { Task { await enrich(result.entry, sourceName: book.name, designsCover: designsCover) } }
         return result
     }
 
@@ -135,7 +147,7 @@ final class ImportService {
 
     /// `sourceName` is the file name the book arrived with; a title equal to it is a
     /// placeholder that real metadata may replace.
-    private func enrich(_ entry: BookEntry, sourceName: String) async {
+    private func enrich(_ entry: BookEntry, sourceName: String, designsCover: Bool = true) async {
         var entry = entry
         app.busyBooks[entry.id] = "Reading…"
         defer { app.busyBooks[entry.id] = nil }
@@ -154,7 +166,7 @@ final class ImportService {
 
         if entry.book.coverFile == nil {
             entry = await setProceduralCover(entry)
-            if app.generatesCovers { await generateCover(for: entry.id) }
+            if designsCover, app.generatesCovers { await generateCover(for: entry.id) }
         }
     }
 

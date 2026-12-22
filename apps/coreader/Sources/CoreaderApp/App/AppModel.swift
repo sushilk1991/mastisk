@@ -9,14 +9,13 @@ func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async thro
 }
 
 enum Route: Equatable {
-    case shelf
-    case notebook
-    case hub
+    /// The sidebar and the section it selects (`AppModel.section`).
+    case home
     case reader(bookID: String)
 }
 
 enum ShelfOverlay: String, Identifiable {
-    case review, graph, settings, addLink, appleBooks
+    case addLink, findBooks, appleBooks
     var id: String { rawValue }
 }
 
@@ -32,7 +31,7 @@ final class AppModel {
     let textStore = BookTextStore()
 
     var books: [BookEntry] = []
-    var route: Route = .shelf
+    var route: Route = .home
     var overlay: ShelfOverlay?
     var reader: ReaderModel?
     var notice: Notice?
@@ -68,8 +67,12 @@ final class AppModel {
     /// Notes the last merge dropped as removed on another device; the open reader drops them too, without a second notice.
     private var mergeRemovedIDs: Set<String> = []
     private var isResolvingConflicts = false
-    /// Closing the reader goes back to where it was opened from.
-    private(set) var readerOpenedFromNotebook = false
+    /// The section the sidebar shows. A book opens over it and closes back to it.
+    private(set) var section: AppSection = .library
+    let shelf = ShelfModel()
+    var showsSidebar: Bool = AppPaths.defaults.object(forKey: "sidebar.shown") as? Bool ?? true {
+        didSet { AppPaths.defaults.set(showsSidebar, forKey: "sidebar.shown") }
+    }
     private(set) var importer: ImportService!
     private var pendingLinks: [URL] = []
 
@@ -93,6 +96,7 @@ final class AppModel {
         preferredAgent = AppPaths.defaults.string(forKey: "agent.preferred").flatMap(AgentKind.init(rawValue:))
         importer = ImportService(app: self)
         hub.notify = { [weak self] text, isError in self?.show(text, isError: isError) }
+        hub.show = { [weak self] section in self?.go(section) }
         updater.prepareToQuit = { [weak self] in await self?.prepareToQuit() }
         if let server { attachMirror(to: server) }
     }
@@ -208,7 +212,7 @@ final class AppModel {
             reader?.followSyncedPosition()
             review.reload(app: self)
         }
-        if route == .hub { Task { await hub.refresh(libraryRoot: library.root) } }
+        if section.needsMastisk { Task { await hub.refresh(libraryRoot: library.root) } }
     }
 
     /// Merges the versions iCloud keeps when two devices edit the same file, never running
@@ -405,7 +409,6 @@ final class AppModel {
             reader?.close()
             reader = ReaderModel(entry: entry, app: self)
         }
-        if route == .notebook { readerOpenedFromNotebook = true } else if route == .shelf { readerOpenedFromNotebook = false }
         withAnimation(.easeInOut(duration: 0.28)) { route = .reader(bookID: id) }
         if let link { reader?.follow(link) }
     }
@@ -429,39 +432,23 @@ final class AppModel {
 
     func closeReader() {
         reader?.close()
-        withAnimation(.easeInOut(duration: 0.28)) { route = readerOpenedFromNotebook ? .notebook : .shelf }
-        readerOpenedFromNotebook = false
+        withAnimation(.easeInOut(duration: 0.28)) { route = .home }
         reader = nil
         review.reload(app: self)
     }
 
-    // MARK: Notebook
+    // MARK: Sections
 
-    func openNotebook(book id: String? = nil) {
-        if case .reader = route { closeReader() }
-        if let id { notebook.query.bookID = id }
-        overlay = nil
-        withAnimation(.easeInOut(duration: 0.22)) { route = .notebook }
-    }
-
-    func closeNotebook() {
-        notebook.editing = nil
-        withAnimation(.easeInOut(duration: 0.22)) { route = .shelf }
-        // The shelf's note count and the daily review read the same files.
-        review.reload(app: self)
-    }
-
-    // MARK: Hub
-
-    func openHub(_ section: HubModel.Section? = nil) {
+    func go(_ target: AppSection) {
         if case .reader = route { closeReader() }
         overlay = nil
-        if let section { hub.section = section }
-        withAnimation(.easeInOut(duration: 0.22)) { route = .hub }
-    }
-
-    func closeHub() {
-        withAnimation(.easeInOut(duration: 0.22)) { route = .shelf }
+        guard target != section else { return }
+        if section == .notebook {
+            notebook.editing = nil
+            // The shelf's note count and the daily review read the same files.
+            review.reload(app: self)
+        }
+        section = target
     }
 
     // MARK: Links
@@ -504,6 +491,7 @@ extension AppModel {
         case "import": importer.importFiles(arg.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
         case "link": importer.importLink(arg)
         case "applebooks": overlay = .appleBooks
+        case "findbooks": overlay = .findBooks
         case "url": if let url = URL(string: arg) { handle(url: url) }
         case "open":
             if let entry = books.first(where: { $0.id == arg || $0.book.title.localizedCaseInsensitiveContains(arg) }) { open(entry.id) }
@@ -517,9 +505,11 @@ extension AppModel {
             if arg == "all" { importer.redesignAllCovers(); break }
             if let e = books.first(where: { $0.book.title.localizedCaseInsensitiveContains(arg) }) { Task { await importer.redesignCover(for: e.id) } }
         case "overlay": overlay = ShelfOverlay(rawValue: arg)
+        case "go": if let section = AppSection(rawValue: arg) { go(section) } else { DebugHooks.log("unknown section: \(arg)") }
+        case "sidebar": showsSidebar = arg != "off"
         case "notebook":
             // notebook | notebook close | notebook book=<title> kind=notes color=green sort=newest text=<words to the end>
-            if arg == "close" { closeNotebook(); break }
+            if arg == "close" { go(.library); break }
             var query = NotebookQuery()
             for bit in arg.split(separator: " ") {
                 let pair = bit.split(separator: "=", maxSplits: 1).map(String.init)
@@ -534,7 +524,7 @@ extension AppModel {
             }
             if let range = arg.range(of: "text=") { query.text = String(arg[range.upperBound...]) }
             notebook.query = query
-            openNotebook()
+            go(.notebook)
             DebugHooks.log("notebook notes=\(notebook.notes.count) showing=\(query.apply(to: notebook.notes).count)")
         case "theme": if let t = ReaderTheme(rawValue: arg) { settings.followsSystemAppearance = false; settings.theme = t }
         case "turn": if let t = PageTurn(rawValue: arg) { settings.pageTurn = t; settings.pdfPageTurn = t }
@@ -588,7 +578,7 @@ extension AppModel {
             WriteQueue.shared.enqueue("stall", { Thread.sleep(forTimeInterval: seconds) })
             DebugHooks.log("stalled writes for \(seconds) s")
         case "dump":
-            DebugHooks.log("books=\(books.count) route=\(route) agents=\(agents.map(\.kind.rawValue)) reader.loading=\(String(describing: reader?.isLoading)) annotations=\(reader?.annotations.count ?? -1) fraction=\(reader?.fraction ?? -1) chat=\(reader?.chat.messages.last?.text.prefix(300) ?? "")")
+            DebugHooks.log("books=\(books.count) route=\(route) section=\(section.rawValue) agents=\(agents.map(\.kind.rawValue)) reader.loading=\(String(describing: reader?.isLoading)) annotations=\(reader?.annotations.count ?? -1) fraction=\(reader?.fraction ?? -1) chat=\(reader?.chat.messages.last?.text.prefix(300) ?? "")")
         default: DebugHooks.log("unknown command: \(line)")
         }
     }

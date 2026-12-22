@@ -7,7 +7,6 @@ import SwiftUI
 struct GraphView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
 
     @State private var graph = NoteGraph()
     @State private var positions: [String: CGPoint] = [:]
@@ -16,16 +15,12 @@ struct GraphView: View {
     @State private var hover: String?
     @State private var selected: String?
 
-    /// As large as is useful, but always inside the window it is attached to.
-    private var sheetSize: CGSize {
-        let window = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil }?.frame.size ?? CGSize(width: 1320, height: 860)
-        return CGSize(width: min(1080, window.width - 60), height: min(680, window.height - 80))
-    }
-
     var body: some View {
-        HStack(spacing: 0) {
+        VStack(spacing: 0) {
+            PageBar(title: AppSection.graph.title)
+            HStack(spacing: 0) {
             ZStack {
-                palette.surface
+                palette.page
                 if isBuilding {
                     VStack(spacing: 10) {
                         ProgressView().controlSize(.small)
@@ -44,11 +39,10 @@ struct GraphView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Rectangle().fill(palette.rule).frame(width: 0.5)
-            sidebar.frame(width: sheetSize.width < 960 ? 270 : 320)
+            Hairline(vertical: true)
+            inspector.frame(width: 300)
+            }
         }
-        .frame(width: sheetSize.width, height: sheetSize.height)
-        .background(palette.page)
         .task { await build() }
     }
 
@@ -126,21 +120,9 @@ struct GraphView: View {
         }
     }
 
-    // MARK: Sidebar
+    // MARK: Inspector
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Notes graph").font(Typo.display(17)).foregroundStyle(palette.ink)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.tertiary)
-                        .frame(width: 26, height: 26).background(palette.ink.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close")
-            }
-            .padding(.horizontal, 20).padding(.top, 20)
-
+    private var inspector: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let id = selected ?? hover, let node = graph.nodes.first(where: { $0.id == id }) {
@@ -151,15 +133,14 @@ struct GraphView: View {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 16)
             }
-        }
-        .background(palette.page)
+            .background(palette.page)
     }
 
     /// Pairs of passages from different books that say similar things.
     private var echoes: some View {
         let pairs = graph.edges.filter { $0.kind == .similar }.sorted { $0.strength > $1.strength }.prefix(30)
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Echoes across books").sectionLabel(palette)
+            Text("Echoes across books").groupHeading(palette)
             if pairs.isEmpty {
                 Text(isBuilding ? " " : "When two books say something similar, the pair shows up here. Click any dot or idea on the map to explore.")
                     .font(Typo.ui(12.5)).foregroundStyle(palette.secondary).lineSpacing(3)
@@ -172,7 +153,7 @@ struct GraphView: View {
                         passage(b)
                     }
                     .padding(12)
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .raisedCard(palette)
                     .onHover { inside in hover = inside ? edge.from : nil }
                 }
             }
@@ -185,18 +166,18 @@ struct GraphView: View {
             .map { $0.from == node.id ? $0.to : $0.from }
             .compactMap { cards[$0] }
         VStack(alignment: .leading, spacing: 12) {
-            Text(node.kind == .concept ? "Idea" : (node.kind == .book ? "Book" : "Passage")).sectionLabel(palette)
+            Text(node.kind == .concept ? "Idea" : (node.kind == .book ? "Book" : "Passage")).groupHeading(palette)
             if let card = cards[node.id] {
                 passage(card)
             } else {
                 Text(node.label).font(Typo.display(18)).foregroundStyle(palette.ink)
             }
             if !linked.isEmpty {
-                Text(node.kind == .annotation ? "Connected passages" : "\(linked.count) passage\(linked.count == 1 ? "" : "s")").sectionLabel(palette).padding(.top, 6)
+                Text(node.kind == .annotation ? "Connected passages" : "\(linked.count) passage\(linked.count == 1 ? "" : "s")").groupHeading(palette).padding(.top, 6)
                 ForEach(linked.prefix(25)) { card in
                     passage(card)
                         .padding(10)
-                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .raisedCard(palette)
                 }
             }
         }
@@ -204,7 +185,6 @@ struct GraphView: View {
 
     private func passage(_ card: ReviewModel.Card) -> some View {
         Button {
-            dismiss()
             app.open(card.entry.id, at: .annotation(bookID: card.entry.id, annotationID: card.id))
         } label: {
             VStack(alignment: .leading, spacing: 4) {

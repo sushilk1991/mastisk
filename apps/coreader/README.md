@@ -19,6 +19,9 @@ paste and no account to create.
 - **One shelf for everything.** EPUB, PDF, MOBI, AZW3 and web articles. Sort into To Read,
   Reading and Read, rate with stars, filter and search. Papers and plain PDFs get a drawn
   cover, and a designed one if your agent can make images.
+- **Find the books you already have.** Look through Downloads, iCloud Drive and Apple Books,
+  and the Downloads folder of your other Macs on Tailscale (over SSH, with your own keys),
+  and add the ones you pick.
 - **A calm reader.** Pages or scrolling, four themes, type and spacing controls, contents,
   search, focus mode. PDFs take the same themes as books.
 - **Notes that are yours.** Highlight in five colours, write notes, keep a figure or snip

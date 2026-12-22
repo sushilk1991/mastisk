@@ -47,11 +47,9 @@ struct BookCover: View {
     let entry: BookEntry
     /// Width of a 2:3 cover; the height of every cover is one and a half times this.
     var width: CGFloat = 150
-    /// On the shelf a wider cover takes the extra width it needs (up to `growth` times
+    /// On a book's own page a wider cover takes the extra width it needs (up to `growth` times
     /// `width`) and keeps the full height. Elsewhere it is fitted inside `width`.
     var grows = false
-    /// Told the width the cover is drawn at, so a caller can line text up under it.
-    var onWidth: ((CGFloat) -> Void)?
 
     static let growth: CGFloat = 1.24
 
@@ -70,9 +68,9 @@ struct BookCover: View {
     @Environment(\.displayScale) private var displayScale
 
     private var version: Int { app.coverVersion[entry.id] ?? 0 }
-    /// Decoded at the size it is drawn (the taller side, in pixels), so nothing is
-    /// resampled while scrolling.
-    private var maxPixel: Int { Int((width * 1.5 * displayScale).rounded(.up)) }
+    /// Decoded at about the size it is drawn (the taller side, in pixels). In steps, so resizing
+    /// the window does not decode every cover again at every width.
+    private var maxPixel: Int { Int((width * 1.5 * displayScale / 128).rounded(.up)) * 128 }
 
     var body: some View {
         let corner = max(2, width * 0.018)
@@ -81,9 +79,8 @@ struct BookCover: View {
         let size = Self.drawnSize(aspect: aspect, width: width, grows: grows)
         return cover(shown, size: size, corner: corner)
             // The space it stands in: full height always, so a row of covers shares a
-            // baseline; a fitted cover is centred in its 2:3 slot, a grown one sets its own width.
-            .frame(width: grows ? size.width : width, height: width * 1.5, alignment: .bottom)
-            .onChange(of: size.width, initial: true) { onWidth?(size.width) }
+            // baseline; a fitted cover starts at the left of its 2:3 slot, over the text under it.
+            .frame(width: grows ? size.width : width, height: width * 1.5, alignment: .bottomLeading)
     }
 
     private func cover(_ shown: NSImage?, size: CGSize, corner: CGFloat) -> some View {
