@@ -173,7 +173,7 @@ struct FindBooksSheet: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            places.frame(width: 220).frame(maxHeight: .infinity, alignment: .top).background(palette.surface)
+            places.frame(width: 250).frame(maxHeight: .infinity, alignment: .top).background(palette.surface)
             Hairline(vertical: true)
             VStack(alignment: .leading, spacing: 0) {
                 results.frame(maxWidth: .infinity, maxHeight: .infinity)
