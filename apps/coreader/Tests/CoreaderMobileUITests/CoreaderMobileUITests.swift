@@ -77,6 +77,7 @@ final class CoreaderMobileUITests: XCTestCase {
 
     private func tab(_ name: String) {
         // iPhone has a tab bar; iPad (regular width) a sidebar of the same sections.
+        if wide { return sidebar(name.lowercased()) }
         var button = app.tabBars.buttons[name]
         if !button.waitForExistence(timeout: 8) { button = app.buttons[name].firstMatch }
         if !button.exists { button = app.cells[name].firstMatch }
@@ -90,8 +91,18 @@ final class CoreaderMobileUITests: XCTestCase {
         openFromMore(name == "Tasks" ? "todos" : name.lowercased())
     }
 
-    /// A section without a tab: More, then its row.
+    private var wide: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// iPad: the sidebar's row for a section.
+    private func sidebar(_ id: String) {
+        let row = element("sidebar-\(id)")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the sidebar has no row for \(id)")
+        row.tap()
+    }
+
+    /// A section without a tab: More, then its row (iPad: its sidebar row).
     private func openFromMore(_ id: String) {
+        if wide { return sidebar(id) }
         tab("More")
         let row = element("more-\(id)")
         XCTAssertTrue(row.waitForExistence(timeout: 10), "More has no row for \(id)")

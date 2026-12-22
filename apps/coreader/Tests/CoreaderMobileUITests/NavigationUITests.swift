@@ -65,7 +65,9 @@ final class NavigationUITests: XCTestCase {
     }
 
     private func back() {
-        let button = app.navigationBars.buttons.element(boundBy: 0)
+        // On iPad the first bar button is the sidebar's toggle, not Back.
+        let named = app.navigationBars.buttons["BackButton"].firstMatch
+        let button = named.exists ? named : app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no Back button")
         button.tap()
     }

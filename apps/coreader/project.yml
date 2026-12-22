@@ -167,6 +167,9 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CoreaderMastiskURL: "$(COREADER_MASTISK_URL)"
         UILaunchScreen: {}
+        # App Store Connect: only standard encryption (HTTPS, hashing), and books are copied in, not edited in place.
+        ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: false
         # iPhone stays portrait; iPad turns every way.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:

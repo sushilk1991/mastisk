@@ -118,7 +118,15 @@ class Reader {
     #holdPage = e => {
         if (this.#liveDocs().some(d => { const sel = d.getSelection(); return sel && !sel.isCollapsed })) e.stopPropagation()
     }
-    constructor() { window.addEventListener('touchmove', this.#holdPage, { capture: true, passive: false }) }
+    constructor() {
+        window.addEventListener('touchmove', this.#holdPage, { capture: true, passive: false })
+        // The margins beside the column (wide on an iPad) are outside the section frames, whose
+        // own clicks never reach this window: hear page-turn taps there too.
+        window.addEventListener('click', e => {
+            if (!this.view || this.#liveDocs().some(d => { const sel = d.getSelection(); return sel && !sel.isCollapsed })) return
+            post('tap', { x: e.clientX / window.innerWidth })
+        })
+    }
 
     async open(url, options = {}) {
         try {
