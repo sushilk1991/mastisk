@@ -5,7 +5,7 @@ and notes are plain Markdown files you own, and the AI side panel runs on the ag
 already installed on your Mac (Claude Code, Codex, Antigravity). There are no API keys to
 paste and no account to create.
 
-**[Download the latest version](https://github.com/sushilk1991/co-reader/releases/latest)**
+**[Download the latest version](https://github.com/sushilk1991/mastisk/releases/latest)**
 (macOS 15 or later, Apple silicon and Intel, signed and notarized)
 
 ![The shelf: a book in progress, reading stats, and the library of books and papers](docs/screenshots/shelf.png)
@@ -41,7 +41,7 @@ paste and no account to create.
 
 ## Install
 
-1. Download the `.dmg` from [Releases](https://github.com/sushilk1991/co-reader/releases/latest).
+1. Download the `.dmg` from [Releases](https://github.com/sushilk1991/mastisk/releases/latest).
 2. Drag Coreader to Applications and open it.
 
 Later versions install from inside the app: it checks once a day, or use

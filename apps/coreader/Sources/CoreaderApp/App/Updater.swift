@@ -31,7 +31,7 @@ final class Updater {
         didSet { AppPaths.defaults.set(checksAutomatically, forKey: Keys.automatic) }
     }
 
-    static let repository = "sushilk1991/co-reader"
+    static let repository = "sushilk1991/mastisk"
     private enum Keys {
         static let automatic = "updates.automatic", lastCheck = "updates.lastCheck", skipped = "updates.skippedVersion"
     }

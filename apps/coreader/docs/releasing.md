@@ -24,12 +24,14 @@ a PDF and opens the reader. Not checked: opening the DMG on another Mac.
 
 ## In-app updates
 
-The app checks `https://api.github.com/repos/sushilk1991/co-reader/releases/latest` once a day
+The app checks `https://api.github.com/repos/sushilk1991/mastisk/releases/latest` once a day
 at launch and from **Coreader > Check for Updates…** (`Sources/CoreaderApp/App/Updater.swift`).
 What a release needs for the app to offer it:
 
 - a tag that is the version (`v1.0.3`), newer than the running app's;
 - not a draft or pre-release;
+- the newest release of this repository: Mastisk itself has no GitHub releases, and one marked
+  latest would hide Coreader's from the app;
 - the `.dmg` attached, containing `Coreader.app` signed by the same team as the running copy.
   The updater refuses anything else, so an unsigned or re-signed build cannot be pushed this way.
 
