@@ -50,7 +50,7 @@ over the same tailnet endpoint: [docs/library-api.md](docs/library-api.md).
 
 ```bash
 uv venv && uv pip install -e ".[dev,vec]"   # src/mastisk/pwa/.gitkeep lets this run before the PWA is built
-.venv/bin/pytest -q && .venv/bin/ruff check src tests
+.venv/bin/pytest -q -n 8 && .venv/bin/ruff check src tests
 ./install.sh --autostart                     # the real install (builds the PWA too); see Install
 ```
 

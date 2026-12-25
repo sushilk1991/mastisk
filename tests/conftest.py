@@ -1,6 +1,7 @@
 """Shared pytest fixtures. Isolates DB + vault per test so nothing touches the real ~/Library paths."""
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -50,11 +51,27 @@ def vault_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return vault
 
 
+@pytest.fixture(scope="session")
+def _schema_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty database with the current schema, built once per run.
+
+    Building it takes many synced writes. Tests start from a copy, where
+    ``init_schema`` finds everything in place.
+    """
+    from mastisk.db.queries import connect, init_schema
+    path = tmp_path_factory.mktemp("schema") / "mastisk.db"
+    conn = connect(path)
+    init_schema(conn)
+    conn.close()  # the last close folds the WAL into the file
+    return path
+
+
 @pytest.fixture
-def data_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def data_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _schema_db: Path) -> Path:
     """Point MASTISK_HOME at a tmp dir; clear the lru_cache so it takes effect."""
     data = tmp_path / "data"
     data.mkdir()
+    shutil.copyfile(_schema_db, data / "mastisk.db")
     monkeypatch.setenv("MASTISK_HOME", str(data))
     from mastisk import paths
     paths.data_dir.cache_clear()
